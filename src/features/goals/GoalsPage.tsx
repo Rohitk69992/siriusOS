@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { Plus, Target, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import {
+  ContextualActions,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -80,47 +83,40 @@ export function GoalsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <Target className="w-5 h-5 text-[var(--accent-primary)]" />
-            Goals &amp; Roadmaps
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Hierarchical objectives with transparent task, project, and milestone progress tracking.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Goals"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant={showArchived ? 'secondary' : 'ghost'}
+              onClick={() => setShowArchived((v) => !v)}
+            >
+              {showArchived ? 'Hide Archived' : 'Show Archived'}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => setModalOpen(true)}
+            >
+              New Goal
+            </Button>
+          </div>
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="xs"
-            variant={showArchived ? 'secondary' : 'ghost'}
-            onClick={() => setShowArchived((v) => !v)}
-          >
-            {showArchived ? 'Hide Archived' : 'Show Archived'}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => setModalOpen(true)}
-          >
-            New Goal
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex gap-1.5">
+      <div className="flex gap-1 border-b border-[var(--border-subtle)] pb-2">
         {(['list', 'milestones', 'roadmap'] as const).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setViewMode(m)}
-            className={`rounded-[6px] border px-2.5 py-1 text-xs font-medium capitalize cursor-pointer ${
+            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium capitalize cursor-pointer transition-colors ${
               viewMode === m
-                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {m}
@@ -129,8 +125,7 @@ export function GoalsPage() {
       </div>
 
       {goals.length === 0 ? (
-        <EmptyState
-          icon={<Target className="w-5 h-5" />}
+        <MinimalEmptyState
           title="No goals created yet."
           description="Set long-term, yearly, quarterly, monthly, or weekly goals linked to your projects and tasks."
           action={
@@ -145,40 +140,39 @@ export function GoalsPage() {
           }
         />
       ) : viewMode === 'roadmap' ? (
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-6 pt-1">
           {(['long_term', 'yearly', 'quarterly', 'monthly', 'weekly'] as GoalHorizon[]).map(
             (h) => {
               const bucket = goals.filter((g) => g.horizon === h);
               return (
-                <Card key={h} padding="sm" className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                <div key={h} className="space-y-2.5 md:border-r md:last:border-r-0 md:border-[var(--border-subtle)] md:pr-4">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                     {HORIZON_LABEL[h]} ({bucket.length})
                   </div>
-                  {bucket.map((g) => {
-                    const prog = calculateGoalProgress(g, snapshot.tasks, snapshot.projects);
-                    return (
-                      <div
-                        key={g.id}
-                        className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2 text-xs space-y-1"
-                      >
-                        <div className="font-medium text-[var(--text-primary)]">{g.title}</div>
-                        <div className="font-mono text-[11px] text-[var(--accent-primary)]">
-                          {prog.percentage}% · {g.status.replace('_', ' ')}
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {bucket.map((g) => {
+                      const prog = calculateGoalProgress(g, snapshot.tasks, snapshot.projects);
+                      return (
+                        <div key={g.id} className="py-2 text-xs space-y-1">
+                          <div className="font-medium text-[var(--text-primary)]">{g.title}</div>
+                          <div className="font-mono text-[11px] text-[var(--accent-primary)]">
+                            {prog.percentage}% · {g.status.replace('_', ' ')}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </Card>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             },
           )}
         </div>
       ) : viewMode === 'milestones' ? (
-        <div className="space-y-3">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {goals.map((g) => (
-            <Card key={g.id} className="space-y-2">
+            <div key={g.id} className="py-4 space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">{g.title}</h2>
+                <h2 className="text-sm font-medium text-[var(--text-primary)]">{g.title}</h2>
                 <Badge variant="accent">{HORIZON_LABEL[g.horizon]}</Badge>
               </div>
               {g.milestones.length === 0 ? (
@@ -205,29 +199,39 @@ export function GoalsPage() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </div>
           ))}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {goals.map((g) => {
             const prog = calculateGoalProgress(g, snapshot.tasks, snapshot.projects);
             const parent = g.parentGoalId ? goals.find((p) => p.id === g.parentGoalId) : undefined;
             return (
-              <Card key={g.id} className="space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div key={g.id} className="group py-4 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant="accent">{HORIZON_LABEL[g.horizon]}</Badge>
-                      {parent && <Badge variant="neutral">Under: {parent.title}</Badge>}
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        Target: {formatDateKey(g.targetDate, df)}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--accent-primary)]">
+                        {HORIZON_LABEL[g.horizon]}
                       </span>
+                      {parent && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          · Under {parent.title}
+                        </span>
+                      )}
+                      {g.targetDate && (
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                          · Target {formatDateKey(g.targetDate, df)}
+                        </span>
+                      )}
                     </div>
-                    <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)] mt-1">
+                    <h2 className="text-[15px] font-medium text-[var(--text-primary)] mt-1">
                       {g.title}
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary)]">{g.description}</p>
+                    {g.description && (
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">{g.description}</p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -247,12 +251,16 @@ export function GoalsPage() {
                       <option value="completed">Completed</option>
                       <option value="archived">Archived</option>
                     </NativeSelect>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Delete ${g.title}`}
-                      icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                      onClick={() => deleteGoal.mutate(g.id)}
+                    <ContextualActions
+                      menuLabel={`Actions for ${g.title}`}
+                      overflow={[
+                        {
+                          label: 'Move to Trash',
+                          danger: true,
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          onSelect: () => deleteGoal.mutate(g.id),
+                        },
+                      ]}
                     />
                   </div>
                 </div>
@@ -260,18 +268,18 @@ export function GoalsPage() {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[var(--text-muted)]">{prog.explanation}</span>
-                    <span className="font-mono font-semibold text-[var(--text-primary)]">
+                    <span className="font-mono font-medium text-[var(--text-primary)]">
                       {prog.percentage}%
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
                     <div
-                      className="h-full bg-[var(--accent-primary)]"
+                      className="h-full bg-[var(--accent-primary)] transition-all"
                       style={{ width: `${prog.percentage}%` }}
                     />
                   </div>
                 </div>
-              </Card>
+              </div>
             );
           })}
         </div>

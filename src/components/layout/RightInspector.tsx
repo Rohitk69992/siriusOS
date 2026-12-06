@@ -299,9 +299,9 @@ export function RightInspector() {
       />
       <aside
         aria-label="Contextual inspector"
-        className="fixed right-0 top-12 bottom-0 z-40 w-[min(320px,92vw)] lg:static lg:z-auto lg:w-[var(--inspector-width)] border-l border-[var(--border-primary)] bg-[var(--bg-surface)] flex flex-col shrink-0"
+        className="fixed right-0 top-11 bottom-0 z-40 w-[min(316px,92vw)] lg:static lg:z-auto lg:w-[var(--inspector-width)] border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col shrink-0"
       >
-        <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3 shrink-0">
+        <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3.5 shrink-0">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
             <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
             Inspector

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
+import { PageHeader } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -207,32 +207,30 @@ export function CalendarPage() {
   const selectedAgenda = itemsByDate.get(selectedDate) ?? [];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-[var(--accent-primary)]" />
-            Calendar
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Timezone: <span className="font-mono">{tz}</span> · Unifies events, task deadlines, project dates, goals, and revisions without duplication.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Calendar"
+        actions={
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline text-xs font-mono text-[var(--text-muted)]">
+              {tz}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => openCreateModal(selectedDate)}
+            >
+              New Event
+            </Button>
+          </div>
+        }
+      />
 
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus className="w-3.5 h-3.5" />}
-          onClick={() => openCreateModal(selectedDate)}
-        >
-          New Event
-        </Button>
-      </div>
-
-      {/* Navigation & View bar */}
-      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Button size="xs" variant="secondary" onClick={() => setSelectedDate(todayKey)}>
+      {/* Flat Navigation & View bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+        <div className="flex items-center gap-1.5">
+          <Button size="xs" variant="ghost" onClick={() => setSelectedDate(todayKey)}>
             Today
           </Button>
           <Button
@@ -249,38 +247,38 @@ export function CalendarPage() {
             icon={<ChevronRight className="w-4 h-4" />}
             onClick={() => stepPeriod(1)}
           />
-          <span className="text-sm font-semibold text-[var(--text-primary)]">
+          <span className="text-sm font-medium text-[var(--text-primary)] ml-1">
             {MONTHS[activeParts.month - 1]} {activeParts.year}
           </span>
         </div>
 
-        <div className="flex items-center rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] p-0.5 text-xs">
+        <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5 text-xs">
           {(['month', 'week', 'day'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => setViewMode(m)}
-              className={`rounded px-2.5 py-1 capitalize cursor-pointer ${
+              className={`rounded px-2.5 py-1 capitalize cursor-pointer transition-colors ${
                 viewMode === m
-                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
-                  : 'text-[var(--text-muted)]'
+                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               {m}
             </button>
           ))}
         </div>
-      </Card>
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6 items-start">
         {viewMode === 'month' && (
-          <Card padding="none" className="overflow-x-auto">
+          <div className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)]">
             <div className="min-w-[600px]">
-              <div className="grid grid-cols-7 border-b border-[var(--border-primary)] bg-[var(--bg-subtle)]">
+              <div className="grid grid-cols-7 border-b border-[var(--border-subtle)]">
                 {WEEKDAYS.map((w) => (
                   <div
                     key={w}
-                    className="px-2 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    className="px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]"
                   >
                     {w}
                   </div>
@@ -300,7 +298,7 @@ export function CalendarPage() {
                       onClick={() => setSelectedDate(dKey)}
                       className={`min-h-[86px] border-b border-r border-[var(--border-subtle)] p-1.5 text-left align-top transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[var(--accent-soft)]'
+                          ? 'bg-[var(--bg-active)]'
                           : 'hover:bg-[var(--bg-hover)]'
                       } ${!inMonth ? 'opacity-45' : ''}`}
                     >
@@ -319,7 +317,7 @@ export function CalendarPage() {
                         {dayItems.slice(0, 3).map((it) => (
                           <div
                             key={it.id}
-                            className="truncate rounded px-1 py-0.5 text-[10.5px] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                            className="truncate rounded px-1 py-0.5 text-[10.5px] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                           >
                             {it.title}
                           </div>
@@ -335,23 +333,22 @@ export function CalendarPage() {
                 })}
               </div>
             </div>
-          </Card>
+          </div>
         )}
 
         {viewMode === 'week' && (
-          <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-7 rounded-[8px] border border-[var(--border-subtle)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
             {weekGrid.map((dKey) => {
               const dayItems = itemsByDate.get(dKey) ?? [];
               return (
-                <Card
+                <div
                   key={dKey}
-                  padding="sm"
-                  className={`space-y-2 cursor-pointer ${
-                    dKey === selectedDate ? 'border-[var(--accent-primary)]' : ''
+                  className={`p-2.5 min-h-[160px] space-y-2 cursor-pointer transition-colors ${
+                    dKey === selectedDate ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                   }`}
                   onClick={() => setSelectedDate(dKey)}
                 >
-                  <div className="text-xs font-mono font-semibold text-[var(--text-primary)]">
+                  <div className="text-xs font-mono font-medium text-[var(--text-primary)]">
                     {formatDateKey(dKey, df)}
                   </div>
                   {dayItems.length === 0 ? (
@@ -361,80 +358,77 @@ export function CalendarPage() {
                       {dayItems.map((it) => (
                         <li
                           key={it.id}
-                          className="rounded bg-[var(--bg-elevated)] px-1.5 py-1 text-[11px] truncate"
+                          className="rounded bg-[var(--bg-surface)] px-1.5 py-1 text-[11px] truncate text-[var(--text-primary)]"
                         >
                           {it.title}
                         </li>
                       ))}
                     </ul>
                   )}
-                </Card>
+                </div>
               );
             })}
           </div>
         )}
 
         {viewMode === 'day' && (
-          <Card className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Agenda for {formatDateKey(selectedDate, df)}
               </h2>
-              <Button size="xs" variant="secondary" onClick={() => openCreateModal(selectedDate)}>
+              <Button size="xs" variant="ghost" onClick={() => openCreateModal(selectedDate)}>
                 + Add Event
               </Button>
             </div>
             {selectedAgenda.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">Nothing scheduled for this date.</p>
+              <p className="text-xs text-[var(--text-muted)] py-4">Nothing scheduled for this date.</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="divide-y divide-[var(--border-subtle)]">
                 {selectedAgenda.map((it) => (
                   <li
                     key={it.id}
-                    className="flex items-center justify-between rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs"
+                    className="flex items-center justify-between py-2.5 text-xs"
                   >
-                    <div>
-                      <Badge variant="accent" className="mr-2">
-                        {it.source}
-                      </Badge>
-                      <span className="font-medium text-[var(--text-primary)]">{it.title}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Badge variant="accent">{it.source}</Badge>
+                      <span className="font-medium text-[var(--text-primary)] truncate">
+                        {it.title}
+                      </span>
                     </div>
                     {it.timeLabel && (
-                      <span className="font-mono text-[var(--text-muted)]">{it.timeLabel}</span>
+                      <span className="font-mono text-[var(--text-muted)] shrink-0">
+                        {it.timeLabel}
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-          </Card>
+          </div>
         )}
 
-        {/* Selected Date Agenda Drawer */}
-        <Card className="space-y-3">
+        {/* Selected Date Agenda Rail */}
+        <aside className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-5">
           <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold text-[var(--text-primary)]">
+            <div className="text-xs font-medium text-[var(--text-primary)]">
               {formatDateKey(selectedDate, df)}
             </div>
-            <Button size="xs" variant="secondary" onClick={() => openCreateModal(selectedDate)}>
+            <Button size="xs" variant="ghost" onClick={() => openCreateModal(selectedDate)}>
               + Event
             </Button>
           </div>
           {selectedAgenda.length === 0 ? (
-            <div className="space-y-2">
-              <p className="text-xs text-[var(--text-muted)]">
-                No scheduled events.
-              </p>
+            <div className="space-y-2 py-2">
+              <p className="text-xs text-[var(--text-muted)]">No scheduled events.</p>
               <Button size="xs" variant="secondary" onClick={() => openCreateModal(selectedDate)}>
                 Create event
               </Button>
             </div>
           ) : (
-            <ul className="space-y-2">
+            <ul className="divide-y divide-[var(--border-subtle)]">
               {selectedAgenda.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-xs space-y-1"
-                >
+                <li key={item.id} className="py-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="neutral">{item.source}</Badge>
                     {item.timeLabel && (
@@ -466,7 +460,7 @@ export function CalendarPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </aside>
       </div>
 
       <Dialog

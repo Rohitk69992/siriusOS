@@ -52,6 +52,8 @@ export function createDefaultPreferences(): WorkspacePreferences {
     reducedMotion: false,
     sidebarCollapsed: false,
     sidebarCompact: false,
+    sidebarWidth: 236,
+    collapsedSidebarGroups: {},
     defaultResourceView: 'list',
     defaultCollectionId: null,
     timezone: 'Asia/Kolkata',

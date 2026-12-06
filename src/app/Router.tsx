@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
-import { Card } from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Feedback';
+import { MinimalEmptyState } from '@/components/ui/WorkspacePrimitives';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -127,15 +127,16 @@ function PublicOnlyLogin() {
 
 function NotFoundPage() {
   return (
-    <Card className="space-y-2 max-w-md mx-auto mt-10">
-      <h1 className="text-lg font-semibold">Page not found</h1>
-      <p className="text-xs text-[var(--text-secondary)]">
-        The requested SiriusOS route does not exist.
-      </p>
-      <Link to="/" className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
-        Return to Command Centre →
-      </Link>
-    </Card>
+    <MinimalEmptyState
+      title="Page not found"
+      description="The requested SiriusOS route does not exist."
+      action={
+        <Link to="/" className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
+          Return to Command Centre →
+        </Link>
+      }
+      className="py-20"
+    />
   );
 }
 

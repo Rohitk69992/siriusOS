@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Compass, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Textarea } from '@/components/ui/Input';
+import {
+  ContentSection,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useUpdatePreferences,
   useWorkspacePreferences,
@@ -69,104 +73,89 @@ export function ReviewPage({ period }: { period: 'weekly' | 'monthly' }) {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            {period === 'weekly' ? (
-              <Compass className="w-5 h-5 text-[var(--accent-primary)]" />
-            ) : (
-              <BookOpen className="w-5 h-5 text-[var(--accent-primary)]" />
-            )}
-            {period === 'weekly' ? 'Weekly Review' : 'Monthly Review'}
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Period window since <span className="font-mono">{lookbackStart}</span> · Reflect on execution, learning, and next priorities.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Save className="w-3.5 h-3.5" />}
-          onClick={handleSave}
-        >
-          Save Reflection
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title={period === 'weekly' ? 'Weekly Review' : 'Monthly Review'}
+        actions={
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline font-mono text-xs text-[var(--text-muted)]">
+              Since {lookbackStart}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Save className="w-3.5 h-3.5" />}
+              onClick={handleSave}
+            >
+              Save Reflection
+            </Button>
+          </div>
+        }
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold">
-            Completed Objectives ({completedTasks.length})
-          </h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <ContentSection title="Completed Objectives" count={completedTasks.length}>
           {completedTasks.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">No completed tasks in this window.</p>
           ) : (
-            <ul className="space-y-1 text-xs">
+            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
               {completedTasks.map((t) => (
-                <li key={t.id} className="text-[var(--status-success)]">
+                <li key={t.id} className="py-2 text-[var(--status-success)]">
                   ✓ {t.title}
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </ContentSection>
 
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold">
-            Outstanding Work ({outstandingTasks.length})
-          </h2>
+        <ContentSection title="Outstanding Work" count={outstandingTasks.length}>
           {outstandingTasks.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">No outstanding tasks.</p>
           ) : (
-            <ul className="space-y-1 text-xs max-h-40 overflow-y-auto">
+            <ul className="divide-y divide-[var(--border-subtle)] text-xs max-h-48 overflow-y-auto">
               {outstandingTasks.map((t) => (
-                <li key={t.id} className="flex items-center justify-between gap-2">
+                <li key={t.id} className="flex items-center justify-between gap-2 py-2">
                   <span className="truncate text-[var(--text-primary)]">{t.title}</span>
                   <Badge>{t.priority}</Badge>
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </ContentSection>
 
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold">
-            Learning Achievements ({recentSessions.length} sessions)
-          </h2>
+        <ContentSection title="Learning Achievements" count={recentSessions.length}>
           {recentSessions.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">No learning sessions logged in this window.</p>
           ) : (
-            <ul className="space-y-1.5 text-xs">
+            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
               {recentSessions.map((s) => (
-                <li key={s.id}>
+                <li key={s.id} className="py-2">
                   <span className="font-medium text-[var(--text-primary)]">{s.objective}</span>{' '}
                   <span className="font-mono text-[var(--text-muted)]">({s.durationMinutes}m)</span>
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </ContentSection>
 
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold">
-            Project Milestones Completed ({completedMilestones.length})
-          </h2>
+        <ContentSection title="Project Milestones Completed" count={completedMilestones.length}>
           {completedMilestones.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">No completed milestones yet.</p>
           ) : (
-            <ul className="space-y-1 text-xs">
+            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
               {completedMilestones.map((m, idx) => (
-                <li key={idx}>
+                <li key={idx} className="py-2">
                   <span className="font-medium">{m.project}:</span> {m.milestone}
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </ContentSection>
       </div>
 
-      <Card className="space-y-3">
+      <SectionDivider />
+
+      <div className="space-y-4">
         <Textarea
           label="Personal Observations & Lessons Learned"
           rows={4}
@@ -181,7 +170,7 @@ export function ReviewPage({ period }: { period: 'weekly' | 'monthly' }) {
           onChange={(e) => setNextPriorities(e.target.value)}
           placeholder="List top 3 outcomes for the upcoming period..."
         />
-      </Card>
+      </div>
     </div>
   );
 }

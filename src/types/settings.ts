@@ -41,6 +41,8 @@ export interface WorkspacePreferences {
   reducedMotion: boolean;
   sidebarCollapsed: boolean;
   sidebarCompact: boolean;
+  sidebarWidth?: number;
+  collapsedSidebarGroups?: Record<string, boolean>;
   defaultResourceView: ResourceViewMode;
   defaultCollectionId: string | null;
   timezone: string;

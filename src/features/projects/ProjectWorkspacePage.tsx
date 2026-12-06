@@ -5,9 +5,9 @@ import { BacklinksPanel } from '@/components/shared/BacklinksPanel';
 import { PriorityBadge, TaskStatusBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import { MinimalEmptyState, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import { TaskKanbanBoard } from '@/features/tasks/TaskKanbanBoard';
 import { TaskModal } from '@/features/tasks/TaskModal';
 import {
@@ -53,12 +53,14 @@ export function ProjectWorkspacePage() {
   const project = snapshot.projects.find((p) => p.id === projectId && !p.deletedAt);
   if (!project) {
     return (
-      <Card className="space-y-3">
-        <h1 className="text-lg font-semibold">Project not found</h1>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/execution/projects')}>
-          Back to Projects
-        </Button>
-      </Card>
+      <MinimalEmptyState
+        title="Project not found"
+        action={
+          <Button size="sm" variant="secondary" onClick={() => navigate('/execution/projects')}>
+            Back to Projects
+          </Button>
+        }
+      />
     );
   }
 
@@ -143,27 +145,37 @@ export function ProjectWorkspacePage() {
           <TabsTrigger value="activity">Activity ({project.logs.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="pt-4 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <Card className="lg:col-span-2 space-y-3">
-              <h2 className="text-sm font-semibold">Objective &amp; Scope</h2>
-              <p className="text-xs text-[var(--text-primary)]">{project.objective || '—'}</p>
-              <p className="text-xs text-[var(--text-secondary)]">{project.description}</p>
+        <TabsContent value="overview" className="pt-5 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-8">
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <h2 className="text-[13px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Objective &amp; Scope
+                </h2>
+                <p className="text-[14px] text-[var(--text-primary)]">{project.objective || '—'}</p>
+                {project.description && (
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    {project.description}
+                  </p>
+                )}
+              </div>
 
-              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+              <SectionDivider />
+
+              <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-[var(--text-primary)]">
-                    Calculated Progress: {prog.percentage}%
+                    Calculated Progress · {prog.percentage}%
                   </span>
                   <span className="text-[var(--text-muted)]">{prog.explanation}</span>
                 </div>
-                <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
                   <div
-                    className="h-full bg-[var(--accent-primary)]"
+                    className="h-full bg-[var(--accent-primary)] transition-all"
                     style={{ width: `${prog.percentage}%` }}
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <NativeSelect
                     label="Progress Basis"
                     value={project.progressMode}
@@ -195,50 +207,51 @@ export function ProjectWorkspacePage() {
                   )}
                 </div>
               </div>
-            </Card>
+            </div>
 
-            <Card>
+            <aside className="lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
               <BacklinksPanel entityType="project" entityId={project.id} />
-            </Card>
+            </aside>
           </div>
         </TabsContent>
 
         <TabsContent value="tasks" className="pt-4">
-          <Card padding="none">
-            {projectTasks.length === 0 ? (
-              <div className="p-6 text-xs text-[var(--text-muted)] text-center">
-                No tasks linked to this project yet.
-              </div>
-            ) : (
-              <ul className="divide-y divide-[var(--border-subtle)]">
-                {projectTasks.map((t) => (
-                  <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                    <Checkbox
-                      checked={t.status === 'done'}
-                      onCheckedChange={(checked) =>
-                        updateTask.mutate({ id: t.id, patch: { status: checked ? 'done' : 'todo' } })
-                      }
-                      label={t.title}
-                    />
-                    <div className="flex items-center gap-2">
-                      <TaskStatusBadge status={t.status} />
-                      <PriorityBadge priority={t.priority} />
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingTask(t);
-                          setTaskModalOpen(true);
-                        }}
-                      >
-                        Edit
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+          {projectTasks.length === 0 ? (
+            <div className="py-8 text-xs text-[var(--text-muted)] text-center">
+              No tasks linked to this project yet.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {projectTasks.map((t) => (
+                <li
+                  key={t.id}
+                  className="flex items-center justify-between gap-3 px-2 py-2.5 -mx-2 rounded-[6px] hover:bg-[var(--bg-hover)] text-xs"
+                >
+                  <Checkbox
+                    checked={t.status === 'done'}
+                    onCheckedChange={(checked) =>
+                      updateTask.mutate({ id: t.id, patch: { status: checked ? 'done' : 'todo' } })
+                    }
+                    label={t.title}
+                  />
+                  <div className="flex items-center gap-2">
+                    <TaskStatusBadge status={t.status} />
+                    <PriorityBadge priority={t.priority} />
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingTask(t);
+                        setTaskModalOpen(true);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </TabsContent>
 
         <TabsContent value="kanban" className="pt-4">
@@ -254,112 +267,111 @@ export function ProjectWorkspacePage() {
           />
         </TabsContent>
 
-        <TabsContent value="timeline" className="pt-4">
-          <Card className="space-y-3">
-            <h2 className="text-sm font-semibold">Project Timeline</h2>
-            <div className="text-xs text-[var(--text-muted)]">
-              Start: {formatDateKey(project.startDate, df)} → Target:{' '}
-              {formatDateKey(project.targetDate, df)}
-            </div>
-            <div className="space-y-2 border-l-2 border-[var(--border-primary)] pl-4">
-              {[
-                ...project.milestones.map((m) => ({
-                  id: m.id,
-                  date: m.targetDate ?? '',
-                  label: `Milestone: ${m.title}`,
-                  done: m.completed,
+        <TabsContent value="timeline" className="pt-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[13px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Project Timeline
+            </h2>
+            <span className="text-xs font-mono text-[var(--text-muted)]">
+              {formatDateKey(project.startDate, df)} → {formatDateKey(project.targetDate, df)}
+            </span>
+          </div>
+          <div className="space-y-1 border-l border-[var(--border-primary)] pl-4">
+            {[
+              ...project.milestones.map((m) => ({
+                id: m.id,
+                date: m.targetDate ?? '',
+                label: `Milestone: ${m.title}`,
+                done: m.completed,
+              })),
+              ...projectTasks
+                .filter((t) => t.dueDate)
+                .map((t) => ({
+                  id: t.id,
+                  date: t.dueDate!,
+                  label: `Task: ${t.title}`,
+                  done: t.status === 'done',
                 })),
-                ...projectTasks
-                  .filter((t) => t.dueDate)
-                  .map((t) => ({
-                    id: t.id,
-                    date: t.dueDate!,
-                    label: `Task: ${t.title}`,
-                    done: t.status === 'done',
-                  })),
-              ]
-                .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'))
-                .map((item) => (
-                  <div key={item.id} className="flex items-center justify-between text-xs py-1">
-                    <span className={item.done ? 'line-through text-[var(--text-muted)]' : ''}>
-                      {item.label}
-                    </span>
-                    <span className="font-mono text-[var(--text-muted)]">
-                      {formatDateKey(item.date, df)}
-                    </span>
-                  </div>
-                ))}
-            </div>
-          </Card>
+            ]
+              .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'))
+              .map((item) => (
+                <div key={item.id} className="flex items-center justify-between text-xs py-1.5">
+                  <span className={item.done ? 'line-through text-[var(--text-muted)]' : ''}>
+                    {item.label}
+                  </span>
+                  <span className="font-mono text-[var(--text-muted)]">
+                    {formatDateKey(item.date, df)}
+                  </span>
+                </div>
+              ))}
+          </div>
         </TabsContent>
 
-        <TabsContent value="milestones" className="pt-4 space-y-3">
-          <Card className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <div className="flex-1 min-w-[200px]">
-                <Input
-                  placeholder="New milestone title…"
-                  value={newMilestoneTitle}
-                  onChange={(e) => setNewMilestoneTitle(e.target.value)}
-                />
-              </div>
+        <TabsContent value="milestones" className="pt-4 space-y-4">
+          <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
+            <div className="flex-1 min-w-[200px]">
               <Input
-                type="date"
-                value={newMilestoneDate}
-                onChange={(e) => setNewMilestoneDate(e.target.value)}
+                placeholder="New milestone title…"
+                value={newMilestoneTitle}
+                onChange={(e) => setNewMilestoneTitle(e.target.value)}
               />
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={!newMilestoneTitle.trim()}
-                onClick={() => {
-                  updateProject.mutate({
-                    id: project.id,
-                    patch: {
-                      milestones: [
-                        ...project.milestones,
-                        {
-                          id: generateId(),
-                          title: newMilestoneTitle.trim(),
-                          targetDate: newMilestoneDate || null,
-                          completed: false,
-                        },
-                      ],
-                    },
-                  });
-                  setNewMilestoneTitle('');
-                }}
-              >
-                Add Milestone
-              </Button>
             </div>
-            <ul className="space-y-2">
-              {project.milestones.map((m) => (
-                <li
-                  key={m.id}
-                  className="flex items-center justify-between rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs"
-                >
-                  <Checkbox
-                    checked={m.completed}
-                    onCheckedChange={(checked) =>
-                      updateProject.mutate({
-                        id: project.id,
-                        patch: {
-                          milestones: project.milestones.map((x) =>
-                            x.id === m.id ? { ...x, completed: checked } : x,
-                          ),
-                        },
-                      })
-                    }
-                    label={m.title}
-                  />
-                  <span className="font-mono text-[var(--text-muted)]">
-                    {formatDateKey(m.targetDate, df)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+            <Input
+              type="date"
+              value={newMilestoneDate}
+              onChange={(e) => setNewMilestoneDate(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!newMilestoneTitle.trim()}
+              onClick={() => {
+                updateProject.mutate({
+                  id: project.id,
+                  patch: {
+                    milestones: [
+                      ...project.milestones,
+                      {
+                        id: generateId(),
+                        title: newMilestoneTitle.trim(),
+                        targetDate: newMilestoneDate || null,
+                        completed: false,
+                      },
+                    ],
+                  },
+                });
+                setNewMilestoneTitle('');
+              }}
+            >
+              Add Milestone
+            </Button>
+          </div>
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {project.milestones.map((m) => (
+              <li
+                key={m.id}
+                className="flex items-center justify-between px-1 py-2.5 text-xs"
+              >
+                <Checkbox
+                  checked={m.completed}
+                  onCheckedChange={(checked) =>
+                    updateProject.mutate({
+                      id: project.id,
+                      patch: {
+                        milestones: project.milestones.map((x) =>
+                          x.id === m.id ? { ...x, completed: checked } : x,
+                        ),
+                      },
+                    })
+                  }
+                  label={m.title}
+                />
+                <span className="font-mono text-[var(--text-muted)]">
+                  {formatDateKey(m.targetDate, df)}
+                </span>
+              </li>
+            ))}
+          </ul>
         </TabsContent>
 
         <TabsContent value="docs" className="pt-4 space-y-3">
@@ -391,41 +403,43 @@ export function ProjectWorkspacePage() {
               Create Project Note
             </Button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {linkedNotes.map((n) => (
-              <Card key={n.id} padding="sm">
+              <div key={n.id} className="py-2.5">
                 <Link
                   to={`/knowledge/notes/${n.id}`}
                   className="text-sm font-medium text-[var(--accent-primary)] hover:underline"
                 >
                   {n.title || 'Untitled note'}
                 </Link>
-                <p className="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">{n.plainText}</p>
-              </Card>
+                {n.plainText && (
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">{n.plainText}</p>
+                )}
+              </div>
             ))}
           </div>
         </TabsContent>
 
         <TabsContent value="resources" className="pt-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {linkedResources.map((r) => (
-              <Card key={r.id} padding="sm">
+              <div key={r.id} className="py-2.5 flex items-center justify-between gap-2">
                 <Link
                   to={`/knowledge/vault/${r.id}`}
                   className="text-sm font-medium text-[var(--accent-primary)] hover:underline"
                 >
                   {r.title}
                 </Link>
-                <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                <span className="text-xs text-[var(--text-muted)]">
                   {r.sourcePlatform} · {r.status}
-                </div>
-              </Card>
+                </span>
+              </div>
             ))}
           </div>
         </TabsContent>
 
-        <TabsContent value="experiments" className="pt-4 space-y-3">
-          <Card className="space-y-3">
+        <TabsContent value="experiments" className="pt-4 space-y-4">
+          <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 placeholder="Experiment title…"
@@ -465,24 +479,23 @@ export function ProjectWorkspacePage() {
             >
               Log Experiment
             </Button>
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)]">
             {project.experiments.map((exp) => (
-              <div
-                key={exp.id}
-                className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs space-y-1"
-              >
+              <div key={exp.id} className="py-3 text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold">{exp.title}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{exp.title}</span>
                   <Badge variant="accent">{exp.status}</Badge>
                 </div>
                 <p className="text-[var(--text-secondary)]">Hypothesis: {exp.hypothesis}</p>
                 {exp.outcome && <p className="text-[var(--status-success)]">Outcome: {exp.outcome}</p>}
               </div>
             ))}
-          </Card>
+          </div>
         </TabsContent>
 
-        <TabsContent value="activity" className="pt-4 space-y-3">
-          <Card className="space-y-3">
+        <TabsContent value="activity" className="pt-4 space-y-4">
+          <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-4">
             <Input
               placeholder="Development log title…"
               value={logTitle}
@@ -519,23 +532,20 @@ export function ProjectWorkspacePage() {
             >
               Add Dev Log Entry
             </Button>
-            <div className="space-y-2 pt-2">
-              {project.logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">{log.title}</span>
-                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {formatTimestamp(log.timestamp, tz, df)}
-                    </span>
-                  </div>
-                  <p className="text-[var(--text-secondary)] mt-1">{log.content}</p>
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {project.logs.map((log) => (
+              <div key={log.id} className="py-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--text-primary)]">{log.title}</span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {formatTimestamp(log.timestamp, tz, df)}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </Card>
+                <p className="text-[var(--text-secondary)] mt-1">{log.content}</p>
+              </div>
+            ))}
+          </div>
         </TabsContent>
       </Tabs>
 

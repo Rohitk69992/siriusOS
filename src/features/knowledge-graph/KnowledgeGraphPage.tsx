@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Maximize2, Network, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowUpRight, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input } from '@/components/ui/Input';
+import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import type { EntityType } from '@/types/domain';
 import { buildKnowledgeGraph, type GraphNode } from '@/utils/graph';
@@ -176,53 +175,46 @@ export function KnowledgeGraphPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <Network className="w-5 h-5 text-[var(--accent-primary)]" />
-            Knowledge Graph
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Live visualization of stored links across notes, resources, projects, tasks, and learning topics.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Knowledge Graph"
+        actions={
+          <div className="flex items-center gap-1">
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={<ZoomOut className="w-3.5 h-3.5" />}
+              onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+              aria-label="Zoom out graph"
+            />
+            <span className="font-mono text-xs px-1.5 text-[var(--text-secondary)]">
+              {Math.round(zoom * 100)}%
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={<ZoomIn className="w-3.5 h-3.5" />}
+              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+              aria-label="Zoom in graph"
+            />
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+                setLocalNeighborhoodOnly(false);
+              }}
+            >
+              Reset View
+            </Button>
+          </div>
+        }
+      />
 
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="xs"
-            variant="secondary"
-            icon={<ZoomOut className="w-3.5 h-3.5" />}
-            onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
-            aria-label="Zoom out graph"
-          />
-          <span className="font-mono text-xs px-1.5 text-[var(--text-secondary)]">
-            {Math.round(zoom * 100)}%
-          </span>
-          <Button
-            size="xs"
-            variant="secondary"
-            icon={<ZoomIn className="w-3.5 h-3.5" />}
-            onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-            aria-label="Zoom in graph"
-          />
-          <Button
-            size="xs"
-            variant="ghost"
-            icon={<RotateCcw className="w-3.5 h-3.5" />}
-            onClick={() => {
-              setZoom(1);
-              setPan({ x: 0, y: 0 });
-              setLocalNeighborhoodOnly(false);
-            }}
-          >
-            Reset View
-          </Button>
-        </div>
-      </div>
-
-      {/* Controls */}
-      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+      {/* Flat Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {FILTERABLE_TYPES.map((item) => {
             const active = enabledTypes.has(item.type);
@@ -231,10 +223,10 @@ export function KnowledgeGraphPage() {
                 key={item.type}
                 type="button"
                 onClick={() => toggleType(item.type)}
-                className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-1 text-xs cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-xs cursor-pointer transition-colors ${
                   active
-                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-primary)] bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <span
@@ -258,7 +250,7 @@ export function KnowledgeGraphPage() {
           </div>
           <Button
             size="xs"
-            variant={localNeighborhoodOnly ? 'primary' : 'secondary'}
+            variant={localNeighborhoodOnly ? 'primary' : 'ghost'}
             disabled={!selectedKey}
             icon={<Maximize2 className="w-3.5 h-3.5" />}
             onClick={() => setLocalNeighborhoodOnly((v) => !v)}
@@ -266,11 +258,10 @@ export function KnowledgeGraphPage() {
             Local Neighborhood
           </Button>
         </div>
-      </Card>
+      </div>
 
       {rawGraph.edges.length === 0 ? (
-        <EmptyState
-          icon={<Network className="w-5 h-5" />}
+        <MinimalEmptyState
           title="Create and connect your notes to begin building your knowledge graph."
           description="Use [[wiki-links]] inside Notes or associate resources, projects, and tasks to visualize your connected knowledge."
           action={
@@ -280,8 +271,8 @@ export function KnowledgeGraphPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4 items-start">
-          <Card padding="none" className="overflow-hidden relative bg-[var(--bg-app)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-6 items-start">
+          <div className="rounded-[8px] border border-[var(--border-subtle)] overflow-hidden relative bg-[var(--bg-app)]">
             <svg
               role="img"
               aria-label="Interactive SiriusOS Knowledge Graph"
@@ -357,21 +348,21 @@ export function KnowledgeGraphPage() {
                 })}
               </g>
             </svg>
-          </Card>
+          </div>
 
-          <Card className="space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <aside className="space-y-4 lg:border-l lg:border-[var(--border-subtle)] lg:pl-5">
+            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
               Selected Node
             </div>
             {!selectedNode ? (
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 Click any node in the graph to inspect its connections or open the underlying record.
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
                   <Badge variant="accent">{selectedNode.entityType.replace('_', ' ')}</Badge>
-                  <h2 className="text-sm font-semibold text-[var(--text-primary)] mt-1">
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)] mt-1.5">
                     {selectedNode.label}
                   </h2>
                   <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
@@ -389,11 +380,11 @@ export function KnowledgeGraphPage() {
                   Open Record
                 </Button>
 
-                <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                     Connected Items
                   </div>
-                  <ul className="space-y-1 max-h-64 overflow-y-auto text-xs">
+                  <ul className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto text-xs">
                     {visibleGraph.edges
                       .filter(
                         (e) => e.source === selectedNode.key || e.target === selectedNode.key,
@@ -407,7 +398,7 @@ export function KnowledgeGraphPage() {
                             <button
                               type="button"
                               onClick={() => setSelectedKey(other.key)}
-                              className="w-full text-left rounded px-2 py-1 hover:bg-[var(--bg-hover)] cursor-pointer"
+                              className="w-full text-left px-1.5 py-2 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
                             >
                               <div className="font-medium text-[var(--text-primary)] truncate">
                                 {other.label}
@@ -423,7 +414,7 @@ export function KnowledgeGraphPage() {
                 </div>
               </div>
             )}
-          </Card>
+          </aside>
         </div>
       )}
     </div>

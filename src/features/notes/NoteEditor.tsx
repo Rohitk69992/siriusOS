@@ -421,7 +421,7 @@ export function NoteEditor({
       <div
         role="toolbar"
         aria-label="Document formatting toolbar"
-        className="flex flex-wrap items-center gap-0.5 rounded-[7px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-1 sticky top-0 z-10"
+        className="flex flex-wrap items-center gap-0.5 border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/95 backdrop-blur-sm py-1.5 sticky top-0 z-10"
       >
         <ToolbarBtn
           label="Undo"
@@ -623,8 +623,8 @@ export function NoteEditor({
         </div>
       )}
 
-      {/* Main Editor Surface */}
-      <div className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-5 py-4">
+      {/* Open Document Editor Canvas */}
+      <div className="py-3 min-h-[380px]">
         <EditorContent editor={editor} />
       </div>
 

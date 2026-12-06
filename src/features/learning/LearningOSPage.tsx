@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, GraduationCap, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import {
+  InlineMetric,
+  MinimalEmptyState,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -180,72 +184,66 @@ export function LearningOSPage() {
     : [];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <GraduationCap className="w-5 h-5 text-[var(--accent-primary)]" />
-            Learning OS
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Track → Module → Topic → Activity. Completion and Competency Level (0–5) are tracked independently.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {activeTrack && (
+    <div className="space-y-6">
+      <PageHeader
+        title="Learning OS"
+        actions={
+          <div className="flex items-center gap-2">
+            {activeTrack && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<BookOpen className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  const firstTopic = activeTrack.modules.flatMap((m) => m.topics)[0];
+                  setSessTopicId(firstTopic?.id ?? '');
+                  setSessionModalOpen(true);
+                }}
+              >
+                Log Learning Session
+              </Button>
+            )}
             <Button
               size="sm"
-              variant="secondary"
-              icon={<BookOpen className="w-3.5 h-3.5" />}
-              onClick={() => {
-                const firstTopic = activeTrack.modules.flatMap((m) => m.topics)[0];
-                setSessTopicId(firstTopic?.id ?? '');
-                setSessionModalOpen(true);
-              }}
+              variant="primary"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => setTrackModalOpen(true)}
             >
-              Log Learning Session
+              New Track
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => setTrackModalOpen(true)}
-          >
-            New Track
-          </Button>
-        </div>
-      </div>
+          </div>
+        }
+      />
 
-      {/* Track selector */}
-      <div className="flex flex-wrap gap-2">
-        {tracks.map((tr) => {
-          const tp = calculateTrackProgress(tr);
-          const active = activeTrack?.id === tr.id;
-          return (
-            <button
-              key={tr.id}
-              type="button"
-              onClick={() => setSelectedTrackId(tr.id)}
-              className={`rounded-[7px] border px-3 py-1.5 text-left text-xs cursor-pointer transition-colors ${
-                active
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
-                  : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <div className="font-semibold">{tr.name}</div>
-              <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                {tp.completionPct}% complete · Avg L{tp.averageCompetency}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* Flat Track Selector Tabs */}
+      {tracks.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2.5">
+          {tracks.map((tr) => {
+            const tp = calculateTrackProgress(tr);
+            const active = activeTrack?.id === tr.id;
+            return (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => setSelectedTrackId(tr.id)}
+                className={`rounded-[6px] px-3 py-1.5 text-left text-xs cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>{tr.name}</span>
+                <span className="ml-2 font-mono text-[10.5px] text-[var(--text-muted)]">
+                  {tp.completionPct}% · L{tp.averageCompetency}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!activeTrack ? (
-        <EmptyState
-          icon={<GraduationCap className="w-5 h-5" />}
+        <MinimalEmptyState
           title="No learning tracks created."
           description="Create your own learning track to organize modules, topics, study sessions, and competency levels."
           action={
@@ -255,18 +253,21 @@ export function LearningOSPage() {
           }
         />
       ) : (
-        <div className="space-y-4">
-          <Card className="space-y-3">
+        <div className="space-y-6">
+          {/* Open Track Overview Header */}
+          <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div>
-                <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">
+                <h2 className="text-[18px] font-semibold text-[var(--text-primary)]">
                   {activeTrack.name}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  {activeTrack.objective || activeTrack.description}
-                </p>
+                {(activeTrack.objective || activeTrack.description) && (
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    {activeTrack.objective || activeTrack.description}
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
                 <Link
                   to="/learning/skills"
                   className="text-xs text-[var(--accent-primary)] hover:underline"
@@ -286,58 +287,51 @@ export function LearningOSPage() {
             {(() => {
               const tp = calculateTrackProgress(activeTrack);
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="rounded bg-[var(--bg-subtle)] px-3 py-2">
-                    <span className="text-[var(--text-muted)]">Topic Completion:</span>{' '}
-                    <span className="font-mono font-semibold text-[var(--text-primary)]">
-                      {tp.completedTopics}/{tp.totalTopics} ({tp.completionPct}%)
-                    </span>
-                  </div>
-                  <div className="rounded bg-[var(--bg-subtle)] px-3 py-2">
-                    <span className="text-[var(--text-muted)]">Avg Competency:</span>{' '}
-                    <span className="font-mono font-semibold text-[var(--accent-primary)]">
-                      Level {tp.averageCompetency} / 5
-                    </span>
-                  </div>
-                  <div className="rounded bg-[var(--bg-subtle)] px-3 py-2">
-                    <span className="text-[var(--text-muted)]">Independent Mastery (L4+):</span>{' '}
-                    <span className="font-mono font-semibold text-[var(--status-success)]">
-                      {tp.masteredTopics} topics
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center gap-x-8 gap-y-2 border-y border-[var(--border-subtle)] py-3">
+                  <InlineMetric
+                    label="Topic Completion"
+                    value={`${tp.completedTopics}/${tp.totalTopics} (${tp.completionPct}%)`}
+                  />
+                  <InlineMetric
+                    label="Avg Competency"
+                    value={`L${tp.averageCompetency} / 5`}
+                  />
+                  <InlineMetric
+                    label="Independent Mastery (L4+)"
+                    value={tp.masteredTopics}
+                  />
                 </div>
               );
             })()}
-          </Card>
+          </div>
 
-          {/* Modules & Topics */}
-          {activeTrack.modules.map((mod) => (
-            <Card key={mod.id} className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">{mod.title}</h3>
-                  {mod.description && (
-                    <p className="text-xs text-[var(--text-muted)]">{mod.description}</p>
-                  )}
+          {/* Flat Outline Modules & Topics */}
+          <div className="space-y-6">
+            {activeTrack.modules.map((mod) => (
+              <section key={mod.id} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
+                  <div>
+                    <h3 className="text-[14px] font-medium text-[var(--text-primary)]">{mod.title}</h3>
+                    {mod.description && (
+                      <p className="text-xs text-[var(--text-muted)]">{mod.description}</p>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {mod.topics.length} topics
+                  </span>
                 </div>
-                <Badge>{mod.topics.length} topics</Badge>
-              </div>
 
-              <div className="space-y-2">
-                {mod.topics.map((topic) => (
-                  <div
-                    key={topic.id}
-                    className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 space-y-2"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <Checkbox
-                        checked={topic.completed}
-                        onCheckedChange={(checked) =>
-                          updateTopic(mod.id, topic.id, { completed: checked })
-                        }
-                        label={topic.title}
-                      />
-                      <div className="flex items-center gap-2">
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {mod.topics.map((topic) => (
+                    <div key={topic.id} className="py-2.5 space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <Checkbox
+                          checked={topic.completed}
+                          onCheckedChange={(checked) =>
+                            updateTopic(mod.id, topic.id, { completed: checked })
+                          }
+                          label={topic.title}
+                        />
                         <NativeSelect
                           aria-label={`Competency level for ${topic.title}`}
                           value={String(topic.competencyLevel)}
@@ -354,56 +348,56 @@ export function LearningOSPage() {
                           ))}
                         </NativeSelect>
                       </div>
+
+                      {topic.description && (
+                        <p className="text-xs text-[var(--text-secondary)] pl-6">{topic.description}</p>
+                      )}
+
+                      {topic.activities.length > 0 && (
+                        <div className="ml-6 pl-3 border-l border-[var(--border-subtle)] space-y-1">
+                          {topic.activities.map((act) => (
+                            <div key={act.id} className="flex items-center gap-2 text-xs">
+                              <Checkbox
+                                checked={act.completed}
+                                onCheckedChange={(checked) =>
+                                  updateTopic(mod.id, topic.id, {
+                                    activities: topic.activities.map((a) =>
+                                      a.id === act.id ? { ...a, completed: checked } : a,
+                                    ),
+                                  })
+                                }
+                                label={`${act.title} (${act.kind})`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  ))}
+                </div>
 
-                    {topic.description && (
-                      <p className="text-xs text-[var(--text-secondary)]">{topic.description}</p>
-                    )}
-
-                    {topic.activities.length > 0 && (
-                      <div className="pl-4 border-l border-[var(--border-primary)] space-y-1">
-                        {topic.activities.map((act) => (
-                          <div key={act.id} className="flex items-center gap-2 text-xs">
-                            <Checkbox
-                              checked={act.completed}
-                              onCheckedChange={(checked) =>
-                                updateTopic(mod.id, topic.id, {
-                                  activities: topic.activities.map((a) =>
-                                    a.id === act.id ? { ...a, completed: checked } : a,
-                                  ),
-                                })
-                              }
-                              label={`${act.title} (${act.kind})`}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  value={topicInputs[mod.id] ?? ''}
-                  onChange={(e) =>
-                    setTopicInputs((prev) => ({ ...prev, [mod.id]: e.target.value }))
-                  }
-                  placeholder="Add topic to this module…"
-                  className="h-8 flex-1 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-2.5 text-xs text-[var(--text-primary)]"
-                />
-                <Button size="xs" variant="secondary" onClick={() => addTopic(mod.id)}>
-                  Add Topic
-                </Button>
-              </div>
-            </Card>
-          ))}
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={topicInputs[mod.id] ?? ''}
+                    onChange={(e) =>
+                      setTopicInputs((prev) => ({ ...prev, [mod.id]: e.target.value }))
+                    }
+                    placeholder="+ Add topic to this module…"
+                    className="h-8 flex-1 rounded-[6px] border border-[var(--border-subtle)] bg-transparent px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  />
+                  <Button size="xs" variant="ghost" onClick={() => addTopic(mod.id)}>
+                    Add Topic
+                  </Button>
+                </div>
+              </section>
+            ))}
+          </div>
 
           {/* Add Module bar */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pt-1">
             <Input
-              placeholder="New module title…"
+              placeholder="+ New module title…"
               value={newModuleTitle}
               onChange={(e) => setNewModuleTitle(e.target.value)}
             />
@@ -417,24 +411,23 @@ export function LearningOSPage() {
             </Button>
           </div>
 
+          <SectionDivider />
+
           {/* Learning Sessions History */}
-          <Card className="space-y-3">
-            <h3 className="text-sm font-semibold">
+          <section className="space-y-2.5">
+            <h3 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
               Learning Sessions ({trackSessions.length})
             </h3>
             {trackSessions.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">
+              <p className="text-xs text-[var(--text-muted)] py-1">
                 No study sessions logged for this track yet.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {trackSessions.map((sess) => (
-                  <div
-                    key={sess.id}
-                    className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs space-y-1"
-                  >
+                  <div key={sess.id} className="py-3 text-xs space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[var(--text-primary)]">
+                      <span className="font-medium text-[var(--text-primary)]">
                         {sess.objective}
                       </span>
                       <Badge variant="accent">{sess.durationMinutes} min</Badge>
@@ -461,7 +454,7 @@ export function LearningOSPage() {
                 ))}
               </div>
             )}
-          </Card>
+          </section>
         </div>
       )}
 

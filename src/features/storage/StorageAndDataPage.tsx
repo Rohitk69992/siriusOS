@@ -6,15 +6,19 @@ import {
   Database,
   Download,
   FileUp,
-  HardDrive,
   Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import {
+  ContentSection,
+  InlineMetric,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { estimateBrowserStorage, type WorkspaceMetaRecord } from '@/storage/db';
@@ -209,16 +213,8 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   };
 
   return (
-    <div className="space-y-5">
-      <div className="border-b border-[var(--border-subtle)] pb-3">
-        <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-          <HardDrive className="w-5 h-5 text-[var(--accent-primary)]" />
-          Storage, Import &amp; Backup
-        </h1>
-        <p className="text-xs text-[var(--text-secondary)]">
-          Inspect IndexedDB usage, import/export personal records, and create portable ZIP backups.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Storage & Backup" />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -227,22 +223,22 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="pt-4 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <StatCard label="Resources" value={snapshot.resources.length} />
-            <StatCard label="Notes" value={snapshot.notes.length} />
-            <StatCard label="Tasks" value={snapshot.tasks.length} />
-            <StatCard label="Projects" value={snapshot.projects.length} />
-            <StatCard label="Uploaded Files" value={snapshot.attachments.length} />
-            <StatCard label="App File Bytes" value={formatBytes(totalAttachmentBytes)} />
+        <TabsContent value="overview" className="pt-6 space-y-6">
+          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
+            <InlineMetric label="Resources" value={snapshot.resources.length} />
+            <InlineMetric label="Notes" value={snapshot.notes.length} />
+            <InlineMetric label="Tasks" value={snapshot.tasks.length} />
+            <InlineMetric label="Projects" value={snapshot.projects.length} />
+            <InlineMetric label="Uploaded Files" value={snapshot.attachments.length} />
+            <InlineMetric label="App File Bytes" value={formatBytes(totalAttachmentBytes)} />
           </div>
 
           {cleanupMeta?.lastCleanupRemovedCount !== undefined &&
             cleanupMeta.lastCleanupRemovedCount > 0 && (
-              <div className="flex items-start gap-2 rounded-[8px] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3 text-xs">
+              <div className="flex items-start gap-2 rounded-[6px] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3 text-xs">
                 <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-semibold text-[var(--text-primary)]">
+                  <span className="font-medium text-[var(--text-primary)]">
                     One-time legacy demo cleanup completed
                   </span>
                   <p className="text-[var(--text-secondary)] mt-0.5">
@@ -253,22 +249,20 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
             )}
 
           {ambiguousCandidates.length > 0 && (
-            <Card className="space-y-3 border-[var(--status-warning)]">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--status-warning)]">
-                    Unflagged Items Cleanup Preview ({ambiguousCandidates.length})
-                  </h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    These existing items match legacy reference URLs but lack demo provenance tags. Review carefully and confirm if you wish to delete them.
-                  </p>
-                </div>
+            <section className="space-y-3 border border-[var(--status-warning)]/40 rounded-[8px] p-4">
+              <div>
+                <h2 className="text-sm font-medium text-[var(--status-warning)]">
+                  Unflagged Items Cleanup Preview ({ambiguousCandidates.length})
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  These existing items match legacy reference URLs but lack demo provenance tags. Review carefully before deleting.
+                </p>
               </div>
-              <div className="space-y-1.5">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {ambiguousCandidates.map((cand) => (
                   <div
                     key={cand.id}
-                    className="flex items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 py-2 text-xs"
                   >
                     <Checkbox
                       checked={selectedAmbiguousIds.includes(cand.id)}
@@ -291,59 +285,61 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Delete Selected ({selectedAmbiguousIds.length})
               </Button>
-            </Card>
+            </section>
           )}
 
-          <Card className="space-y-3">
-            <h2 className="text-sm font-semibold flex items-center gap-2">
-              <Database className="w-4 h-4 text-[var(--accent-primary)]" />
-              Browser Storage Diagnostics
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
-                <div className="text-[var(--text-muted)]">
-                  Application-Calculated File Binary Size
+          <ContentSection title="Browser Storage Diagnostics">
+            <div className="flex flex-wrap items-baseline gap-x-10 gap-y-3 py-1 text-xs">
+              <div>
+                <div className="text-[var(--text-muted)] flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  Application File Binary Size
                 </div>
-                <div className="font-mono text-base font-semibold mt-0.5">
+                <div className="font-mono text-base font-medium text-[var(--text-primary)] mt-0.5">
                   {formatBytes(totalAttachmentBytes)}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
+              <div>
                 <div className="text-[var(--text-muted)]">
                   Browser Storage API Estimate (Origin Total)
                 </div>
-                <div className="font-mono text-base font-semibold mt-0.5">
+                <div className="font-mono text-base font-medium text-[var(--text-primary)] mt-0.5">
                   {browserEst.supported && browserEst.usageBytes !== undefined
                     ? `${formatBytes(browserEst.usageBytes)} / ${formatBytes(browserEst.quotaBytes ?? 0)}`
                     : 'Storage estimate API unavailable'}
                 </div>
               </div>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Warning: Changing browser profiles, changing dev server origin/port, clearing site data, or browser quota eviction will remove local IndexedDB data. Export a complete ZIP backup regularly.
+            <p className="text-xs text-[var(--text-muted)] pt-2">
+              Changing browser profiles, dev server ports, or clearing site data removes local IndexedDB storage. Export a ZIP backup regularly.
             </p>
-          </Card>
+          </ContentSection>
 
-          <Card className="space-y-3">
-            <h2 className="text-sm font-semibold">Workspace Reset</h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              SiriusOS initializes as a clean empty workspace with no pre-populated content. Use this control only if you want to erase all your stored records and uploaded files on this origin.
-            </p>
-            <Button
-              size="sm"
-              variant="danger"
-              icon={<Trash2 className="w-3.5 h-3.5" />}
-              onClick={() => setConfirmEmptyOpen(true)}
-            >
-              Clear Entire Workspace
-            </Button>
-          </Card>
+          <SectionDivider />
+
+          <ContentSection title="Workspace Reset">
+            <div className="space-y-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                SiriusOS initializes as an empty workspace with no pre-populated content. Erase all stored records and files on this origin only if you intend to start fresh.
+              </p>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+                onClick={() => setConfirmEmptyOpen(true)}
+              >
+                Clear Entire Workspace
+              </Button>
+            </div>
+          </ContentSection>
         </TabsContent>
 
-        <TabsContent value="import-export" className="pt-4 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Import Data (Non-Destructive Preview)</h2>
+        <TabsContent value="import-export" className="pt-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <section className="space-y-3.5">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                Import Data (Non-Destructive Preview)
+              </h2>
               <NativeSelect
                 label="Import Format"
                 value={importFormat}
@@ -360,7 +356,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                 <option value="json">JSON Resource Export</option>
               </NativeSelect>
 
-              <label className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium cursor-pointer w-fit">
+              <label className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-transparent hover:bg-[var(--bg-hover)] px-2.5 text-xs font-medium cursor-pointer w-fit">
                 <FileUp className="w-3.5 h-3.5" />
                 <span>Load from Local File</span>
                 <input
@@ -408,14 +404,14 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
 
               {previewRows.length > 0 && (
                 <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="text-xs font-semibold">
+                  <div className="text-xs font-medium">
                     Import Preview ({previewRows.length} rows)
                   </div>
-                  <div className="max-h-48 overflow-y-auto space-y-1 text-xs">
+                  <div className="max-h-48 overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
                     {previewRows.map((row, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-1"
+                        className="flex items-center justify-between gap-2 py-1.5"
                       >
                         <span className="truncate">{row.title}</span>
                         {row.error ? (
@@ -433,10 +429,12 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                   </Button>
                 </div>
               )}
-            </Card>
+            </section>
 
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Portable Metadata Exports</h2>
+            <section className="space-y-3.5 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                Portable Metadata Exports
+              </h2>
               <p className="text-xs text-[var(--text-secondary)]">
                 Export structured JSON metadata (excludes binary uploaded files; use ZIP Backup for complete archival).
               </p>
@@ -462,16 +460,18 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Export Metadata-Only JSON
               </Button>
-            </Card>
+            </section>
           </div>
         </TabsContent>
 
-        <TabsContent value="backup" className="pt-4 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Export Complete Workspace Backup (.zip)</h2>
+        <TabsContent value="backup" className="pt-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <section className="space-y-3">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                Export Complete Workspace Backup (.zip)
+              </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                Generates a portable ZIP archive containing <code className="font-mono">manifest.json</code>, all structured records with stable UUIDs, relationships, preferences, and all binary file blobs from IndexedDB.
+                Generates a portable ZIP archive containing <code className="font-mono">manifest.json</code>, all structured records, preferences, and binary file blobs from IndexedDB.
               </p>
               <Button
                 size="sm"
@@ -481,11 +481,13 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Download Full Backup (.zip)
               </Button>
-            </Card>
+            </section>
 
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Restore from Backup Archive (.zip)</h2>
-              <label className="inline-flex h-8.5 items-center gap-1.5 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-3 text-xs font-medium cursor-pointer w-fit">
+            <section className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                Restore from Backup Archive (.zip)
+              </h2>
+              <label className="inline-flex h-8.5 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-transparent hover:bg-[var(--bg-hover)] px-3 text-xs font-medium cursor-pointer w-fit">
                 <ArchiveRestore className="w-4 h-4 text-[var(--accent-primary)]" />
                 <span>Select .zip Backup File</span>
                 <input
@@ -507,7 +509,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
 
               {parsedBackup && (
                 <div className="rounded-[8px] border border-[var(--accent-border)] bg-[var(--bg-subtle)] p-3 space-y-2.5 text-xs">
-                  <div className="font-semibold text-[var(--accent-primary)]">
+                  <div className="font-medium text-[var(--accent-primary)]">
                     Valid SiriusOS Backup Archive (Format v{parsedBackup.manifest.formatVersion})
                   </div>
                   <div className="grid grid-cols-2 gap-1 font-mono text-[11px] text-[var(--text-secondary)]">
@@ -535,7 +537,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                   </Button>
                 </div>
               )}
-            </Card>
+            </section>
           </div>
         </TabsContent>
       </Tabs>
@@ -591,23 +593,12 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
         }}
       />
 
-      <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] pt-1">
+      <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] pt-2">
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
         <span>
           Phase 1 Backup Manifest v1 records UUIDs and schemaVersion to support future PostgreSQL migration.
         </span>
       </div>
     </div>
-  );
-}
-
-function StatCard({ label, value }: { label: string; value: number | string }) {
-  return (
-    <Card padding="sm">
-      <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
-      <div className="mt-0.5 text-lg font-semibold font-mono text-[var(--text-primary)]">
-        {value}
-      </div>
-    </Card>
   );
 }

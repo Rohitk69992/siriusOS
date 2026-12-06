@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -9,8 +8,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
+import {
+  ContentSection,
+  InlineMetric,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import { useWorkspacePreferences, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { addDaysToDateKey, getTodayDateKey } from '@/utils/dates';
 import { calculateProjectProgress, calculateTrackProgress } from '@/utils/progress';
@@ -116,57 +119,48 @@ export function AnalyticsPage() {
   if (!snapshot || !metrics) return null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-[var(--accent-primary)]" />
-            Analytics
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Metrics derived strictly from persisted workspace records. Zero fabricated figures.
-          </p>
-        </div>
-
-        <div className="flex items-center rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-0.5 text-xs">
-          {(['daily', 'weekly', 'monthly'] as const).map((w) => (
-            <button
-              key={w}
-              type="button"
-              onClick={() => setWindowFilter(w)}
-              className={`rounded px-2.5 py-1 capitalize cursor-pointer ${
-                windowFilter === w
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            >
-              {w}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Analytics"
+        actions={
+          <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5 text-xs">
+            {(['daily', 'weekly', 'monthly'] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setWindowFilter(w)}
+                className={`rounded px-2.5 py-1 capitalize cursor-pointer transition-colors ${
+                  windowFilter === w
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {w}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {!metrics.hasAnyData ? (
-        <EmptyState
-          icon={<BarChart3 className="w-5 h-5" />}
+        <MinimalEmptyState
           title="Not enough activity to display insights."
           description="As you create tasks, save resources, write notes, and log study or focus sessions, real progress analytics appear here."
         />
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <MetricBox label="Completed Tasks" value={String(metrics.completedTasks)} />
-            <MetricBox label="Pending Tasks" value={String(metrics.pendingTasks)} />
-            <MetricBox label="Study Time" value={`${metrics.studyMinutes}m`} />
-            <MetricBox label="Focus Time" value={`${metrics.focusMinutes}m`} />
-            <MetricBox label="Saved Resources" value={String(metrics.resourcesTotal)} />
-            <MetricBox label="Consumed" value={String(metrics.consumedResources)} />
+          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
+            <InlineMetric label="Completed Tasks" value={metrics.completedTasks} />
+            <InlineMetric label="Pending Tasks" value={metrics.pendingTasks} />
+            <InlineMetric label="Study Time" value={`${metrics.studyMinutes}m`} />
+            <InlineMetric label="Focus Time" value={`${metrics.focusMinutes}m`} />
+            <InlineMetric label="Saved Resources" value={metrics.resourcesTotal} />
+            <InlineMetric label="Consumed" value={metrics.consumedResources} />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Activity Over Time</h2>
-              <div className="h-56 w-full">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <ContentSection title="Activity Over Time">
+              <div className="h-56 w-full pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={metrics.activitySeries}>
                     <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
@@ -183,14 +177,13 @@ export function AnalyticsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            </Card>
+            </ContentSection>
 
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Resources by Platform</h2>
+            <ContentSection title="Resources by Platform">
               {metrics.platformData.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No resources saved yet.</p>
+                <p className="text-xs text-[var(--text-muted)] py-4">No resources saved yet.</p>
               ) : (
-                <div className="h-56 w-full">
+                <div className="h-56 w-full pt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.platformData}>
                       <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
@@ -208,34 +201,32 @@ export function AnalyticsPage() {
                   </ResponsiveContainer>
                 </div>
               )}
-            </Card>
+            </ContentSection>
 
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Resources by Collection</h2>
+            <ContentSection title="Resources by Collection">
               {metrics.collectionData.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">No collection assignments yet.</p>
               ) : (
-                <ul className="space-y-2 text-xs">
+                <ul className="divide-y divide-[var(--border-subtle)] text-xs">
                   {metrics.collectionData.map((c) => (
-                    <li key={c.name} className="flex items-center justify-between">
+                    <li key={c.name} className="flex items-center justify-between py-2">
                       <span className="text-[var(--text-primary)]">{c.name}</span>
                       <span className="font-mono text-[var(--accent-primary)]">{c.count}</span>
                     </li>
                   ))}
                 </ul>
               )}
-            </Card>
+            </ContentSection>
 
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Project &amp; Learning Progress</h2>
-              <div className="space-y-2 text-xs">
+            <ContentSection title="Project & Learning Progress">
+              <div className="space-y-3 text-xs pt-1">
                 {metrics.activeProjects.map((p) => (
                   <div key={p.name} className="space-y-1">
                     <div className="flex justify-between">
                       <span>{p.name}</span>
-                      <span className="font-mono">{p.percentage}%</span>
+                      <span className="font-mono text-[var(--text-muted)]">{p.percentage}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                    <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
                       <div
                         className="h-full bg-[var(--status-success)]"
                         style={{ width: `${p.percentage}%` }}
@@ -247,11 +238,11 @@ export function AnalyticsPage() {
                   <div key={tr.name} className="space-y-1">
                     <div className="flex justify-between">
                       <span>{tr.name}</span>
-                      <span className="font-mono">
-                        {tr.completionPct}% · Avg L{tr.averageCompetency}
+                      <span className="font-mono text-[var(--text-muted)]">
+                        {tr.completionPct}% · L{tr.averageCompetency}
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                    <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
                       <div
                         className="h-full bg-[var(--accent-primary)]"
                         style={{ width: `${tr.completionPct}%` }}
@@ -260,21 +251,10 @@ export function AnalyticsPage() {
                   </div>
                 ))}
               </div>
-            </Card>
+            </ContentSection>
           </div>
         </>
       )}
     </div>
-  );
-}
-
-function MetricBox({ label, value }: { label: string; value: string }) {
-  return (
-    <Card padding="sm">
-      <div className="text-[11px] text-[var(--text-muted)]">{label}</div>
-      <div className="mt-1 text-xl font-semibold font-mono text-[var(--text-primary)]">
-        {value}
-      </div>
-    </Card>
   );
 }

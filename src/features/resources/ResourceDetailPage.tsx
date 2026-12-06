@@ -6,8 +6,8 @@ import { PriorityBadge, ResourceStatusBadge } from '@/components/shared/StatusBa
 import { TagSelector } from '@/components/shared/TagSelector';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
+import { MinimalEmptyState, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -67,15 +67,15 @@ export function ResourceDetailPage() {
 
   if (!resource) {
     return (
-      <Card className="space-y-3">
-        <h1 className="text-lg font-semibold">Resource not found</h1>
-        <p className="text-xs text-[var(--text-secondary)]">
-          This resource may have been deleted or moved to Trash.
-        </p>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/knowledge/vault')}>
-          Back to Knowledge Vault
-        </Button>
-      </Card>
+      <MinimalEmptyState
+        title="Resource not found"
+        description="This resource may have been deleted or moved to Trash."
+        action={
+          <Button size="sm" variant="secondary" onClick={() => navigate('/knowledge/vault')}>
+            Back to Knowledge Vault
+          </Button>
+        }
+      />
     );
   }
 
@@ -185,9 +185,9 @@ export function ResourceDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-8">
+        <div className="space-y-6">
+          <div className="space-y-3.5">
             <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
             <Input label="Original URL" mono value={url} onChange={(e) => setUrl(e.target.value)} />
             <Input
@@ -204,40 +204,46 @@ export function ResourceDetailPage() {
             />
             <Textarea
               label="Personal Annotations & Notes"
-              rows={5}
+              rows={6}
               value={personalNotes}
               onChange={(e) => setPersonalNotes(e.target.value)}
               placeholder="Capture your reflections, equations, or follow-up questions..."
             />
-          </Card>
+          </div>
 
-          <Card className="space-y-3">
-            <h2 className="text-sm font-semibold">Linked Projects</h2>
-            <div className="flex flex-wrap gap-2">
-              {projects.map((p) => {
-                const active = relatedProjectIds.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() =>
-                      setRelatedProjectIds((prev) =>
-                        active ? prev.filter((x) => x !== p.id) : [...prev, p.id],
-                      )
-                    }
-                    className={`rounded-[6px] border px-2.5 py-1 text-xs cursor-pointer ${
-                      active
-                        ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)] font-medium'
-                        : 'bg-[var(--bg-subtle)] border-[var(--border-primary)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {p.name}
-                  </button>
-                );
-              })}
-            </div>
+          <SectionDivider />
+
+          <div className="space-y-3">
+            <h2 className="text-[13px] font-medium text-[var(--text-primary)]">Linked Projects</h2>
+            {projects.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No projects available yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {projects.map((p) => {
+                  const active = relatedProjectIds.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        setRelatedProjectIds((prev) =>
+                          active ? prev.filter((x) => x !== p.id) : [...prev, p.id],
+                        )
+                      }
+                      className={`rounded-[6px] border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)] font-medium'
+                          : 'bg-transparent border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {relatedProjectIds.length > 0 && (
-              <div className="flex flex-wrap gap-2 text-xs pt-1">
+              <div className="flex flex-wrap gap-3 text-xs pt-1">
                 {relatedProjectIds.map((pid) => {
                   const p = projects.find((x) => x.id === pid);
                   if (!p) return null;
@@ -253,11 +259,11 @@ export function ResourceDetailPage() {
                 })}
               </div>
             )}
-          </Card>
+          </div>
         </div>
 
-        <div className="space-y-4">
-          <Card className="space-y-3">
+        <aside className="space-y-6 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+          <div className="space-y-3.5">
             <div className="flex items-center gap-2">
               <ResourceStatusBadge status={status} />
               <PriorityBadge priority={priority} />
@@ -306,16 +312,16 @@ export function ResourceDetailPage() {
               <TagSelector selectedTagIds={tagIds} onChange={setTagIds} />
             </div>
 
-            <div className="border-t border-[var(--border-subtle)] pt-2 text-[11.5px] text-[var(--text-muted)] space-y-1">
+            <div className="border-t border-[var(--border-subtle)] pt-3 text-[11.5px] text-[var(--text-muted)] space-y-1">
               <div>Added: {formatTimestamp(resource.createdAt, tz, df)}</div>
               <div>Updated: {formatTimestamp(resource.updatedAt, tz, df)}</div>
             </div>
-          </Card>
+          </div>
 
-          <Card>
-            <BacklinksPanel entityType="resource" entityId={resource.id} />
-          </Card>
-        </div>
+          <SectionDivider />
+
+          <BacklinksPanel entityType="resource" entityId={resource.id} />
+        </aside>
       </div>
     </div>
   );

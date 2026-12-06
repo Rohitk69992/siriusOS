@@ -1,7 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Bookmark, FileText, FolderKanban, Library, Star } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
+import {
+  ContentSection,
+  ItemRow,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 
 export function FavoritesPage() {
@@ -15,109 +19,106 @@ export function FavoritesPage() {
   const total = favResources.length + favNotes.length + favProjects.length + favFiles.length;
 
   return (
-    <div className="space-y-5">
-      <div className="border-b border-[var(--border-subtle)] pb-3">
-        <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-          <Star className="w-5 h-5 text-[var(--status-warning)]" />
-          Favorites
-        </h1>
-        <p className="text-xs text-[var(--text-secondary)]">
-          Quick access to starred resources, notes, projects, and library files.
-        </p>
-      </div>
+    <div className="space-y-8 max-w-4xl">
+      <PageHeader
+        title={
+          <>
+            <Star className="w-5 h-5 text-[var(--status-warning)]" />
+            Favorites
+          </>
+        }
+        subtitle="Starred resources, notes, projects, and library files."
+      />
 
       {total === 0 ? (
-        <EmptyState
-          icon={<Star className="w-5 h-5" />}
+        <MinimalEmptyState
           title="No items have been added to your favorites."
-          description="Star any resource, note, project, or file to pin it here for quick access."
+          description="Star any resource, note, project, or file to keep it pinned here."
           action={
-            <div className="flex items-center gap-2">
-              <Link
-                to="/knowledge/vault"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
-              >
+            <div className="flex items-center gap-3 text-[12.5px]">
+              <Link to="/knowledge/vault" className="text-[var(--accent-primary)] hover:underline">
                 Open Knowledge Vault
               </Link>
-              <span className="text-[var(--text-muted)]">·</span>
-              <Link
-                to="/knowledge/notes"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
-              >
+              <Link to="/knowledge/notes" className="text-[var(--text-secondary)] hover:underline">
                 Open Notes
               </Link>
             </div>
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card className="space-y-2.5">
-            <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <Bookmark className="w-4 h-4 text-[var(--accent-primary)]" />
-              Resources ({favResources.length})
-            </h2>
-            {favResources.map((r) => (
-              <Link
-                key={r.id}
-                to={`/knowledge/vault/${r.id}`}
-                className="block rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-2 text-xs hover:bg-[var(--bg-hover)]"
-              >
-                <div className="font-medium text-[var(--text-primary)]">{r.title}</div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate">{r.url}</div>
-              </Link>
-            ))}
-          </Card>
+        <div className="space-y-8">
+          {favResources.length > 0 && (
+            <ContentSection title="Resources" count={favResources.length}>
+              {favResources.map((r) => (
+                <ItemRow
+                  key={r.id}
+                  actions={<span className="text-[12px] text-[var(--text-muted)]">{r.sourcePlatform}</span>}
+                >
+                  <Link
+                    to={`/knowledge/vault/${r.id}`}
+                    className="flex items-center gap-2.5 text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
+                  >
+                    <Bookmark className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <span className="truncate">{r.title}</span>
+                  </Link>
+                </ItemRow>
+              ))}
+            </ContentSection>
+          )}
 
-          <Card className="space-y-2.5">
-            <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-[var(--accent-primary)]" />
-              Notes ({favNotes.length})
-            </h2>
-            {favNotes.map((n) => (
-              <Link
-                key={n.id}
-                to={`/knowledge/notes/${n.id}`}
-                className="block rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-2 text-xs hover:bg-[var(--bg-hover)]"
-              >
-                <div className="font-medium text-[var(--text-primary)]">{n.title || 'Untitled note'}</div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate">{n.plainText}</div>
-              </Link>
-            ))}
-          </Card>
+          {favNotes.length > 0 && (
+            <ContentSection title="Notes" count={favNotes.length}>
+              {favNotes.map((n) => (
+                <ItemRow key={n.id}>
+                  <Link
+                    to={`/knowledge/notes/${n.id}`}
+                    className="flex items-center gap-2.5 text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
+                  >
+                    <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <span className="truncate">{n.title || 'Untitled note'}</span>
+                  </Link>
+                </ItemRow>
+              ))}
+            </ContentSection>
+          )}
 
-          <Card className="space-y-2.5">
-            <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <FolderKanban className="w-4 h-4 text-[var(--status-success)]" />
-              Projects ({favProjects.length})
-            </h2>
-            {favProjects.map((p) => (
-              <Link
-                key={p.id}
-                to={`/execution/projects/${p.id}`}
-                className="block rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-2 text-xs hover:bg-[var(--bg-hover)]"
-              >
-                <div className="font-medium text-[var(--text-primary)]">{p.name}</div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate">{p.objective}</div>
-              </Link>
-            ))}
-          </Card>
+          {favProjects.length > 0 && (
+            <ContentSection title="Projects" count={favProjects.length}>
+              {favProjects.map((p) => (
+                <ItemRow
+                  key={p.id}
+                  actions={<span className="text-[12px] text-[var(--text-muted)]">{p.status}</span>}
+                >
+                  <Link
+                    to={`/execution/projects/${p.id}`}
+                    className="flex items-center gap-2.5 text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
+                  >
+                    <FolderKanban className="w-4 h-4 text-[var(--status-success)] shrink-0" />
+                    <span className="truncate">{p.name}</span>
+                  </Link>
+                </ItemRow>
+              ))}
+            </ContentSection>
+          )}
 
-          <Card className="space-y-2.5">
-            <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <Library className="w-4 h-4 text-[var(--status-info)]" />
-              Digital Library ({favFiles.length})
-            </h2>
-            {favFiles.map((f) => (
-              <Link
-                key={f.id}
-                to={`/knowledge/library?item=${f.id}`}
-                className="block rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-2 text-xs hover:bg-[var(--bg-hover)]"
-              >
-                <div className="font-medium text-[var(--text-primary)]">{f.name}</div>
-                <div className="text-[11px] text-[var(--text-muted)] uppercase">{f.fileKind}</div>
-              </Link>
-            ))}
-          </Card>
+          {favFiles.length > 0 && (
+            <ContentSection title="Digital Library" count={favFiles.length}>
+              {favFiles.map((f) => (
+                <ItemRow
+                  key={f.id}
+                  actions={<span className="text-[12px] font-mono text-[var(--text-muted)] uppercase">{f.fileKind}</span>}
+                >
+                  <Link
+                    to={`/knowledge/library?item=${f.id}`}
+                    className="flex items-center gap-2.5 text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
+                  >
+                    <Library className="w-4 h-4 text-[var(--status-info)] shrink-0" />
+                    <span className="truncate">{f.name}</span>
+                  </Link>
+                </ItemRow>
+              ))}
+            </ContentSection>
+          )}
         </div>
       )}
     </div>

@@ -58,9 +58,9 @@ export function AppShell() {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <main
             id="main-workspace"
-            className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 sm:py-5"
+            className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8 sm:py-7"
           >
-            <div className="mx-auto w-full max-w-[1440px]">
+            <div className="mx-auto w-full max-w-[1160px]">
               <Outlet />
             </div>
           </main>

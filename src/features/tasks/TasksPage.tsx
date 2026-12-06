@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  CheckSquare,
   Copy,
   Pin,
   Plus,
   Repeat,
   Trash2,
 } from 'lucide-react';
-import { PriorityBadge, TaskStatusBadge } from '@/components/shared/StatusBadge';
+import { PriorityBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import {
+  ContextualActions,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -184,42 +186,35 @@ export function TasksPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <CheckSquare className="w-5 h-5 text-[var(--accent-primary)]" />
-            Tasks
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Keyboard-first execution across Today, Upcoming, Overdue, Backlog, Recurring, and Kanban.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Tasks"
+        actions={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus className="w-3.5 h-3.5" />}
+            onClick={() => {
+              setEditingTask(null);
+              setModalOpen(true);
+            }}
+          >
+            New Task
+          </Button>
+        }
+      />
 
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus className="w-3.5 h-3.5" />}
-          onClick={() => {
-            setEditingTask(null);
-            setModalOpen(true);
-          }}
-        >
-          New Task
-        </Button>
-      </div>
-
-      {/* View Switcher Tabs */}
-      <div className="flex flex-wrap gap-1.5">
+      {/* Flat View Switcher Tabs */}
+      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
         {TASK_VIEWS.map((v) => (
           <button
             key={v.id}
             type="button"
             onClick={() => setFilters({ view: v.id })}
-            className={`rounded-[6px] border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
               filters.view === v.id
-                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {v.label}
@@ -227,16 +222,16 @@ export function TasksPage() {
         ))}
       </div>
 
-      {/* Quick Create & Filter Bar */}
-      <Card padding="sm" className="space-y-2.5">
+      {/* Integrated Quick Create & Flat Filter Bar */}
+      <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3">
         <form onSubmit={handleQuickCreate} className="flex items-center gap-2">
           <input
             type="text"
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder="Quick create task (press Enter)…"
+            placeholder="+ Quick create task (press Enter)…"
             aria-label="Quick create task title"
-            className="h-8.5 flex-1 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            className="h-9 flex-1 rounded-[6px] border border-[var(--border-subtle)] bg-transparent px-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
           <Button type="submit" size="sm" variant="secondary" disabled={!quickTitle.trim()}>
             Add Task
@@ -309,7 +304,7 @@ export function TasksPage() {
             </Button>
           </div>
         )}
-      </Card>
+      </div>
 
       {/* Main Content */}
       {filters.view === 'kanban' ? (
@@ -324,14 +319,13 @@ export function TasksPage() {
           }}
         />
       ) : filteredTasks.length === 0 ? (
-        <EmptyState
-          icon={<CheckSquare className="w-5 h-5" />}
+        <MinimalEmptyState
           title={
             snapshot.tasks.filter((t) => !t.deletedAt).length === 0
               ? 'No tasks created yet.'
               : 'No tasks in this view'
           }
-          description="Create a task above or open the full task form to assign priorities, dates, and projects."
+          description="Create a task above or open the task editor to set priorities, dates, and projects."
           action={
             <Button
               size="sm"
@@ -347,55 +341,55 @@ export function TasksPage() {
           }
         />
       ) : (
-        <Card padding="none">
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {filteredTasks.map((task) => {
-              const proj = task.projectId ? projectMap.get(task.projectId) : undefined;
-              const isSelected = selectedIds.includes(task.id);
-              const overdue =
-                task.status !== 'done' && isOverdueDateKey(task.dueDate, todayKey);
-              return (
-                <li
-                  key={task.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 hover:bg-[var(--bg-hover)]"
-                >
-                  <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                    <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={(checked) =>
-                        setSelectedIds((prev) =>
-                          checked ? [...prev, task.id] : prev.filter((x) => x !== task.id),
-                        )
-                      }
-                      ariaLabel={`Select ${task.title}`}
-                    />
-                    <Checkbox
-                      checked={task.status === 'done'}
-                      onCheckedChange={(checked) =>
-                        updateTask.mutate({
-                          id: task.id,
-                          patch: { status: checked ? 'done' : 'todo' },
-                        })
-                      }
-                      ariaLabel={`Mark ${task.title} done`}
-                    />
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTask(task);
-                          setModalOpen(true);
-                        }}
-                        className={`text-left text-[13.5px] font-medium hover:text-[var(--accent-primary)] cursor-pointer block truncate ${
-                          task.status === 'done'
-                            ? 'line-through text-[var(--text-muted)]'
-                            : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {task.title}
-                      </button>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-muted)]">
-                        {proj && <Badge variant="neutral">{proj.name}</Badge>}
+        <ul className="divide-y divide-[var(--border-subtle)]">
+          {filteredTasks.map((task) => {
+            const proj = task.projectId ? projectMap.get(task.projectId) : undefined;
+            const isSelected = selectedIds.includes(task.id);
+            const overdue =
+              task.status !== 'done' && isOverdueDateKey(task.dueDate, todayKey);
+            return (
+              <li
+                key={task.id}
+                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2 py-2.5 -mx-2 rounded-[6px] hover:bg-[var(--bg-hover)] transition-colors"
+              >
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                  <Checkbox
+                    checked={isSelected}
+                    onCheckedChange={(checked) =>
+                      setSelectedIds((prev) =>
+                        checked ? [...prev, task.id] : prev.filter((x) => x !== task.id),
+                      )
+                    }
+                    ariaLabel={`Select ${task.title}`}
+                  />
+                  <Checkbox
+                    checked={task.status === 'done'}
+                    onCheckedChange={(checked) =>
+                      updateTask.mutate({
+                        id: task.id,
+                        patch: { status: checked ? 'done' : 'todo' },
+                      })
+                    }
+                    ariaLabel={`Mark ${task.title} done`}
+                  />
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTask(task);
+                        setModalOpen(true);
+                      }}
+                      className={`text-left text-[13.5px] font-medium hover:text-[var(--accent-primary)] cursor-pointer block truncate ${
+                        task.status === 'done'
+                          ? 'line-through text-[var(--text-muted)]'
+                          : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {task.title}
+                    </button>
+                    {(proj || task.recurrence || task.subtasks.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        {proj && <span>{proj.name}</span>}
                         {task.recurrence && (
                           <span className="inline-flex items-center gap-0.5 font-mono">
                             <Repeat className="w-3 h-3" /> {task.recurrence.frequency}
@@ -407,91 +401,96 @@ export function TasksPage() {
                           </span>
                         )}
                       </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {overdue && <Badge variant="error">Overdue</Badge>}
-                    {task.dueDate && (
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        {formatDateKey(task.dueDate, df)}
-                      </span>
                     )}
-                    <select
-                      aria-label={`Status for ${task.title}`}
-                      value={task.status}
-                      onChange={(e) =>
-                        updateTask.mutate({
-                          id: task.id,
-                          patch: { status: e.target.value as TaskStatus },
-                        })
-                      }
-                      className="h-7 rounded border border-[var(--border-primary)] bg-[var(--bg-app)] px-1.5 text-[11px] text-[var(--text-primary)]"
-                    >
-                      <option value="backlog">Backlog</option>
-                      <option value="todo">To Do</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="in_review">In Review</option>
-                      <option value="done">Done</option>
-                    </select>
-                    <TaskStatusBadge status={task.status} />
-                    <PriorityBadge priority={task.priority} />
-                    <button
-                      type="button"
-                      aria-label={`Pin ${task.title} to Today`}
-                      onClick={() =>
-                        updateTask.mutate({ id: task.id, patch: { pinnedToday: !task.pinnedToday } })
-                      }
-                      className="p-1 rounded hover:bg-[var(--bg-elevated)] cursor-pointer"
-                    >
-                      <Pin
-                        className={`w-3.5 h-3.5 ${
-                          task.pinnedToday ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
-                        }`}
-                      />
-                    </button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      title="Duplicate task"
-                      icon={<Copy className="w-3.5 h-3.5" />}
-                      onClick={() =>
-                        createTask.mutate({
-                          ...task,
-                          title: `${task.title} (Copy)`,
-                          status: 'todo',
-                          completedAt: null,
-                        })
-                      }
-                    />
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => inspectItem({ type: 'task', id: task.id })}
-                    >
-                      Inspect
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Delete ${task.title}`}
-                      icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                      onClick={async () => {
-                        await deleteTask.mutateAsync(task.id);
-                        pushToast({
-                          title: 'Moved task to Trash',
-                          variant: 'info',
-                          actionLabel: 'Undo',
-                          onAction: () => restoreTask.mutate(task.id),
-                        });
-                      }}
-                    />
                   </div>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {overdue && <Badge variant="error">Overdue</Badge>}
+                  {task.dueDate && (
+                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {formatDateKey(task.dueDate, df)}
+                    </span>
+                  )}
+                  <select
+                    aria-label={`Status for ${task.title}`}
+                    value={task.status}
+                    onChange={(e) =>
+                      updateTask.mutate({
+                        id: task.id,
+                        patch: { status: e.target.value as TaskStatus },
+                      })
+                    }
+                    className="h-7 rounded border border-[var(--border-subtle)] bg-transparent hover:bg-[var(--bg-elevated)] px-1.5 text-[11.5px] text-[var(--text-secondary)] focus:outline-none"
+                  >
+                    <option value="backlog">Backlog</option>
+                    <option value="todo">To Do</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="in_review">In Review</option>
+                    <option value="done">Done</option>
+                  </select>
+                  <PriorityBadge priority={task.priority} />
+                  <button
+                    type="button"
+                    aria-label={`Pin ${task.title} to Today`}
+                    onClick={() =>
+                      updateTask.mutate({ id: task.id, patch: { pinnedToday: !task.pinnedToday } })
+                    }
+                    className="p-1 rounded hover:bg-[var(--bg-elevated)] cursor-pointer"
+                  >
+                    <Pin
+                      className={`w-3.5 h-3.5 ${
+                        task.pinnedToday ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                      }`}
+                    />
+                  </button>
+                  <ContextualActions
+                    primary={
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => inspectItem({ type: 'task', id: task.id })}
+                      >
+                        Inspect
+                      </Button>
+                    }
+                    menuLabel={`Actions for ${task.title}`}
+                    overflow={[
+                      {
+                        label: 'Duplicate',
+                        icon: <Copy className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          createTask.mutate({
+                            ...task,
+                            title: `${task.title} (Copy)`,
+                            status: 'todo',
+                            completedAt: null,
+                          });
+                        },
+                      },
+                      {
+                        label: 'Move to Trash',
+                        danger: true,
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          void (async () => {
+                            await deleteTask.mutateAsync(task.id);
+                            pushToast({
+                              title: 'Moved task to Trash',
+                              variant: 'info',
+                              actionLabel: 'Undo',
+                              onAction: () => restoreTask.mutate(task.id),
+                            });
+                          })();
+                        },
+                      },
+                    ]}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       <TaskModal open={modalOpen} onOpenChange={setModalOpen} editing={editingTask} />

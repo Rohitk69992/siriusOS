@@ -8,16 +8,19 @@ import {
   FileText,
   FileUp,
   Image as ImageIcon,
-  Library,
   Star,
   Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { EmptyState, Skeleton } from '@/components/ui/Feedback';
+import { Skeleton } from '@/components/ui/Feedback';
 import { Input, NativeSelect } from '@/components/ui/Input';
+import {
+  ContextualActions,
+  ItemRow,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -191,41 +194,29 @@ export function DigitalLibraryPage() {
   const totalBytes = visibleFiles.reduce((acc, f) => acc + f.sizeBytes, 0);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <Library className="w-5 h-5 text-[var(--accent-primary)]" />
-            Digital Library
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Locally persisted PDFs, images, Markdown docs, and attachments stored in browser IndexedDB.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Digital Library"
+        actions={
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-mono text-[var(--text-muted)]">
+              {visibleFiles.length} {visibleFiles.length === 1 ? 'file' : 'files'} · {formatBytes(totalBytes)}
+            </span>
+            <label className="inline-flex h-8.5 items-center gap-1.5 rounded-[6px] bg-[var(--accent-primary)] px-3 text-[13px] font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)] cursor-pointer">
+              <FileUp className="w-4 h-4" />
+              <span>Upload Files</span>
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                onChange={(e) => void handleUploadFiles(e.target.files)}
+              />
+            </label>
+          </div>
+        }
+      />
 
-        <label className="inline-flex h-8.5 items-center gap-1.5 rounded-[6px] bg-[var(--accent-primary)] px-3 text-[13px] font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)] cursor-pointer">
-          <FileUp className="w-4 h-4" />
-          <span>Upload Files</span>
-          <input
-            type="file"
-            multiple
-            className="sr-only"
-            onChange={(e) => void handleUploadFiles(e.target.files)}
-          />
-        </label>
-      </div>
-
-      {/* Browser storage notice */}
-      <div className="rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
-        <span>
-          Prototype storage: files remain available across reloads on this browser origin (50 MB max per file). Not durable cloud storage — export a ZIP backup regularly.
-        </span>
-        <span className="font-mono text-[var(--text-primary)]">
-          {visibleFiles.length} file(s) · {formatBytes(totalBytes)}
-        </span>
-      </div>
-
-      {/* Drag and drop zone */}
+      {/* Quiet Drag and drop zone */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -237,17 +228,17 @@ export function DigitalLibraryPage() {
           setIsDragging(false);
           void handleUploadFiles(e.dataTransfer.files);
         }}
-        className={`rounded-[8px] border border-dashed px-4 py-5 text-center text-xs transition-colors ${
+        className={`rounded-[8px] border border-dashed px-4 py-3.5 text-center text-xs transition-colors ${
           isDragging
             ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
-            : 'border-[var(--border-primary)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+            : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)] hover:border-[var(--border-primary)]'
         }`}
       >
-        Drag and drop PDFs, images, Markdown, Word, or spreadsheet files here to store in IndexedDB
+        Drop PDFs, images, Markdown, or documents here to store locally (50 MB max per file)
       </div>
 
       {/* Search and filter controls */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
         <div className="flex-1 min-w-[200px]">
           <Input
             placeholder="Search library filenames or snippets…"
@@ -285,8 +276,7 @@ export function DigitalLibraryPage() {
       </div>
 
       {visibleFiles.length === 0 ? (
-        <EmptyState
-          icon={<Library className="w-5 h-5" />}
+        <MinimalEmptyState
           title={
             snapshot.attachments.filter((a) => !a.deletedAt).length === 0
               ? 'No documents uploaded.'
@@ -307,63 +297,15 @@ export function DigitalLibraryPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {visibleFiles.map((att) => (
-            <Card key={att.id} padding="sm" className="flex flex-col justify-between gap-3">
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {att.fileKind === 'pdf' ? (
-                      <FileText className="w-4 h-4 text-[var(--status-error)] shrink-0" />
-                    ) : att.fileKind === 'image' ? (
-                      <ImageIcon className="w-4 h-4 text-[var(--status-info)] shrink-0" />
-                    ) : (
-                      <File className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                    )}
-                    <h3 className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
-                      {att.name}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={`Favorite ${att.name}`}
-                    onClick={() =>
-                      updateAttachment.mutate({ id: att.id, patch: { favorite: !att.favorite } })
-                    }
-                    className="p-0.5 cursor-pointer"
-                  >
-                    <Star
-                      className={`w-4 h-4 ${
-                        att.favorite
-                          ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
-                          : 'text-[var(--text-muted)]'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <Badge variant="neutral">{att.fileKind.toUpperCase()}</Badge>
-                  <span className="font-mono text-[var(--text-muted)]">
-                    {formatBytes(att.sizeBytes)}
-                  </span>
-                  {att.totalPages && (
-                    <Badge variant="accent">
-                      p.{att.lastReadPage ?? 1}/{att.totalPages} ({att.readingProgressPct ?? 0}%)
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  Added {formatTimestamp(att.createdAt, tz, df)}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center gap-1">
+            <ItemRow
+              key={att.id}
+              actions={
+                <div className="flex items-center gap-1.5 shrink-0">
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="ghost"
                     icon={<Eye className="w-3.5 h-3.5" />}
                     onClick={() => void openPreview(att)}
                   >
@@ -375,51 +317,99 @@ export function DigitalLibraryPage() {
                         ? 'Preview'
                         : 'Details'}
                   </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Download ${att.name}`}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    onClick={() => void handleDownload(att)}
+                  <button
+                    type="button"
+                    aria-label={`Favorite ${att.name}`}
+                    onClick={() =>
+                      updateAttachment.mutate({ id: att.id, patch: { favorite: !att.favorite } })
+                    }
+                    className="p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        att.favorite
+                          ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    />
+                  </button>
+                  <ContextualActions
+                    primary={
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Download ${att.name}`}
+                        icon={<Download className="w-3.5 h-3.5" />}
+                        onClick={() => void handleDownload(att)}
+                      />
+                    }
+                    menuLabel={`File options for ${att.name}`}
+                    overflow={[
+                      {
+                        label: 'Rename',
+                        icon: <Edit2 className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          setRenamingAttachment(att);
+                          setRenameDraft(att.name);
+                        },
+                      },
+                      {
+                        label: 'Inspect Metadata',
+                        onSelect: () => inspectItem({ type: 'attachment', id: att.id }),
+                      },
+                      {
+                        label: 'Move to Trash',
+                        danger: true,
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          void (async () => {
+                            await deleteAttachment.mutateAsync(att.id);
+                            pushToast({
+                              title: `Moved "${att.name}" to Trash`,
+                              variant: 'info',
+                              actionLabel: 'Undo',
+                              onAction: () => restoreAttachment.mutate(att.id),
+                            });
+                          })();
+                        },
+                      },
+                    ]}
                   />
                 </div>
-
-                <div className="flex items-center gap-1">
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Rename ${att.name}`}
-                    icon={<Edit2 className="w-3.5 h-3.5" />}
-                    onClick={() => {
-                      setRenamingAttachment(att);
-                      setRenameDraft(att.name);
-                    }}
-                  />
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => inspectItem({ type: 'attachment', id: att.id })}
-                  >
-                    Inspect
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Delete ${att.name}`}
-                    icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                    onClick={async () => {
-                      await deleteAttachment.mutateAsync(att.id);
-                      pushToast({
-                        title: `Moved "${att.name}" to Trash`,
-                        variant: 'info',
-                        actionLabel: 'Undo',
-                        onAction: () => restoreAttachment.mutate(att.id),
-                      });
-                    }}
-                  />
+              }
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="pt-0.5 shrink-0">
+                  {att.fileKind === 'pdf' ? (
+                    <FileText className="w-4 h-4 text-[var(--status-error)]" />
+                  ) : att.fileKind === 'image' ? (
+                    <ImageIcon className="w-4 h-4 text-[var(--status-info)]" />
+                  ) : (
+                    <File className="w-4 h-4 text-[var(--accent-primary)]" />
+                  )}
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <h3 className="text-[14px] font-medium text-[var(--text-primary)] truncate">
+                    {att.name}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
+                    <span className="uppercase tracking-wide font-medium">{att.fileKind}</span>
+                    <span>·</span>
+                    <span className="font-mono">{formatBytes(att.sizeBytes)}</span>
+                    {att.totalPages && (
+                      <>
+                        <span>·</span>
+                        <span className="text-[var(--accent-primary)] font-mono">
+                          p.{att.lastReadPage ?? 1}/{att.totalPages} ({att.readingProgressPct ?? 0}%)
+                        </span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>Added {formatTimestamp(att.createdAt, tz, df)}</span>
+                  </div>
                 </div>
               </div>
-            </Card>
+            </ItemRow>
           ))}
         </div>
       )}

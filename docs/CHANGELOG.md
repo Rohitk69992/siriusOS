@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0] — Premium Minimalist UI/UX Refinement (2026-12-06)
+
+### Changed
+- Transitioned the entire frontend from card-centric dashboard boxes to a flat, typography-driven, content-first personal workspace while retaining the Midnight Dark and Light themes and all persisted features.
+- Added flat layout primitives (`PageHeader`, `ContentSection`, `SectionDivider`, `InlineMetric`, `ItemRow`, `MinimalEmptyState`, `ContextualActions`, `CompactNavigationGroup`) in `src/components/ui/WorkspacePrimitives.tsx` and flattened the default `EmptyState` styling (`src/components/ui/Feedback.tsx`).
+- Refined `Sidebar.tsx`, `TopBar.tsx`, `AppShell.tsx`, and `RightInspector.tsx`: `44px` compact top bar without noisy status pills during idle state, subtle left-bar active indicators, collapsible persisted navigation groups, and resizable desktop sidebar width (`200px–320px`).
+- Redesigned Home, Today, Favorites, Recent Activity, and Inbox into open editorial sections with an inline metric strip, integrated quick task creation, and hover/focus contextual overflow actions.
+- Flattened Knowledge Vault, Resource Detail, Backlinks Panel, Notes & Tiptap Editor (document-first prose canvas without enclosing frame), Digital Library (file-browser rows), Knowledge Graph rail, and Custom Databases table/toolbars.
+- Flattened Execution (Tasks, Projects, Project Workspace tabs, Calendar grid & agenda rail, Goals, distraction-free Focus timer), Learning OS, Revision Centre, Skills Matrix, Analytics, Weekly/Monthly Reviews, Settings, Storage & Backup, Trash, and Not Found fallback while keeping Cards strictly for Kanban boards, Galleries, and modal overlays.
+
 ## [0.1.1] — Empty Workspace & Safe Demo Removal (2026-12-06)
 
 ### Changed

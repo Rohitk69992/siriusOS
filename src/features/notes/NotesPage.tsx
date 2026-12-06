@@ -15,10 +15,15 @@ import {
 import { BacklinksPanel } from '@/components/shared/BacklinksPanel';
 import { TagSelector } from '@/components/shared/TagSelector';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { EmptyState, Skeleton } from '@/components/ui/Feedback';
+import { Skeleton } from '@/components/ui/Feedback';
 import { NativeSelect } from '@/components/ui/Input';
+import {
+  ContextualActions,
+  MinimalEmptyState,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -149,8 +154,8 @@ export function NotesPage() {
         <div
           className={`group flex items-center justify-between gap-1 rounded-[6px] px-2 py-1.5 text-xs transition-colors ${
             selectedNote?.id === n.id
-              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
         >
@@ -178,37 +183,31 @@ export function NotesPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {!focusModeFullScreen && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-          <div>
-            <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-              <FileText className="w-5 h-5 text-[var(--accent-primary)]" />
-              Notes &amp; Documents
-            </h1>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Block editor with code syntax highlighting, KaTeX equations, nested pages, and [[wiki-links]].
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<FilePlus2 className="w-3.5 h-3.5" />}
-            onClick={() => void handleCreateNote(null)}
-          >
-            New Page
-          </Button>
-        </div>
+        <PageHeader
+          title="Notes"
+          actions={
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<FilePlus2 className="w-3.5 h-3.5" />}
+              onClick={() => void handleCreateNote(null)}
+            >
+              New Page
+            </Button>
+          }
+        />
       )}
 
       <div
-        className={`grid gap-4 items-start ${
-          focusModeFullScreen ? 'grid-cols-1 max-w-4xl mx-auto' : 'grid-cols-1 lg:grid-cols-[240px_1fr]'
+        className={`grid gap-6 items-start ${
+          focusModeFullScreen ? 'grid-cols-1 max-w-3xl mx-auto' : 'grid-cols-1 lg:grid-cols-[224px_1fr]'
         }`}
       >
-        {/* Notes Hierarchy Sidebar */}
+        {/* Notes Hierarchy Rail */}
         {!focusModeFullScreen && (
-          <Card padding="sm" className="space-y-3">
+          <aside className="space-y-4 lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
               <input
@@ -217,7 +216,7 @@ export function NotesPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter notes…"
                 aria-label="Filter notes"
-                className="h-8 w-full rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                className="h-8 w-full rounded-[6px] border border-[var(--border-subtle)] bg-transparent pl-8 pr-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </div>
 
@@ -230,9 +229,9 @@ export function NotesPage() {
             </div>
 
             {outline.length > 0 && (
-              <div className="border-t border-[var(--border-subtle)] pt-2.5 space-y-1">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
-                  Document Outline
+              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1">
+                <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] px-1">
+                  Outline
                 </div>
                 <ul className="space-y-0.5 text-xs">
                   {outline.map((h) => (
@@ -247,15 +246,14 @@ export function NotesPage() {
                 </ul>
               </div>
             )}
-          </Card>
+          </aside>
         )}
 
         {/* Active Note Editor Workspace */}
         {!selectedNote ? (
-          <EmptyState
-            icon={<FileText className="w-5 h-5" />}
+          <MinimalEmptyState
             title="You haven't created any notes yet."
-            description="Create a note to capture technical concepts, code snippets, equations, and connected ideas."
+            description="Create a note to capture concepts, snippets, equations, and connected ideas."
             action={
               <Button variant="primary" size="sm" onClick={() => void handleCreateNote(null)}>
                 Create note
@@ -263,9 +261,9 @@ export function NotesPage() {
             }
           />
         ) : (
-          <div className="space-y-3 min-w-0">
-            {/* Note Top Header & Actions */}
-            <Card padding="sm" className="space-y-3">
+          <div className="space-y-4 min-w-0">
+            {/* Open Document Title & Quiet Controls */}
+            <div className="space-y-3 pb-3 border-b border-[var(--border-subtle)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <input
                   type="text"
@@ -277,10 +275,10 @@ export function NotesPage() {
                   }}
                   aria-label="Note title"
                   placeholder="Untitled note"
-                  className="text-[20px] font-semibold bg-transparent text-[var(--text-primary)] focus:outline-none flex-1 min-w-0"
+                  className="text-[26px] font-semibold tracking-tight bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none flex-1 min-w-0"
                 />
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
                   <Button
                     size="xs"
                     variant="ghost"
@@ -317,69 +315,68 @@ export function NotesPage() {
                   </Button>
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="ghost"
                     icon={<History className="w-3.5 h-3.5" />}
                     onClick={() => setHistoryOpen(true)}
                   >
                     History ({selectedNote.revisions.length})
                   </Button>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    onClick={() =>
-                      triggerTextDownload(
-                        `${(selectedNote.title || 'note').replace(/[^a-z0-9_-]+/gi, '_')}.md`,
-                        noteHtmlToMarkdown(selectedNote),
-                        'text/markdown;charset=utf-8',
-                      )
-                    }
-                  >
-                    Export .md
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    title="Duplicate note"
-                    icon={<Copy className="w-3.5 h-3.5" />}
-                    onClick={async () => {
-                      const dup = await createNote.mutateAsync({
-                        ...selectedNote,
-                        title: `${selectedNote.title} (Copy)`,
-                        revisions: [],
-                        pinned: false,
-                      });
-                      navigate(`/knowledge/notes/${dup.id}`);
-                    }}
-                  />
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => inspectItem({ type: 'note', id: selectedNote.id })}
-                  >
-                    Inspect
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label="Delete note"
-                    icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                    onClick={async () => {
-                      await deleteNote.mutateAsync(selectedNote.id);
-                      pushToast({
-                        title: 'Moved note to Trash',
-                        variant: 'info',
-                        actionLabel: 'Undo',
-                        onAction: () => restoreNote.mutate(selectedNote.id),
-                      });
-                      navigate('/knowledge/notes');
-                    }}
+                  <ContextualActions
+                    menuLabel="Note options"
+                    overflow={[
+                      {
+                        label: 'Export Markdown',
+                        icon: <Download className="w-3.5 h-3.5" />,
+                        onSelect: () =>
+                          triggerTextDownload(
+                            `${(selectedNote.title || 'note').replace(/[^a-z0-9_-]+/gi, '_')}.md`,
+                            noteHtmlToMarkdown(selectedNote),
+                            'text/markdown;charset=utf-8',
+                          ),
+                      },
+                      {
+                        label: 'Duplicate Page',
+                        icon: <Copy className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          void (async () => {
+                            const dup = await createNote.mutateAsync({
+                              ...selectedNote,
+                              title: `${selectedNote.title} (Copy)`,
+                              revisions: [],
+                              pinned: false,
+                            });
+                            navigate(`/knowledge/notes/${dup.id}`);
+                          })();
+                        },
+                      },
+                      {
+                        label: 'Inspect Metadata',
+                        onSelect: () => inspectItem({ type: 'note', id: selectedNote.id }),
+                      },
+                      {
+                        label: 'Move to Trash',
+                        danger: true,
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          void (async () => {
+                            await deleteNote.mutateAsync(selectedNote.id);
+                            pushToast({
+                              title: 'Moved note to Trash',
+                              variant: 'info',
+                              actionLabel: 'Undo',
+                              onAction: () => restoreNote.mutate(selectedNote.id),
+                            });
+                            navigate('/knowledge/notes');
+                          })();
+                        },
+                      },
+                    ]}
                   />
                 </div>
               </div>
 
               {!focusModeFullScreen && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 text-xs">
                   <NativeSelect
                     label="Collection"
                     value={selectedNote.collectionId ?? ''}
@@ -432,7 +429,7 @@ export function NotesPage() {
                   </div>
                 </div>
               )}
-            </Card>
+            </div>
 
             {/* Lazy-loaded Tiptap Editor */}
             <Suspense fallback={<Skeleton className="h-[460px] w-full" />}>
@@ -469,9 +466,10 @@ export function NotesPage() {
             </Suspense>
 
             {!focusModeFullScreen && (
-              <Card>
+              <>
+                <SectionDivider />
                 <BacklinksPanel entityType="note" entityId={selectedNote.id} />
-              </Card>
+              </>
             )}
           </div>
         )}

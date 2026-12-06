@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Bookmark,
   Download,
+  Edit2,
   ExternalLink,
   Kanban,
   LayoutGrid,
@@ -18,8 +18,14 @@ import { PriorityBadge, ResourceStatusBadge } from '@/components/shared/StatusBa
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect } from '@/components/ui/Input';
+import {
+  ContextualActions,
+  ItemRow,
+  MinimalEmptyState,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import { CollectionsManager } from '@/features/collections/CollectionsManager';
 import {
   useWorkspaceMutation,
@@ -192,80 +198,76 @@ export function KnowledgeVaultPage() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3 no-print">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <Bookmark className="w-5 h-5 text-[var(--accent-primary)]" />
-            Knowledge Vault
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Centralized internet resources, papers, videos, repositories, and annotations.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Download className="w-3.5 h-3.5" />}
-            onClick={() =>
-              triggerTextDownload(
-                'siriusos-resources.csv',
-                exportResourcesToCsv(filteredResources, snapshot.collections, snapshot.tags),
-                'text/csv;charset=utf-8',
-              )
-            }
-          >
-            CSV
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Download className="w-3.5 h-3.5" />}
-            onClick={() =>
-              triggerTextDownload(
-                'siriusos-resources.md',
-                exportResourcesToMarkdown(filteredResources, snapshot.collections, snapshot.tags),
-                'text/markdown;charset=utf-8',
-              )
-            }
-          >
-            Markdown
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Printer className="w-3.5 h-3.5" />}
-            onClick={() => window.print()}
-          >
-            Print / PDF
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => {
-              setEditingResource(null);
-              setModalOpen(true);
-            }}
-          >
-            Add Resource
-          </Button>
-        </div>
+    <div className="space-y-6">
+      <div className="no-print">
+        <PageHeader
+          title="Knowledge Vault"
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Download className="w-3.5 h-3.5" />}
+                onClick={() =>
+                  triggerTextDownload(
+                    'siriusos-resources.csv',
+                    exportResourcesToCsv(filteredResources, snapshot.collections, snapshot.tags),
+                    'text/csv;charset=utf-8',
+                  )
+                }
+              >
+                CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Download className="w-3.5 h-3.5" />}
+                onClick={() =>
+                  triggerTextDownload(
+                    'siriusos-resources.md',
+                    exportResourcesToMarkdown(filteredResources, snapshot.collections, snapshot.tags),
+                    'text/markdown;charset=utf-8',
+                  )
+                }
+              >
+                Markdown
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Printer className="w-3.5 h-3.5" />}
+                onClick={() => window.print()}
+              >
+                Print / PDF
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setEditingResource(null);
+                  setModalOpen(true);
+                }}
+              >
+                Add Resource
+              </Button>
+            </>
+          }
+        />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-4 items-start">
-        {/* Collections & Saved Views Sidebar */}
-        <Card padding="sm" className="space-y-4 no-print">
+      <div className="grid grid-cols-1 lg:grid-cols-[224px_1fr] gap-6 items-start">
+        {/* Collections & Saved Views Rail */}
+        <aside className="space-y-4 lg:border-r lg:border-[var(--border-subtle)] lg:pr-5 no-print">
           <CollectionsManager
             selectedCollectionId={filters.collectionId}
             onSelectCollection={(id) => setFilters({ collectionId: id })}
           />
 
-          <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <SectionDivider />
+
+          <div className="space-y-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] px-1">
               Saved Views
             </span>
             {savedResourceViews.map((sv) => (
@@ -287,11 +289,11 @@ export function KnowledgeVaultPage() {
                 placeholder="Save current view..."
                 value={savedViewName}
                 onChange={(e) => setSavedViewName(e.target.value)}
-                className="h-7 flex-1 min-w-0 rounded-[5px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-2 text-xs text-[var(--text-primary)]"
+                className="h-7 flex-1 min-w-0 rounded-[5px] border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
               />
               <Button
                 size="xs"
-                variant="secondary"
+                variant="ghost"
                 disabled={!savedViewName.trim()}
                 onClick={async () => {
                   await saveCustomView.mutateAsync({
@@ -308,12 +310,12 @@ export function KnowledgeVaultPage() {
               </Button>
             </div>
           </div>
-        </Card>
+        </aside>
 
         {/* Main Vault Area */}
-        <div className="space-y-3 min-w-0">
-          {/* Filter & View Switcher Bar */}
-          <Card padding="sm" className="space-y-2.5 no-print">
+        <div className="space-y-4 min-w-0">
+          {/* Flat Filter & View Switcher Strip */}
+          <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3 no-print">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex-1 min-w-[200px]">
                 <Input
@@ -324,7 +326,7 @@ export function KnowledgeVaultPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] p-0.5">
+              <div className="flex items-center gap-0.5 rounded-[6px] border border-[var(--border-subtle)] p-0.5">
                 {(
                   [
                     { id: 'list', label: 'List', icon: <List className="w-3.5 h-3.5" /> },
@@ -338,9 +340,9 @@ export function KnowledgeVaultPage() {
                     type="button"
                     aria-label={`${v.label} view`}
                     onClick={() => setViewMode(v.id)}
-                    className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-xs cursor-pointer ${
+                    className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-xs cursor-pointer transition-colors ${
                       viewMode === v.id
-                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -436,8 +438,8 @@ export function KnowledgeVaultPage() {
 
               <Button
                 size="xs"
-                variant={filters.favoriteOnly ? 'primary' : 'outline'}
-                icon={<Star className="w-3 h-3" />}
+                variant={filters.favoriteOnly ? 'secondary' : 'ghost'}
+                icon={<Star className={`w-3 h-3 ${filters.favoriteOnly ? 'fill-[var(--status-warning)] text-[var(--status-warning)]' : ''}`} />}
                 onClick={() => setFilters({ favoriteOnly: !filters.favoriteOnly })}
               >
                 Favorites
@@ -452,12 +454,11 @@ export function KnowledgeVaultPage() {
                 Reset
               </Button>
             </div>
-          </Card>
+          </div>
 
           {/* Views */}
           {filteredResources.length === 0 ? (
-            <EmptyState
-              icon={<Bookmark className="w-5 h-5" />}
+            <MinimalEmptyState
               title={
                 snapshot.resources.filter((r) => !r.deletedAt).length === 0
                   ? 'Your resource library is empty.'
@@ -475,9 +476,61 @@ export function KnowledgeVaultPage() {
               }
             />
           ) : viewMode === 'list' ? (
-            <div className="space-y-2">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {filteredResources.map((r) => (
-                <Card key={r.id} padding="sm" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <ItemRow
+                  key={r.id}
+                  actions={
+                    <div className="flex items-center gap-2 shrink-0">
+                      <ResourceStatusBadge status={r.status} />
+                      <PriorityBadge priority={r.priority} />
+                      <button
+                        type="button"
+                        aria-label={`Favorite ${r.title}`}
+                        onClick={() =>
+                          updateResource.mutate({ id: r.id, patch: { favorite: !r.favorite } })
+                        }
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <Star
+                          className={`w-3.5 h-3.5 ${
+                            r.favorite
+                              ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
+                              : 'text-[var(--text-muted)]'
+                          }`}
+                        />
+                      </button>
+                      <ContextualActions
+                        primary={
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => inspectItem({ type: 'resource', id: r.id })}
+                          >
+                            Inspect
+                          </Button>
+                        }
+                        menuLabel={`Actions for ${r.title}`}
+                        overflow={[
+                          {
+                            label: 'Edit',
+                            icon: <Edit2 className="w-3.5 h-3.5" />,
+                            onSelect: () => {
+                              setEditingResource(r);
+                              setModalOpen(true);
+                            },
+                          },
+                          {
+                            label: 'Delete',
+                            danger: true,
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            onSelect: () => void handleDelete(r),
+                          },
+                        ]}
+                      />
+                    </div>
+                  }
+                >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <Link
@@ -486,9 +539,13 @@ export function KnowledgeVaultPage() {
                       >
                         {r.title}
                       </Link>
-                      <Badge>{r.sourcePlatform}</Badge>
+                      <span className="text-[11px] font-medium text-[var(--text-muted)] capitalize">
+                        {r.sourcePlatform}
+                      </span>
                       {r.collectionId && colsMap.get(r.collectionId) && (
-                        <Badge variant="neutral">{colsMap.get(r.collectionId)!.name}</Badge>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          · {colsMap.get(r.collectionId)!.name}
+                        </span>
                       )}
                       {r.tagIds.map((tid) => (
                         <Badge key={tid} variant="accent">
@@ -501,69 +558,34 @@ export function KnowledgeVaultPage() {
                         href={r.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-[var(--accent-primary)] truncate max-w-[360px]"
+                        className="inline-flex items-center gap-1 hover:text-[var(--accent-primary)] truncate max-w-[400px]"
                       >
                         {r.url} <ExternalLink className="w-3 h-3 shrink-0" />
                       </a>
                       {r.estimatedMinutes && <span className="font-mono">{r.estimatedMinutes}m</span>}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <ResourceStatusBadge status={r.status} />
-                    <PriorityBadge priority={r.priority} />
-                    <button
-                      type="button"
-                      aria-label={`Favorite ${r.title}`}
-                      onClick={() =>
-                        updateResource.mutate({ id: r.id, patch: { favorite: !r.favorite } })
-                      }
-                      className="p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      <Star
-                        className={`w-4 h-4 ${
-                          r.favorite
-                            ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
-                            : 'text-[var(--text-muted)]'
-                        }`}
-                      />
-                    </button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => inspectItem({ type: 'resource', id: r.id })}
-                    >
-                      Inspect
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Delete ${r.title}`}
-                      icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                      onClick={() => void handleDelete(r)}
-                    />
-                  </div>
-                </Card>
+                </ItemRow>
               ))}
             </div>
           ) : viewMode === 'table' ? (
-            <Card padding="none" className="overflow-x-auto">
+            <div className="overflow-x-auto border-t border-[var(--border-subtle)]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[var(--border-primary)] bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-                    <th className="px-3 py-2 font-medium">Title</th>
-                    <th className="px-3 py-2 font-medium">Platform</th>
-                    <th className="px-3 py-2 font-medium">Collection</th>
-                    <th className="px-3 py-2 font-medium">Status</th>
-                    <th className="px-3 py-2 font-medium">Priority</th>
-                    <th className="px-3 py-2 font-medium">Updated</th>
-                    <th className="px-3 py-2 font-medium text-right">Actions</th>
+                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-muted)]">
+                    <th className="px-3 py-2.5 font-medium">Title</th>
+                    <th className="px-3 py-2.5 font-medium">Platform</th>
+                    <th className="px-3 py-2.5 font-medium">Collection</th>
+                    <th className="px-3 py-2.5 font-medium">Status</th>
+                    <th className="px-3 py-2.5 font-medium">Priority</th>
+                    <th className="px-3 py-2.5 font-medium">Updated</th>
+                    <th className="px-3 py-2.5 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {filteredResources.map((r) => (
-                    <tr key={r.id} className="hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2 max-w-[280px]">
+                    <tr key={r.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+                      <td className="px-3 py-2.5 max-w-[280px]">
                         <Link
                           to={`/knowledge/vault/${r.id}`}
                           className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] block truncate"
@@ -571,20 +593,22 @@ export function KnowledgeVaultPage() {
                           {r.title}
                         </Link>
                       </td>
-                      <td className="px-3 py-2 text-[var(--text-secondary)]">{r.sourcePlatform}</td>
-                      <td className="px-3 py-2 text-[var(--text-secondary)]">
+                      <td className="px-3 py-2.5 text-[var(--text-secondary)] capitalize">
+                        {r.sourcePlatform}
+                      </td>
+                      <td className="px-3 py-2.5 text-[var(--text-secondary)]">
                         {r.collectionId ? (colsMap.get(r.collectionId)?.name ?? '—') : '—'}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <ResourceStatusBadge status={r.status} />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <PriorityBadge priority={r.priority} />
                       </td>
-                      <td className="px-3 py-2 font-mono text-[var(--text-muted)]">
+                      <td className="px-3 py-2.5 font-mono text-[var(--text-muted)]">
                         {formatDateKey(r.updatedAt.slice(0, 10), df)}
                       </td>
-                      <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right space-x-1 whitespace-nowrap">
                         <Button
                           size="xs"
                           variant="ghost"
@@ -607,7 +631,7 @@ export function KnowledgeVaultPage() {
                   ))}
                 </tbody>
               </table>
-            </Card>
+            </div>
           ) : viewMode === 'gallery' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {filteredResources.map((r) => (

@@ -15,9 +15,9 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { useUIStore } from '@/stores/useUIStore';
@@ -319,49 +319,46 @@ export function DatabasesPage() {
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <TableIcon className="w-5 h-5 text-[var(--accent-primary)]" />
-            Custom Databases
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Structured collections with custom schemas, templates, Table/Gallery/Board views, and relations.
-          </p>
-        </div>
-
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus className="w-3.5 h-3.5" />}
-          onClick={() => setCreateModalOpen(true)}
-        >
-          New Database
-        </Button>
-      </div>
-
-      {/* Database Switcher Pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {activeDbs.map((db) => (
-          <button
-            key={db.id}
-            type="button"
-            onClick={() => setSelectedDbId(db.id)}
-            className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
-              activeDb?.id === db.id
-                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+    <div className="space-y-6">
+      <PageHeader
+        title="Custom Databases"
+        actions={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus className="w-3.5 h-3.5" />}
+            onClick={() => setCreateModalOpen(true)}
           >
-            {db.name} ({db.records.length})
-          </button>
-        ))}
-      </div>
+            New Database
+          </Button>
+        }
+      />
+
+      {/* Flat Database Switcher Tabs */}
+      {activeDbs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
+          {activeDbs.map((db) => (
+            <button
+              key={db.id}
+              type="button"
+              onClick={() => setSelectedDbId(db.id)}
+              className={`rounded-[6px] px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                activeDb?.id === db.id
+                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {db.name}{' '}
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                ({db.records.length})
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {!activeDb ? (
-        <EmptyState
-          icon={<TableIcon className="w-5 h-5" />}
+        <MinimalEmptyState
           title="No databases created yet"
           description="Start from a blank schema or choose a template like Coding Problems, Research Papers, or Internship Applications."
           action={
@@ -371,9 +368,9 @@ export function DatabasesPage() {
           }
         />
       ) : (
-        <div className="space-y-3">
-          {/* Active DB Toolbar */}
-          <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4">
+          {/* Flat Active DB Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
             <div className="flex flex-wrap items-center gap-2 flex-1">
               <div className="w-52">
                 <Input
@@ -406,14 +403,14 @@ export function DatabasesPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] p-0.5">
+              <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewType('table')}
                   className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
                     viewType === 'table'
-                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)]'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <TableIcon className="w-3.5 h-3.5" /> Table
@@ -423,8 +420,8 @@ export function DatabasesPage() {
                   onClick={() => setViewType('gallery')}
                   className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
                     viewType === 'gallery'
-                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)]'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" /> Gallery
@@ -434,8 +431,8 @@ export function DatabasesPage() {
                   onClick={() => setViewType('board')}
                   className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
                     viewType === 'board'
-                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)]'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Kanban className="w-3.5 h-3.5" /> Board
@@ -444,7 +441,7 @@ export function DatabasesPage() {
 
               <Button
                 size="xs"
-                variant="secondary"
+                variant="ghost"
                 icon={<Settings2 className="w-3.5 h-3.5" />}
                 onClick={() => setSchemaModalOpen(true)}
               >
@@ -459,31 +456,31 @@ export function DatabasesPage() {
                 Add Record
               </Button>
             </div>
-          </Card>
+          </div>
 
           {viewType === 'table' ? (
-            <Card padding="none" className="overflow-x-auto">
+            <div className="overflow-x-auto border-t border-[var(--border-subtle)]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[var(--border-primary)] bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                  <tr className="border-b border-[var(--border-primary)] text-[var(--text-muted)]">
                     {activeDb.properties.map((prop) => (
-                      <th key={prop.id} className="px-3 py-2 font-medium whitespace-nowrap">
+                      <th key={prop.id} className="px-3 py-2.5 font-medium whitespace-nowrap">
                         {prop.name}{' '}
                         <span className="font-mono text-[10px] opacity-70">({prop.type})</span>
                       </th>
                     ))}
-                    <th className="px-3 py-2 text-right font-medium">Actions</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {filteredRecords.map((rec) => (
-                    <tr key={rec.id} className="hover:bg-[var(--bg-hover)]">
+                    <tr key={rec.id} className="hover:bg-[var(--bg-hover)] transition-colors">
                       {activeDb.properties.map((prop) => (
-                        <td key={prop.id} className="px-2.5 py-1.5 align-middle">
+                        <td key={prop.id} className="px-2.5 py-2 align-middle">
                           {renderCellInput(rec, prop)}
                         </td>
                       ))}
-                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap space-x-1">
+                      <td className="px-2.5 py-2 text-right whitespace-nowrap space-x-1">
                         <Button
                           size="xs"
                           variant="ghost"
@@ -505,7 +502,7 @@ export function DatabasesPage() {
                     <tr>
                       <td
                         colSpan={activeDb.properties.length + 1}
-                        className="px-4 py-6 text-center text-[var(--text-muted)]"
+                        className="px-4 py-8 text-center text-[var(--text-muted)]"
                       >
                         No records in this database yet. Click &ldquo;Add Record&rdquo; above.
                       </td>
@@ -513,7 +510,7 @@ export function DatabasesPage() {
                   )}
                 </tbody>
               </table>
-            </Card>
+            </div>
           ) : viewType === 'gallery' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredRecords.map((rec) => {
@@ -540,9 +537,9 @@ export function DatabasesPage() {
               })}
             </div>
           ) : !boardGroupProp ? (
-            <Card className="text-xs text-[var(--text-secondary)]">
+            <p className="text-xs text-[var(--text-secondary)] py-4">
               Board view requires at least one <Badge>status</Badge> or <Badge>select</Badge> property.
-            </Card>
+            </p>
           ) : (
             <div className="flex gap-3 overflow-x-auto pb-2">
               {(boardGroupProp.options ?? ['Unassigned']).map((opt) => {

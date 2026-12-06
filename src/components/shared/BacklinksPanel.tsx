@@ -44,12 +44,12 @@ export function BacklinksPanel({
           No incoming references from notes, tasks, resources, or projects yet.
         </p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="divide-y divide-[var(--border-subtle)]">
           {backlinks.map((item) => (
             <li key={`${item.sourceType}:${item.sourceId}:${item.relationLabel}`}>
               <Link
                 to={item.route}
-                className="group flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 hover:border-[var(--border-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                className="group flex items-center justify-between gap-2 rounded-[6px] px-2 py-2 -mx-2 hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <div className="min-w-0">
                   <p className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">

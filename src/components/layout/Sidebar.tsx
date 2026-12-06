@@ -9,7 +9,6 @@ import {
   Bookmark,
   Calendar,
   CheckSquare,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -35,7 +34,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useUpdatePreferences, useWorkspacePreferences, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
+import { CompactNavigationGroup } from '@/components/ui/WorkspacePrimitives';
+import {
+  useUpdatePreferences,
+  useWorkspacePreferences,
+  useWorkspaceSnapshot,
+} from '@/hooks/useWorkspaceData';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
 
@@ -62,10 +66,14 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const recentOpened = useUIStore((s) => s.recentOpened);
   const setMobileDrawerOpen = useUIStore((s) => s.setMobileDrawerOpen);
 
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
 
   const compact = !mobile && Boolean(prefs?.sidebarCompact);
-  const inboxCount = snapshot?.inbox.filter((i) => !i.deletedAt && i.status === 'unprocessed').length ?? 0;
+  const widthPx = mobile ? 248 : compact ? 56 : (dragWidth ?? prefs?.sidebarWidth ?? 236);
+  const collapsedGroups = prefs?.collapsedSidebarGroups ?? {};
+
+  const inboxCount =
+    snapshot?.inbox.filter((i) => !i.deletedAt && i.status === 'unprocessed').length ?? 0;
   const trashCount =
     (snapshot?.resources.filter((x) => x.deletedAt).length ?? 0) +
     (snapshot?.notes.filter((x) => x.deletedAt).length ?? 0) +
@@ -79,60 +87,60 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       id: 'workspace',
       label: 'Workspace',
       items: [
-        { label: 'Home', to: '/', icon: <Home className="w-4 h-4" /> },
-        { label: 'Inbox', to: '/inbox', icon: <Inbox className="w-4 h-4" />, badge: inboxCount },
-        { label: 'Today', to: '/today', icon: <Sun className="w-4 h-4" /> },
-        { label: 'Favorites', to: '/favorites', icon: <Star className="w-4 h-4" /> },
-        { label: 'Recent Activity', to: '/activity', icon: <Activity className="w-4 h-4" /> },
+        { label: 'Home', to: '/', icon: <Home className="w-[15px] h-[15px]" /> },
+        { label: 'Inbox', to: '/inbox', icon: <Inbox className="w-[15px] h-[15px]" />, badge: inboxCount },
+        { label: 'Today', to: '/today', icon: <Sun className="w-[15px] h-[15px]" /> },
+        { label: 'Favorites', to: '/favorites', icon: <Star className="w-[15px] h-[15px]" /> },
+        { label: 'Recent Activity', to: '/activity', icon: <Activity className="w-[15px] h-[15px]" /> },
       ],
     },
     {
       id: 'knowledge',
       label: 'Knowledge',
       items: [
-        { label: 'Knowledge Vault', to: '/knowledge/vault', icon: <Bookmark className="w-4 h-4" /> },
-        { label: 'Notes', to: '/knowledge/notes', icon: <FileText className="w-4 h-4" /> },
-        { label: 'Digital Library', to: '/knowledge/library', icon: <Library className="w-4 h-4" /> },
-        { label: 'Knowledge Graph', to: '/knowledge/graph', icon: <Network className="w-4 h-4" /> },
-        { label: 'Custom Databases', to: '/knowledge/databases', icon: <Table2 className="w-4 h-4" /> },
+        { label: 'Knowledge Vault', to: '/knowledge/vault', icon: <Bookmark className="w-[15px] h-[15px]" /> },
+        { label: 'Notes', to: '/knowledge/notes', icon: <FileText className="w-[15px] h-[15px]" /> },
+        { label: 'Digital Library', to: '/knowledge/library', icon: <Library className="w-[15px] h-[15px]" /> },
+        { label: 'Knowledge Graph', to: '/knowledge/graph', icon: <Network className="w-[15px] h-[15px]" /> },
+        { label: 'Custom Databases', to: '/knowledge/databases', icon: <Table2 className="w-[15px] h-[15px]" /> },
       ],
     },
     {
       id: 'execution',
       label: 'Execution',
       items: [
-        { label: 'Tasks', to: '/execution/tasks', icon: <CheckSquare className="w-4 h-4" /> },
-        { label: 'Projects', to: '/execution/projects', icon: <FolderKanban className="w-4 h-4" /> },
-        { label: 'Calendar', to: '/execution/calendar', icon: <Calendar className="w-4 h-4" /> },
-        { label: 'Focus Sessions', to: '/execution/focus', icon: <Clock className="w-4 h-4" /> },
+        { label: 'Tasks', to: '/execution/tasks', icon: <CheckSquare className="w-[15px] h-[15px]" /> },
+        { label: 'Projects', to: '/execution/projects', icon: <FolderKanban className="w-[15px] h-[15px]" /> },
+        { label: 'Calendar', to: '/execution/calendar', icon: <Calendar className="w-[15px] h-[15px]" /> },
+        { label: 'Focus Sessions', to: '/execution/focus', icon: <Clock className="w-[15px] h-[15px]" /> },
       ],
     },
     {
       id: 'learning',
       label: 'Learning & Growth',
       items: [
-        { label: 'Learning OS', to: '/learning', icon: <GraduationCap className="w-4 h-4" /> },
-        { label: 'Revision Centre', to: '/learning/revision', icon: <RefreshCw className="w-4 h-4" /> },
-        { label: 'Skills', to: '/learning/skills', icon: <Award className="w-4 h-4" /> },
-        { label: 'Goals & Roadmaps', to: '/learning/goals', icon: <Target className="w-4 h-4" /> },
+        { label: 'Learning OS', to: '/learning', icon: <GraduationCap className="w-[15px] h-[15px]" /> },
+        { label: 'Revision Centre', to: '/learning/revision', icon: <RefreshCw className="w-[15px] h-[15px]" /> },
+        { label: 'Skills', to: '/learning/skills', icon: <Award className="w-[15px] h-[15px]" /> },
+        { label: 'Goals & Roadmaps', to: '/learning/goals', icon: <Target className="w-[15px] h-[15px]" /> },
       ],
     },
     {
       id: 'insights',
       label: 'Insights',
       items: [
-        { label: 'Analytics', to: '/insights/analytics', icon: <BarChart3 className="w-4 h-4" /> },
-        { label: 'Weekly Review', to: '/insights/review/weekly', icon: <Compass className="w-4 h-4" /> },
-        { label: 'Monthly Review', to: '/insights/review/monthly', icon: <BookOpen className="w-4 h-4" /> },
+        { label: 'Analytics', to: '/insights/analytics', icon: <BarChart3 className="w-[15px] h-[15px]" /> },
+        { label: 'Weekly Review', to: '/insights/review/weekly', icon: <Compass className="w-[15px] h-[15px]" /> },
+        { label: 'Monthly Review', to: '/insights/review/monthly', icon: <BookOpen className="w-[15px] h-[15px]" /> },
       ],
     },
     {
       id: 'system',
       label: 'System',
       items: [
-        { label: 'Settings', to: '/system/settings', icon: <Settings className="w-4 h-4" /> },
-        { label: 'Storage & Backup', to: '/system/storage', icon: <HardDrive className="w-4 h-4" /> },
-        { label: 'Trash', to: '/system/trash', icon: <Trash2 className="w-4 h-4" />, badge: trashCount },
+        { label: 'Settings', to: '/system/settings', icon: <Settings className="w-[15px] h-[15px]" /> },
+        { label: 'Storage & Backup', to: '/system/storage', icon: <HardDrive className="w-[15px] h-[15px]" /> },
+        { label: 'Trash', to: '/system/trash', icon: <Trash2 className="w-[15px] h-[15px]" />, badge: trashCount },
       ],
     },
   ];
@@ -145,29 +153,54 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   );
 
   const toggleGroup = (id: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    updatePrefs.mutate({
+      collapsedSidebarGroups: {
+        ...collapsedGroups,
+        [id]: !collapsedGroups[id],
+      },
+    });
   };
 
   const handleLinkClick = () => {
     if (mobile) setMobileDrawerOpen(false);
   };
 
+  const startResize = (e: React.MouseEvent) => {
+    if (compact || mobile) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const initialW = widthPx;
+    let latestW = initialW;
+
+    const onMove = (ev: MouseEvent) => {
+      latestW = Math.max(200, Math.min(320, initialW + (ev.clientX - startX)));
+      setDragWidth(latestW);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragWidth(null);
+      updatePrefs.mutate({ sidebarWidth: latestW });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
     <aside
       aria-label="Primary navigation"
-      className={`flex h-full flex-col border-r border-[var(--border-primary)] bg-[var(--bg-surface)] select-none ${
-        compact ? 'w-[60px]' : 'w-[240px]'
-      }`}
+      style={{ width: `${widthPx}px` }}
+      className="relative flex h-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] select-none"
     >
-      {/* Brand header */}
-      <div className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] px-3 shrink-0">
+      {/* Clean brand header */}
+      <div className="flex h-11 items-center justify-between px-3 shrink-0">
         <Link
           to="/"
           onClick={handleLinkClick}
           className="flex items-center gap-2 min-w-0"
           title="SiriusOS Home"
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)]">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px]">
             <svg width="16" height="16" viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <path
                 d="M16 5L19 13L27 16L19 19L16 27L13 19L5 16L13 13L16 5Z"
@@ -179,14 +212,9 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             </svg>
           </span>
           {!compact && (
-            <div className="min-w-0">
-              <div className="text-[13.5px] font-semibold tracking-tight text-[var(--text-primary)] truncate">
-                SiriusOS
-              </div>
-              <div className="text-[10px] font-mono text-[var(--text-muted)] leading-none">
-                PHASE 1 · LOCAL
-              </div>
-            </div>
+            <span className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)] truncate">
+              SiriusOS
+            </span>
           )}
         </Link>
 
@@ -212,80 +240,72 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         )}
       </div>
 
-      {/* Scrollable nav groups */}
-      <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3">
-        {navGroups.map((group) => {
-          const isCollapsed = Boolean(collapsedGroups[group.id]);
-          return (
-            <div key={group.id}>
-              {!compact && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.id)}
-                  className="flex w-full items-center justify-between px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <span>{group.label}</span>
-                  {isCollapsed ? (
-                    <ChevronRight className="w-3 h-3" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3" />
-                  )}
-                </button>
-              )}
+      {/* Scrollable navigation */}
+      <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
+        {navGroups.map((group) => (
+          <CompactNavigationGroup
+            key={group.id}
+            label={group.label}
+            collapsed={Boolean(collapsedGroups[group.id])}
+            compact={compact}
+            onToggle={() => toggleGroup(group.id)}
+          >
+            <ul className="space-y-0.5">
+              {group.items.map((item) => {
+                const isExactHome = item.to === '/';
+                const active = isExactHome
+                  ? location.pathname === '/'
+                  : location.pathname === item.to ||
+                    (item.to !== '/learning' && location.pathname.startsWith(item.to + '/'));
 
-              {(!isCollapsed || compact) && (
-                <ul className="mt-0.5 space-y-0.5">
-                  {group.items.map((item) => {
-                    const isExactHome = item.to === '/';
-                    const active = isExactHome
-                      ? location.pathname === '/'
-                      : location.pathname === item.to ||
-                        (item.to !== '/learning' && location.pathname.startsWith(item.to + '/'));
-
-                    return (
-                      <li key={item.to}>
-                        <NavLink
-                          to={item.to}
-                          onClick={handleLinkClick}
-                          title={compact ? item.label : undefined}
-                          className={`flex items-center justify-between gap-2 rounded-[6px] px-2 py-1.5 text-[13px] transition-colors duration-150 ${
-                            active
-                              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium'
-                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                          } ${compact ? 'justify-center px-0' : ''}`}
+                return (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      onClick={handleLinkClick}
+                      title={compact ? item.label : undefined}
+                      className={`relative flex items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-[13px] transition-colors duration-150 ${
+                        active
+                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      } ${compact ? 'justify-center px-0 py-1.5' : ''}`}
+                    >
+                      {active && !compact && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--accent-primary)]"
+                        />
+                      )}
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={
+                            active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                          }
                         >
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={
-                                active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
-                              }
-                            >
-                              {item.icon}
-                            </span>
-                            {!compact && <span className="truncate">{item.label}</span>}
-                          </span>
-                          {!compact && item.badge !== undefined && item.badge > 0 && (
-                            <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.2 text-[10.5px] font-mono text-[var(--text-secondary)]">
-                              {item.badge}
-                            </span>
-                          )}
-                        </NavLink>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          );
-        })}
+                          {item.icon}
+                        </span>
+                        {!compact && <span className="truncate">{item.label}</span>}
+                      </span>
+                      {!compact && item.badge !== undefined && item.badge > 0 && (
+                        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          {item.badge}
+                        </span>
+                      )}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </CompactNavigationGroup>
+        ))}
 
-        {/* Pinned pages & Favorite collections */}
+        {/* Pinned & Favorite shortcuts */}
         {!compact && (pinnedNotes.length > 0 || favoriteCollections.length > 0) && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
             {pinnedNotes.length > 0 && (
               <div>
-                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Pinned Pages
+                <div className="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  Pinned
                 </div>
                 <ul className="space-y-0.5">
                   {pinnedNotes.slice(0, 4).map((note) => (
@@ -306,8 +326,8 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
             {favoriteCollections.length > 0 && (
               <div>
-                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Favorite Collections
+                <div className="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  Collections
                 </div>
                 <ul className="space-y-0.5">
                   {favoriteCollections.slice(0, 4).map((col) => (
@@ -331,8 +351,8 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         {/* Recently opened items */}
         {!compact && recentOpened.length > 0 && (
           <div className="pt-2 border-t border-[var(--border-subtle)]">
-            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Recently Opened
+            <div className="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+              Recent
             </div>
             <ul className="space-y-0.5">
               {recentOpened.slice(0, 4).map((item) => (
@@ -352,16 +372,16 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         )}
       </nav>
 
-      {/* Footer actions */}
-      <div className="border-t border-[var(--border-subtle)] p-2 flex flex-col gap-1 shrink-0">
+      {/* Footer lock action */}
+      <div className="p-2 shrink-0">
         <button
           type="button"
-          title="Lock / Logout Preview"
+          title="Lock Workspace"
           onClick={() => {
             logout();
             navigate('/login');
           }}
-          className={`flex items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer ${
+          className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors ${
             compact ? 'justify-center px-0' : ''
           }`}
         >
@@ -369,6 +389,17 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           {!compact && <span>Lock Workspace</span>}
         </button>
       </div>
+
+      {/* Adjustable desktop sidebar width handle */}
+      {!compact && !mobile && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          onMouseDown={startResize}
+          className="hidden md:block absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[var(--accent-border)] transition-colors"
+        />
+      )}
     </aside>
   );
 }

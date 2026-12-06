@@ -71,7 +71,6 @@ export function Skeleton({ className = '' }: { className?: string }) {
 }
 
 export function EmptyState({
-  icon,
   title,
   description,
   action,
@@ -82,15 +81,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center rounded-[8px] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)] px-6 py-10">
-      {icon && (
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
-          {icon}
-        </div>
-      )}
-      <h3 className="text-[14.5px] font-semibold text-[var(--text-primary)]">{title}</h3>
-      <p className="mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
+    <div className="py-5 space-y-1.5">
+      <h3 className="text-[14px] font-medium text-[var(--text-primary)]">{title}</h3>
+      <p className="max-w-lg text-[12.5px] text-[var(--text-muted)]">{description}</p>
+      {action && <div className="pt-2">{action}</div>}
     </div>
   );
 }

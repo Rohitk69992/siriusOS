@@ -110,7 +110,7 @@ export function CollectionsManager({
         <div
           className={`group flex items-center justify-between gap-1 rounded-[6px] px-2 py-1.5 text-xs transition-colors ${
             selectedCollectionId === col.id
-              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium'
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
@@ -187,7 +187,7 @@ export function CollectionsManager({
           onClick={() => onSelectCollection('all')}
           className={`flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-xs cursor-pointer ${
             selectedCollectionId === 'all'
-              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium'
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
           }`}
         >
@@ -202,7 +202,7 @@ export function CollectionsManager({
           onClick={() => onSelectCollection('unassigned')}
           className={`flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-xs cursor-pointer ${
             selectedCollectionId === 'unassigned'
-              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium'
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
           }`}
         >

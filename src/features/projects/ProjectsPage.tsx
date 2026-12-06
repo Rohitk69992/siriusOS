@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FolderKanban, Plus, Star, Trash2 } from 'lucide-react';
+import { Plus, Star, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
+import {
+  ContextualActions,
+  ItemRow,
+  MinimalEmptyState,
+  PageHeader,
+} from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -86,38 +90,31 @@ export function ProjectsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-            <FolderKanban className="w-5 h-5 text-[var(--accent-primary)]" />
-            Projects
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Software, research, academic, and personal workspaces with calculated progress.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Projects"
+        actions={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus className="w-3.5 h-3.5" />}
+            onClick={() => setModalOpen(true)}
+          >
+            New Project
+          </Button>
+        }
+      />
 
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus className="w-3.5 h-3.5" />}
-          onClick={() => setModalOpen(true)}
-        >
-          New Project
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
         {(['all', 'software', 'research', 'academic', 'personal'] as const).map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setCategoryFilter(cat)}
-            className={`rounded-[6px] border px-2.5 py-1 text-xs font-medium capitalize cursor-pointer ${
+            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium capitalize cursor-pointer transition-colors ${
               categoryFilter === cat
-                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {cat}
@@ -126,8 +123,7 @@ export function ProjectsPage() {
       </div>
 
       {projects.length === 0 ? (
-        <EmptyState
-          icon={<FolderKanban className="w-5 h-5" />}
+        <MinimalEmptyState
           title="You haven't created any projects."
           description="Create a software, research, academic, or personal project workspace to track tasks, milestones, notes, and resources."
           action={
@@ -142,88 +138,99 @@ export function ProjectsPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {projects.map((p) => {
             const prog = calculateProjectProgress(p, snapshot.tasks);
             return (
-              <Card key={p.id} className="flex flex-col justify-between gap-3">
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Badge variant="accent">{p.category}</Badge>
-                        <Badge>{p.status}</Badge>
-                      </div>
-                      <Link
-                        to={`/execution/projects/${p.id}`}
-                        className="mt-1.5 block text-[16px] font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
-                      >
-                        {p.name}
-                      </Link>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={`Favorite ${p.name}`}
-                        onClick={() =>
-                          updateProject.mutate({ id: p.id, patch: { favorite: !p.favorite } })
-                        }
-                        className="p-1 cursor-pointer"
-                      >
-                        <Star
-                          className={`w-4 h-4 ${
-                            p.favorite
-                              ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
-                              : 'text-[var(--text-muted)]'
-                          }`}
+              <ItemRow
+                key={p.id}
+                actions={
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="hidden sm:flex items-center gap-2 w-28">
+                      <div className="h-[3px] flex-1 rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--accent-primary)] transition-all"
+                          style={{ width: `${prog.percentage}%` }}
                         />
-                      </button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        aria-label={`Delete ${p.name}`}
-                        icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
-                        onClick={async () => {
-                          await deleteProject.mutateAsync(p.id);
-                          pushToast({
-                            title: `Moved "${p.name}" to Trash`,
-                            variant: 'info',
-                            actionLabel: 'Undo',
-                            onAction: () => restoreProject.mutate(p.id),
-                          });
-                        }}
-                      />
+                      </div>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)] w-8 text-right">
+                        {prog.percentage}%
+                      </span>
                     </div>
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {p.objective || p.description}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--text-muted)]">{prog.explanation}</span>
-                    <span className="font-mono font-semibold text-[var(--text-primary)]">
-                      {prog.percentage}%
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--accent-primary)] transition-all"
-                      style={{ width: `${prog.percentage}%` }}
+                    <button
+                      type="button"
+                      aria-label={`Favorite ${p.name}`}
+                      onClick={() =>
+                        updateProject.mutate({ id: p.id, patch: { favorite: !p.favorite } })
+                      }
+                      className="p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          p.favorite
+                            ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      />
+                    </button>
+                    <ContextualActions
+                      primary={
+                        <Link
+                          to={`/execution/projects/${p.id}`}
+                          className="text-xs font-medium text-[var(--accent-primary)] hover:underline px-1.5"
+                        >
+                          Open
+                        </Link>
+                      }
+                      menuLabel={`Actions for ${p.name}`}
+                      overflow={[
+                        {
+                          label: 'Move to Trash',
+                          danger: true,
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          onSelect: () => {
+                            void (async () => {
+                              await deleteProject.mutateAsync(p.id);
+                              pushToast({
+                                title: `Moved "${p.name}" to Trash`,
+                                variant: 'info',
+                                actionLabel: 'Undo',
+                                onAction: () => restoreProject.mutate(p.id),
+                              });
+                            })();
+                          },
+                        },
+                      ]}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                    <span>Target: {formatDateKey(p.targetDate, df)}</span>
+                }
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Link
                       to={`/execution/projects/${p.id}`}
-                      className="text-[var(--accent-primary)] font-medium hover:underline"
+                      className="text-[14.5px] font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate"
                     >
-                      Open Workspace →
+                      {p.name}
                     </Link>
+                    <span className="text-[11px] text-[var(--text-muted)] capitalize">
+                      {p.category}
+                    </span>
+                    <Badge>{p.status}</Badge>
+                  </div>
+                  {(p.objective || p.description) && (
+                    <p className="text-xs text-[var(--text-secondary)] truncate">
+                      {p.objective || p.description}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                    <span>{prog.explanation}</span>
+                    {p.targetDate && (
+                      <span className="font-mono">Target {formatDateKey(p.targetDate, df)}</span>
+                    )}
                   </div>
                 </div>
-              </Card>
+              </ItemRow>
             );
           })}
         </div>

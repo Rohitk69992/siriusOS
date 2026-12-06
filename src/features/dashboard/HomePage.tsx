@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   BookOpen,
   Calendar as CalendarIcon,
   Clock,
@@ -10,12 +11,14 @@ import {
   EyeOff,
   FileText,
   FolderKanban,
-  LayoutGrid,
+  Github,
+  Globe,
+  Linkedin,
   Pin,
   Plus,
   RotateCcw,
   SlidersHorizontal,
-  Sparkles,
+  Youtube,
 } from 'lucide-react';
 import {
   useUpdatePreferences,
@@ -26,12 +29,21 @@ import {
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { DEFAULT_DASHBOARD_WIDGETS } from '@/storage/migrations';
 import { useUIStore } from '@/stores/useUIStore';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Primitives';
 import { Skeleton } from '@/components/ui/Feedback';
+import {
+  ContentSection,
+  ContextualActions,
+  InlineMetric,
+  ItemRow,
+  MinimalEmptyState,
+  PageHeader,
+  SectionDivider,
+} from '@/components/ui/WorkspacePrimitives';
 import { PriorityBadge } from '@/components/shared/StatusBadge';
+import { TaskModal } from '@/features/tasks/TaskModal';
+import type { SourcePlatform } from '@/types/domain';
 import {
   addDaysToDateKey,
   compareDateKeys,
@@ -41,14 +53,35 @@ import {
   isOverdueDateKey,
 } from '@/utils/dates';
 import { calculateProjectProgress, calculateTrackProgress } from '@/utils/progress';
-import { TaskModal } from '@/features/tasks/TaskModal';
+
+function PlatformIcon({ platform }: { platform: SourcePlatform }) {
+  switch (platform) {
+    case 'youtube':
+      return <Youtube className="w-4 h-4 text-[var(--status-error)] shrink-0" />;
+    case 'github':
+      return <Github className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />;
+    case 'linkedin':
+      return <Linkedin className="w-4 h-4 text-[var(--status-info)] shrink-0" />;
+    case 'arxiv':
+    case 'docs':
+      return <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />;
+    default:
+      return <Globe className="w-4 h-4 text-[var(--text-muted)] shrink-0" />;
+  }
+}
+
+function formatResourceMeta(platform: string, contentType: string, status: string): string {
+  const p = platform.toLowerCase();
+  const c = contentType.toLowerCase();
+  const typeLabel = p === c ? platform : `${platform} · ${contentType}`;
+  return `${typeLabel} · ${status.replace('_', ' ')}`;
+}
 
 export function HomePage() {
   const navigate = useNavigate();
   const { data: snapshot, isLoading } = useWorkspaceSnapshot();
   const { data: prefs } = useWorkspacePreferences();
   const updatePrefs = useUpdatePreferences();
-  const setQuickCaptureOpen = useUIStore((s) => s.setQuickCaptureOpen);
   const inspectItem = useUIStore((s) => s.inspectItem);
 
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
@@ -75,12 +108,10 @@ export function HomePage() {
 
   if (isLoading || !snapshot) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-16 w-full" />
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
+      <div className="space-y-6">
+        <Skeleton className="h-12 w-72" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-40 w-full" />
       </div>
     );
   }
@@ -90,9 +121,7 @@ export function HomePage() {
   const pinnedPriorities = openTasks.filter((t) => t.pinnedToday).slice(0, 3);
   const overdueTasks = openTasks.filter((t) => isOverdueDateKey(t.dueDate, todayKey));
   const todayTasks = openTasks.filter(
-    (t) =>
-      !t.pinnedToday &&
-      (t.dueDate === todayKey || t.scheduledDate === todayKey),
+    (t) => !t.pinnedToday && (t.dueDate === todayKey || t.scheduledDate === todayKey),
   );
 
   const recentResources = snapshot.resources
@@ -103,7 +132,7 @@ export function HomePage() {
   const recentNotes = snapshot.notes
     .filter((n) => !n.deletedAt && !n.archivedAt)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 3);
+    .slice(0, 4);
 
   const activeProjects = snapshot.projects.filter(
     (p) => !p.deletedAt && !p.archivedAt && (p.status === 'active' || p.status === 'planning'),
@@ -184,424 +213,474 @@ export function HomePage() {
     });
   };
 
-  const renderWidget = (id: string) => {
+  const renderSection = (id: string) => {
     switch (id) {
-      case 'priorities':
+      case 'priorities': {
+        const displayTasks = [...overdueTasks, ...pinnedPriorities, ...todayTasks];
         return (
-          <Card key={id} className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                  Today&apos;s Priorities
-                </h2>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {pinnedPriorities.length} pinned · {todayTasks.length} scheduled today ·{' '}
-                  {overdueTasks.length} overdue
-                </p>
-              </div>
+          <ContentSection
+            key={id}
+            title="Today's Priorities"
+            count={displayTasks.length}
+            action={
               <Link
                 to="/execution/tasks"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 All tasks →
               </Link>
-            </div>
+            }
+          >
+            {displayTasks.length === 0 ? (
+              <MinimalEmptyState
+                title="No tasks for today."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setTaskModalOpen(true)}
+                    className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Create task
+                  </button>
+                }
+              />
+            ) : (
+              <div>
+                {displayTasks.map((task) => {
+                  const isOverdue = isOverdueDateKey(task.dueDate, todayKey);
+                  return (
+                    <ItemRow
+                      key={task.id}
+                      actions={
+                        <ContextualActions
+                          primary={
+                            <div className="flex items-center gap-1.5">
+                              {isOverdue && (
+                                <span className="text-[11px] font-mono text-[var(--status-error)]">
+                                  Overdue {formatDateKey(task.dueDate, df)}
+                                </span>
+                              )}
+                              {task.pinnedToday && (
+                                <Pin
+                                  className="w-3 h-3 text-[var(--accent-primary)]"
+                                  aria-label="Pinned priority"
+                                />
+                              )}
+                              <PriorityBadge priority={task.priority} />
+                            </div>
+                          }
+                          overflow={[
+                            {
+                              label: 'Inspect details',
+                              onSelect: () => inspectItem({ type: 'task', id: task.id }),
+                            },
+                            {
+                              label: task.pinnedToday ? 'Unpin from Today' : 'Pin to Today',
+                              onSelect: () =>
+                                updateTask.mutate({
+                                  id: task.id,
+                                  patch: { pinnedToday: !task.pinnedToday },
+                                }),
+                            },
+                          ]}
+                        />
+                      }
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Checkbox
+                          checked={task.status === 'done'}
+                          onCheckedChange={(checked) =>
+                            updateTask.mutate({
+                              id: task.id,
+                              patch: { status: checked ? 'done' : 'todo' },
+                            })
+                          }
+                          ariaLabel={`Mark "${task.title}" complete`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => inspectItem({ type: 'task', id: task.id })}
+                          className="text-left text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate cursor-pointer"
+                        >
+                          {task.title}
+                        </button>
+                      </div>
+                    </ItemRow>
+                  );
+                })}
+              </div>
+            )}
 
-            <form onSubmit={handleQuickAddTask} className="flex items-center gap-2">
+            <form
+              onSubmit={handleQuickAddTask}
+              className="flex items-center gap-2 pt-1 border-b border-transparent focus-within:border-[var(--border-primary)] transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
               <input
                 type="text"
                 value={quickTaskTitle}
                 onChange={(e) => setQuickTaskTitle(e.target.value)}
-                placeholder="Quick add task for today…"
+                placeholder="Add a task for today…"
                 aria-label="Quick add task for today"
-                className="h-8 flex-1 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-2.5 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                className="h-8 flex-1 bg-transparent text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                disabled={!quickTaskTitle.trim() || createTask.isPending}
-              >
-                Add
-              </Button>
-            </form>
-
-            {overdueTasks.length > 0 && (
-              <div className="rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_35%,transparent)] bg-[var(--status-error-soft)] px-2.5 py-2 space-y-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--status-error)]">
-                  Overdue ({overdueTasks.length})
-                </div>
-                {overdueTasks.slice(0, 3).map((t) => (
-                  <div key={t.id} className="flex items-center justify-between gap-2 text-xs">
-                    <Checkbox
-                      checked={t.status === 'done'}
-                      onCheckedChange={(checked) =>
-                        updateTask.mutate({ id: t.id, patch: { status: checked ? 'done' : 'todo' } })
-                      }
-                      label={t.title}
-                    />
-                    <span className="font-mono text-[11px] text-[var(--status-error)]">
-                      {formatDateKey(t.dueDate, df)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              {pinnedPriorities.length === 0 && todayTasks.length === 0 ? (
-                <div className="rounded-[6px] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)] px-3 py-4 text-center space-y-2">
-                  <p className="text-xs text-[var(--text-secondary)]">No tasks for today.</p>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    icon={<Plus className="w-3 h-3" />}
-                    onClick={() => setTaskModalOpen(true)}
-                  >
-                    Create task
-                  </Button>
-                </div>
-              ) : (
-                [...pinnedPriorities, ...todayTasks].map((task) => (
-                  <div
-                    key={task.id}
-                    className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-2 hover:border-[var(--border-primary)]"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Checkbox
-                        checked={task.status === 'done'}
-                        onCheckedChange={(checked) =>
-                          updateTask.mutate({
-                            id: task.id,
-                            patch: { status: checked ? 'done' : 'todo' },
-                          })
-                        }
-                        ariaLabel={`Mark "${task.title}" complete`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => inspectItem({ type: 'task', id: task.id })}
-                        className="text-left text-[13px] font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate cursor-pointer"
-                      >
-                        {task.title}
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {task.pinnedToday && (
-                        <Pin className="w-3 h-3 text-[var(--accent-primary)]" aria-label="Pinned priority" />
-                      )}
-                      <PriorityBadge priority={task.priority} />
-                    </div>
-                  </div>
-                ))
+              {quickTaskTitle.trim() && (
+                <Button
+                  type="submit"
+                  size="xs"
+                  variant="ghost"
+                  disabled={createTask.isPending}
+                >
+                  Add
+                </Button>
               )}
-            </div>
-          </Card>
+            </form>
+          </ContentSection>
         );
+      }
 
-      case 'continue_reading':
+      case 'continue_reading': {
+        const pdfs = snapshot.attachments
+          .filter((a) => !a.deletedAt && a.fileKind === 'pdf')
+          .slice(0, 2);
+        const hasItems =
+          recentNotes.length > 0 || pdfs.length > 0 || activeProjects.length > 0;
+
         return (
-          <Card key={id} className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                Continue Where You Left Off
-              </h2>
+          <ContentSection
+            key={id}
+            title="Continue Where You Left Off"
+            action={
               <Link
                 to="/knowledge/notes"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 Notes →
               </Link>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {recentNotes.length === 0 &&
-                snapshot.attachments.filter((a) => !a.deletedAt && a.fileKind === 'pdf').length === 0 &&
-                activeProjects.length === 0 && (
-                  <div className="sm:col-span-2 rounded-[6px] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)] px-3 py-4 text-center space-y-2">
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      No notes, documents, or active projects yet.
-                    </p>
-                    <div className="flex items-center justify-center gap-2">
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        onClick={() => navigate('/knowledge/notes?new=1')}
-                      >
-                        Create note
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        onClick={() => navigate('/knowledge/library')}
-                      >
-                        Upload files
-                      </Button>
-                    </div>
+            }
+          >
+            {!hasItems ? (
+              <MinimalEmptyState
+                title="No recent notes, documents, or projects."
+                action={
+                  <div className="flex items-center gap-3 text-[12.5px]">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/knowledge/notes?new=1')}
+                      className="text-[var(--accent-primary)] font-medium hover:underline cursor-pointer"
+                    >
+                      + Create note
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/knowledge/library')}
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+                    >
+                      Upload files
+                    </button>
                   </div>
-                )}
-              {recentNotes.map((note) => (
-                <Link
-                  key={note.id}
-                  to={`/knowledge/notes/${note.id}`}
-                  className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 hover:border-[var(--border-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-                >
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-                    <FileText className="w-3 h-3 text-[var(--accent-primary)]" />
-                    NOTE
-                  </div>
-                  <div className="mt-1 text-[13px] font-medium text-[var(--text-primary)] truncate">
-                    {note.title || 'Untitled note'}
-                  </div>
-                  <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
-                    {note.plainText || 'Empty document'}
-                  </div>
-                </Link>
-              ))}
-
-              {snapshot.attachments
-                .filter((a) => !a.deletedAt && a.fileKind === 'pdf')
-                .slice(0, 1)
-                .map((att) => (
-                  <Link
-                    key={att.id}
-                    to={`/knowledge/library?item=${att.id}`}
-                    className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 hover:border-[var(--border-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-                  >
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-                      <BookOpen className="w-3 h-3 text-[var(--status-info)]" />
-                      PDF · Page {att.lastReadPage ?? 1}
-                    </div>
-                    <div className="mt-1 text-[13px] font-medium text-[var(--text-primary)] truncate">
-                      {att.name}
-                    </div>
-                    <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                      Digital Library
-                    </div>
-                  </Link>
-                ))}
-
-              {activeProjects.slice(0, 2).map((proj) => {
-                const prog = calculateProjectProgress(proj, snapshot.tasks);
-                return (
-                  <Link
-                    key={proj.id}
-                    to={`/execution/projects/${proj.id}`}
-                    className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 hover:border-[var(--border-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-                      <span className="inline-flex items-center gap-1">
-                        <FolderKanban className="w-3 h-3 text-[var(--status-success)]" />
-                        PROJECT
+                }
+              />
+            ) : (
+              <div>
+                {recentNotes.map((note) => (
+                  <ItemRow key={`note-${note.id}`}>
+                    <Link
+                      to={`/knowledge/notes/${note.id}`}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                        <span className="text-[14px] text-[var(--text-primary)] truncate">
+                          {note.title || 'Untitled note'}
+                        </span>
                       </span>
-                      <span>{prog.percentage}%</span>
-                    </div>
-                    <div className="mt-1 text-[13px] font-medium text-[var(--text-primary)] truncate">
-                      {proj.name}
-                    </div>
-                    <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
-                      {prog.explanation}
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </Card>
+                      <span className="flex items-center gap-2 text-[12px] text-[var(--text-muted)] shrink-0">
+                        <span>Note</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                      </span>
+                    </Link>
+                  </ItemRow>
+                ))}
+                {pdfs.map((att) => (
+                  <ItemRow key={`pdf-${att.id}`}>
+                    <Link
+                      to={`/knowledge/library?item=${att.id}`}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <BookOpen className="w-4 h-4 text-[var(--status-info)] shrink-0" />
+                        <span className="text-[14px] text-[var(--text-primary)] truncate">
+                          {att.name}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2 text-[12px] font-mono text-[var(--text-muted)] shrink-0">
+                        <span>p.{att.lastReadPage ?? 1}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                      </span>
+                    </Link>
+                  </ItemRow>
+                ))}
+                {activeProjects.slice(0, 3).map((proj) => {
+                  const prog = calculateProjectProgress(proj, snapshot.tasks);
+                  return (
+                    <ItemRow key={`proj-${proj.id}`}>
+                      <Link
+                        to={`/execution/projects/${proj.id}`}
+                        className="flex items-center justify-between gap-3"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <FolderKanban className="w-4 h-4 text-[var(--status-success)] shrink-0" />
+                          <span className="text-[14px] text-[var(--text-primary)] truncate">
+                            {proj.name}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-2 text-[12px] font-mono text-[var(--text-muted)] shrink-0">
+                          <span>{prog.percentage}%</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                        </span>
+                      </Link>
+                    </ItemRow>
+                  );
+                })}
+              </div>
+            )}
+          </ContentSection>
         );
+      }
 
       case 'recent_captures':
         return (
-          <Card key={id} className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                Recently Captured Resources
-              </h2>
+          <ContentSection
+            key={id}
+            title="Recently Captured Resources"
+            count={recentResources.length}
+            action={
               <Link
                 to="/knowledge/vault"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 Knowledge Vault →
               </Link>
-            </div>
+            }
+          >
             {recentResources.length === 0 ? (
-              <div className="rounded-[6px] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)] px-3 py-4 text-center space-y-2">
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Your resource library is empty.
-                </p>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  icon={<Plus className="w-3 h-3" />}
-                  onClick={() => navigate('/knowledge/vault?new=1')}
-                >
-                  Save resource
-                </Button>
-              </div>
+              <MinimalEmptyState
+                title="Your resource library is empty."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => navigate('/knowledge/vault?new=1')}
+                    className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Save resource
+                  </button>
+                }
+              />
             ) : (
-              <ul className="divide-y divide-[var(--border-subtle)]">
+              <div>
                 {recentResources.map((r) => (
-                  <li key={r.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/knowledge/vault/${r.id}`}
-                        className="text-[13px] font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate block"
-                      >
-                        {r.title}
-                      </Link>
-                      <span className="text-[11.5px] text-[var(--text-muted)]">
-                        {r.sourcePlatform} · {r.contentType}
+                  <ItemRow
+                    key={r.id}
+                    actions={
+                      <span className="text-[12px] text-[var(--text-muted)] capitalize">
+                        {formatResourceMeta(r.sourcePlatform, r.contentType, r.status)}
                       </span>
-                    </div>
-                    <Badge variant="neutral">{r.status.replace('_', ' ')}</Badge>
-                  </li>
+                    }
+                  >
+                    <Link
+                      to={`/knowledge/vault/${r.id}`}
+                      className="flex items-center gap-2.5 min-w-0"
+                    >
+                      <PlatformIcon platform={r.sourcePlatform} />
+                      <span className="text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate">
+                        {r.title}
+                      </span>
+                    </Link>
+                  </ItemRow>
                 ))}
-              </ul>
+              </div>
             )}
-          </Card>
+          </ContentSection>
         );
 
-      case 'upcoming_schedule':
+      case 'upcoming_schedule': {
+        const hasAny =
+          upcomingEvents.length > 0 || dueRevisions.length > 0 || upcomingTasks.length > 0;
         return (
-          <Card key={id} className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                Upcoming Schedule &amp; Revisions
-              </h2>
+          <ContentSection
+            key={id}
+            title="Upcoming Schedule"
+            action={
               <Link
                 to="/execution/calendar"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 Calendar →
               </Link>
-            </div>
-            <div className="space-y-1.5">
-              {upcomingEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <CalendarIcon className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                    <span className="truncate font-medium text-[var(--text-primary)]">
-                      {ev.title}
-                    </span>
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0">
-                    {formatDateKey(ev.date, df)} {ev.startTime ?? ''}
-                  </span>
-                </div>
-              ))}
-              {dueRevisions.slice(0, 3).map((rev) => (
-                <Link
-                  key={rev.id}
-                  to="/learning/revision"
-                  className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
-                >
-                  <span className="truncate text-[var(--text-primary)]">
-                    Revise: <span className="font-medium">{rev.title}</span>
-                  </span>
-                  <Badge variant={compareDateKeys(rev.date, todayKey) <= 0 ? 'warning' : 'info'}>
-                    {compareDateKeys(rev.date, todayKey) <= 0 ? 'Due' : formatDateKey(rev.date, df)}
-                  </Badge>
-                </Link>
-              ))}
-              {upcomingTasks.slice(0, 3).map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs"
-                >
-                  <span className="truncate text-[var(--text-secondary)]">Due: {t.title}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0">
-                    {formatDateKey(t.dueDate, df)}
-                  </span>
-                </div>
-              ))}
-              {upcomingEvents.length === 0 && dueRevisions.length === 0 && upcomingTasks.length === 0 && (
-                <div className="rounded-[6px] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)] px-3 py-4 text-center space-y-2">
-                  <p className="text-xs text-[var(--text-secondary)]">No scheduled events.</p>
-                  <Button
-                    size="xs"
-                    variant="secondary"
+            }
+          >
+            {!hasAny ? (
+              <MinimalEmptyState
+                title="No scheduled events."
+                action={
+                  <button
+                    type="button"
                     onClick={() => navigate('/execution/calendar')}
+                    className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
                   >
-                    Create event
-                  </Button>
-                </div>
-              )}
-            </div>
-          </Card>
+                    <Plus className="w-3.5 h-3.5" /> Create event
+                  </button>
+                }
+              />
+            ) : (
+              <div>
+                {upcomingEvents.map((ev) => (
+                  <ItemRow
+                    key={ev.id}
+                    actions={
+                      <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                        {formatDateKey(ev.date, df)} {ev.startTime ?? ''}
+                      </span>
+                    }
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CalendarIcon className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      <span className="text-[14px] text-[var(--text-primary)] truncate">
+                        {ev.title}
+                      </span>
+                    </div>
+                  </ItemRow>
+                ))}
+                {dueRevisions.slice(0, 4).map((rev) => (
+                  <ItemRow
+                    key={rev.id}
+                    actions={
+                      <span className="font-mono text-[12px] text-[var(--status-warning)]">
+                        {compareDateKeys(rev.date, todayKey) <= 0
+                          ? 'Due'
+                          : formatDateKey(rev.date, df)}
+                      </span>
+                    }
+                  >
+                    <Link
+                      to="/learning/revision"
+                      className="text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate block"
+                    >
+                      Revise: {rev.title}
+                    </Link>
+                  </ItemRow>
+                ))}
+                {upcomingTasks.slice(0, 4).map((t) => (
+                  <ItemRow
+                    key={t.id}
+                    actions={
+                      <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                        {formatDateKey(t.dueDate, df)}
+                      </span>
+                    }
+                  >
+                    <span className="text-[14px] text-[var(--text-secondary)] truncate block">
+                      {t.title}
+                    </span>
+                  </ItemRow>
+                ))}
+              </div>
+            )}
+          </ContentSection>
         );
+      }
 
       case 'progress_summary': {
         const doneCount = activeTasks.filter((t) => t.status === 'done').length;
         const taskCompletionPct =
           activeTasks.length === 0 ? 0 : Math.round((doneCount / activeTasks.length) * 100);
         return (
-          <Card key={id} className="space-y-3 lg:col-span-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-                Progress Summary (Derived from Live Records)
-              </h2>
+          <ContentSection
+            key={id}
+            title="Progress"
+            action={
               <Link
                 to="/insights/analytics"
-                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
-                Full analytics →
+                Analytics →
               </Link>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
-                <div className="text-xs text-[var(--text-muted)]">Task Execution</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-xl font-semibold font-mono text-[var(--text-primary)]">
-                    {taskCompletionPct}%
-                  </span>
-                  <span className="text-xs text-[var(--text-secondary)]">
+            }
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-1">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between text-[13px]">
+                  <span className="text-[var(--text-secondary)]">Tasks</span>
+                  <span className="font-mono text-[12px] text-[var(--text-primary)] tabular-nums">
                     {doneCount} / {activeTasks.length} completed
                   </span>
                 </div>
+                <div className="h-[3px] w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--accent-primary)]"
+                    style={{ width: `${taskCompletionPct}%` }}
+                  />
+                </div>
               </div>
 
-              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 space-y-1.5">
-                <div className="text-xs text-[var(--text-muted)]">Active Projects</div>
+              <div className="space-y-1.5">
+                <div className="text-[13px] text-[var(--text-secondary)]">Active Projects</div>
                 {activeProjects.length === 0 ? (
-                  <p className="text-xs text-[var(--text-secondary)]">No active projects</p>
+                  <p className="text-[12.5px] text-[var(--text-muted)]">No active projects</p>
                 ) : (
                   activeProjects.slice(0, 2).map((p) => {
                     const prog = calculateProjectProgress(p, snapshot.tasks);
                     return (
-                      <div key={p.id} className="flex items-center justify-between text-xs">
-                        <span className="truncate text-[var(--text-primary)]">{p.name}</span>
-                        <span className="font-mono text-[var(--accent-primary)]">
-                          {prog.percentage}%
-                        </span>
+                      <div key={p.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-[12.5px]">
+                          <span className="truncate text-[var(--text-primary)]">{p.name}</span>
+                          <span className="font-mono text-[var(--text-muted)]">
+                            {prog.percentage}%
+                          </span>
+                        </div>
+                        <div className="h-[3px] w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--status-success)]"
+                            style={{ width: `${prog.percentage}%` }}
+                          />
+                        </div>
                       </div>
                     );
                   })
                 )}
               </div>
 
-              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 space-y-1.5">
-                <div className="text-xs text-[var(--text-muted)]">Learning Tracks</div>
+              <div className="space-y-1.5">
+                <div className="text-[13px] text-[var(--text-secondary)]">Learning Tracks</div>
                 {activeTracks.length === 0 ? (
-                  <p className="text-xs text-[var(--text-secondary)]">No tracks started</p>
+                  <p className="text-[12.5px] text-[var(--text-muted)]">
+                    No learning tracks created
+                  </p>
                 ) : (
                   activeTracks.slice(0, 2).map((tr) => {
                     const tp = calculateTrackProgress(tr);
                     return (
-                      <div key={tr.id} className="flex items-center justify-between text-xs">
-                        <span className="truncate text-[var(--text-primary)]">{tr.name}</span>
-                        <span className="font-mono text-[var(--status-success)]">
-                          {tp.completionPct}% · L{tp.averageCompetency}
-                        </span>
+                      <div key={tr.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-[12.5px]">
+                          <span className="truncate text-[var(--text-primary)]">{tr.name}</span>
+                          <span className="font-mono text-[var(--text-muted)]">
+                            {tp.completionPct}% · L{tp.averageCompetency}
+                          </span>
+                        </div>
+                        <div className="h-[3px] w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--accent-primary)]"
+                            style={{ width: `${tp.completionPct}%` }}
+                          />
+                        </div>
                       </div>
                     );
                   })
                 )}
               </div>
             </div>
-          </Card>
+          </ContentSection>
         );
       }
 
@@ -610,81 +689,80 @@ export function HomePage() {
     }
   };
 
-  return (
-    <div className="space-y-5">
-      {/* Personalized header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-        <div>
-          <p className="text-xs font-mono text-[var(--text-muted)]">
-            {formatDateKey(todayKey, df)} · {tz}
-          </p>
-          <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-tight text-[var(--text-primary)] mt-0.5">
-            {prefs?.ownerName?.trim()
-              ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
-              : getGreetingForTimezone(tz)}
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Capture → Organize → Learn → Execute → Review
-          </p>
-        </div>
+  const inboxCount = snapshot.inbox.filter(
+    (i) => !i.deletedAt && i.status === 'unprocessed',
+  ).length;
+  const vaultCount = snapshot.resources.filter((r) => !r.deletedAt).length;
+  const notesCount = snapshot.notes.filter((n) => !n.deletedAt).length;
+  const dueRevisionCount = dueRevisions.filter((r) => compareDateKeys(r.date, todayKey) <= 0).length;
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => setQuickCaptureOpen(true)}
-          >
-            Quick Capture
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Clock className="w-3.5 h-3.5" />}
-            onClick={() => navigate('/execution/focus')}
-          >
-            Start Focus Session
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-            onClick={() => setCustomizing((v) => !v)}
-          >
-            {customizing ? 'Done' : 'Customize'}
-          </Button>
-        </div>
+  return (
+    <div className="space-y-7 max-w-4xl">
+      <PageHeader
+        eyebrow={formatDateKey(todayKey, df)}
+        title={
+          prefs?.ownerName?.trim()
+            ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
+            : getGreetingForTimezone(tz)
+        }
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<Clock className="w-3.5 h-3.5" />}
+              onClick={() => navigate('/execution/focus')}
+            >
+              Start Focus Session
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+              onClick={() => setCustomizing((v) => !v)}
+            >
+              {customizing ? 'Done' : 'Customize'}
+            </Button>
+          </>
+        }
+      />
+
+      {/* Compact inline statistics strip */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-1 text-[12.5px]">
+        <InlineMetric label="Inbox Queue" value={inboxCount} to="/inbox" />
+        <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
+        <InlineMetric label="Vault Resources" value={vaultCount} to="/knowledge/vault" />
+        <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
+        <InlineMetric label="Notes" value={notesCount} to="/knowledge/notes" />
+        <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
+        <InlineMetric label="Due Revisions" value={dueRevisionCount} to="/learning/revision" />
       </div>
 
-      {/* Dashboard customization panel */}
+      {/* Inline dashboard customization */}
       {customizing && (
-        <Card elevated className="space-y-3">
+        <div className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-              <LayoutGrid className="w-4 h-4 text-[var(--accent-primary)]" />
-              Customize Command Centre Layout
-            </div>
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              Arrange Home Sections
+            </span>
             <Button
               size="xs"
               variant="ghost"
-              icon={<RotateCcw className="w-3.5 h-3.5" />}
+              icon={<RotateCcw className="w-3 h-3" />}
               onClick={() =>
                 updatePrefs.mutate({
                   dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
                 })
               }
             >
-              Restore Default Layout
+              Restore Default
             </Button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {widgets.map((w, idx) => (
-              <div
-                key={w.id}
-                className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
-              >
-                <span className="font-medium text-[var(--text-primary)] truncate">{w.title}</span>
-                <div className="flex items-center gap-1 shrink-0">
+              <div key={w.id} className="flex items-center justify-between py-1.5 text-xs">
+                <span className="text-[var(--text-primary)]">{w.title}</span>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     aria-label={`Move ${w.title} up`}
@@ -715,70 +793,38 @@ export function HomePage() {
               </div>
             ))}
           </div>
-        </Card>
+        </div>
       )}
 
-      {/* Workspace stats ribbon (concise, derived) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <Link
-          to="/inbox"
-          className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-3 py-2.5 hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          <div className="text-[11.5px] text-[var(--text-muted)]">Inbox Queue</div>
-          <div className="text-lg font-semibold font-mono text-[var(--text-primary)]">
-            {snapshot.inbox.filter((i) => !i.deletedAt && i.status === 'unprocessed').length}
-          </div>
-        </Link>
-        <Link
-          to="/knowledge/vault"
-          className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-3 py-2.5 hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          <div className="text-[11.5px] text-[var(--text-muted)]">Vault Resources</div>
-          <div className="text-lg font-semibold font-mono text-[var(--text-primary)]">
-            {snapshot.resources.filter((r) => !r.deletedAt).length}
-          </div>
-        </Link>
-        <Link
-          to="/knowledge/notes"
-          className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-3 py-2.5 hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          <div className="text-[11.5px] text-[var(--text-muted)]">Notes</div>
-          <div className="text-lg font-semibold font-mono text-[var(--text-primary)]">
-            {snapshot.notes.filter((n) => !n.deletedAt).length}
-          </div>
-        </Link>
-        <Link
-          to="/learning/revision"
-          className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-3 py-2.5 hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          <div className="text-[11.5px] text-[var(--text-muted)]">Due Revisions</div>
-          <div className="text-lg font-semibold font-mono text-[var(--text-primary)]">
-            {dueRevisions.filter((r) => compareDateKeys(r.date, todayKey) <= 0).length}
-          </div>
-        </Link>
-      </div>
-
-      {/* Main customizable widgets grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {widgets.filter((w) => w.visible).map((w) => renderWidget(w.id))}
+      {/* Open vertical workspace sections */}
+      <div className="space-y-8">
+        {widgets
+          .filter((w) => w.visible)
+          .map((w, idx, visibleArr) => (
+            <div key={w.id} className="space-y-8">
+              {renderSection(w.id)}
+              {idx < visibleArr.length - 1 && <SectionDivider />}
+            </div>
+          ))}
       </div>
 
       {widgets.every((w) => !w.visible) && (
-        <Card className="text-center py-8 space-y-2">
-          <Sparkles className="w-6 h-6 text-[var(--text-muted)] mx-auto" />
-          <p className="text-sm text-[var(--text-secondary)]">All dashboard widgets are hidden.</p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              updatePrefs.mutate({
-                dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
-              })
-            }
-          >
-            Restore Default Widgets
-          </Button>
-        </Card>
+        <MinimalEmptyState
+          title="All home sections are hidden."
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                updatePrefs.mutate({
+                  dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
+                })
+              }
+            >
+              Restore Default Layout
+            </Button>
+          }
+        />
       )}
 
       <TaskModal open={taskModalOpen} onOpenChange={setTaskModalOpen} />

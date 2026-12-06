@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, Plus, RefreshCw } from 'lucide-react';
+import { Eye, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/Feedback';
 import { Input, Textarea } from '@/components/ui/Input';
+import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -121,18 +120,17 @@ export function RevisionCentrePage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="border-b border-[var(--border-subtle)] pb-3">
-        <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
-          <RefreshCw className="w-5 h-5 text-[var(--accent-primary)]" />
-          Revision Centre
-        </h1>
-        <p className="text-xs text-[var(--text-secondary)]">
-          Deterministic active recall queue ({intervals.join('d → ')}d intervals) using your own practice questions.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Revision Centre"
+        actions={
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            {intervals.join('d → ')}d recall intervals
+          </span>
+        }
+      />
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
         {(
           [
             { id: 'due', label: 'Due Today / Overdue' },
@@ -145,10 +143,10 @@ export function RevisionCentrePage() {
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`rounded-[6px] border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
               filter === tab.id
-                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-primary)] text-[var(--text-secondary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {tab.label}
@@ -157,8 +155,7 @@ export function RevisionCentrePage() {
       </div>
 
       {visibleEntries.length === 0 ? (
-        <EmptyState
-          icon={<RefreshCw className="w-5 h-5" />}
+        <MinimalEmptyState
           title={
             allEntries.length === 0
               ? 'No revision topics scheduled yet.'
@@ -175,21 +172,23 @@ export function RevisionCentrePage() {
           }
         />
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {visibleEntries.map(({ track, moduleId, topic }) => (
-            <Card key={topic.id} className="space-y-3">
+            <div key={topic.id} className="py-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Badge variant="accent">{track.name}</Badge>
-                    <Badge>Competency L{topic.competencyLevel}</Badge>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Competency L{topic.competencyLevel}
+                    </span>
                     {topic.nextRevisionDate && (
                       <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        Next: {formatDateKey(topic.nextRevisionDate, df)}
+                        · Next {formatDateKey(topic.nextRevisionDate, df)}
                       </span>
                     )}
                   </div>
-                  <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)] mt-1">
+                  <h2 className="text-[15.5px] font-medium text-[var(--text-primary)] mt-1">
                     {topic.title}
                   </h2>
                 </div>
@@ -211,7 +210,7 @@ export function RevisionCentrePage() {
 
               {/* Linked notes & resources */}
               {(topic.noteIds.length > 0 || topic.resourceIds.length > 0) && (
-                <div className="flex flex-wrap gap-2 text-xs">
+                <div className="flex flex-wrap gap-3 text-xs">
                   {topic.noteIds.map((nid) => {
                     const n = snapshot.notes.find((x) => x.id === nid);
                     if (!n) return null;
@@ -242,39 +241,38 @@ export function RevisionCentrePage() {
               )}
 
               {/* Owner-authored Practice Questions */}
-              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">
+              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+                <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                   Practice Questions ({topic.practiceQuestions.length})
                 </div>
-                {topic.practiceQuestions.map((pq) => {
-                  const shown = Boolean(revealedAnswers[pq.id]);
-                  return (
-                    <div
-                      key={pq.id}
-                      className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-xs space-y-1.5"
-                    >
-                      <div className="font-medium text-[var(--text-primary)]">{pq.prompt}</div>
-                      {shown ? (
-                        <p className="text-[var(--status-success)] bg-[var(--status-success-soft)] rounded p-2">
-                          {pq.answer}
-                        </p>
-                      ) : (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          icon={<Eye className="w-3 h-3" />}
-                          onClick={() =>
-                            setRevealedAnswers((prev) => ({ ...prev, [pq.id]: true }))
-                          }
-                        >
-                          Reveal Answer
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })}
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {topic.practiceQuestions.map((pq) => {
+                    const shown = Boolean(revealedAnswers[pq.id]);
+                    return (
+                      <div key={pq.id} className="py-2 text-xs space-y-1.5">
+                        <div className="font-medium text-[var(--text-primary)]">{pq.prompt}</div>
+                        {shown ? (
+                          <p className="text-[var(--status-success)] bg-[var(--status-success-soft)] rounded px-2.5 py-1.5">
+                            {pq.answer}
+                          </p>
+                        ) : (
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            icon={<Eye className="w-3 h-3" />}
+                            onClick={() =>
+                              setRevealedAnswers((prev) => ({ ...prev, [pq.id]: true }))
+                            }
+                          >
+                            Reveal Answer
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <Input
                     placeholder="Add practice question…"
                     value={questionPrompts[topic.id] ?? ''}
@@ -319,7 +317,7 @@ export function RevisionCentrePage() {
               </div>
 
               {/* Recall Confidence Rating */}
-              <div className="border-t border-[var(--border-subtle)] pt-2.5 space-y-2">
+              <div className="pt-2 space-y-2">
                 <Textarea
                   rows={1}
                   placeholder="Optional recall reflection notes…"
@@ -334,7 +332,7 @@ export function RevisionCentrePage() {
                     <Button
                       key={score}
                       size="xs"
-                      variant={score >= 4 ? 'secondary' : score <= 2 ? 'outline' : 'ghost'}
+                      variant={score >= 4 ? 'secondary' : 'ghost'}
                       onClick={() => recordRecallAttempt(track, moduleId, topic, score)}
                     >
                       {score}/5
@@ -342,7 +340,7 @@ export function RevisionCentrePage() {
                   ))}
                 </div>
               </div>
-            </Card>
+            </div>
           ))}
         </div>
       )}
