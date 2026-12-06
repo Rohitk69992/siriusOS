@@ -9,6 +9,8 @@
 5. **Non-Browser File Formats:** Word (`.docx`), PowerPoint (`.pptx`), and Excel (`.xlsx`) uploads store intact binaries in IndexedDB and display accurate metadata plus download actions rather than proprietary in-browser document renderers.
 6. **Client-Side Recurrence Evaluation:** Recurring tasks evaluate deterministically when the app starts or refreshes rather than running on a background cron server.
 7. **Security Controls Preview:** Password rotation, session revocation, login audit history, and device management in Settings are UI design previews labeled `Backend Pending`.
+8. **Weekly review history.** [ReviewPage](../src/features/analytics/ReviewPage.tsx) stores weekly reflections under `YYYY-MM-W`. Saving a later week in the same month replaces the earlier entry. The monthly review uses a separate key. Use dated notes to keep a weekly history.
+9. **Recovery.** ZIP restores use multiple writes. Merge can replace preferences, including scratchpad text and review reflections. Read the [recovery guide](PROTOTYPE_STORAGE.md) before restoring.
 
 ## 2. Explicitly Deferred to Later Phases
 

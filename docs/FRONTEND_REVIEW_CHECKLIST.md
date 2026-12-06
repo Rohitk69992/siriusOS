@@ -9,10 +9,10 @@
 - [x] **Knowledge Vault** with List/Table/Gallery/Kanban views, nested collections (cycle-protected), tags, filters, saved views, and CSV/Markdown/Print exports.
 - [x] **Notes & Documents** using lazy-loaded Tiptap editor (headings, lists, checklists, code blocks, KaTeX math, tables, collapsible toggles, slash commands, `[[wiki-links]]`, live backlinks, revision snapshots, `.md` export).
 - [x] **Interactive Knowledge Graph** derived from live relationships with zoom, pan, type filters, and local neighborhood view.
-- [x] **Digital Library & PDF Viewer** storing real file binaries in IndexedDB, SHA-256 deduplication, PDF.js multi-page rendering, zoom/fit-width, text search, and original downloads.
+- [x] **Digital Library & PDF Viewer** with IndexedDB file storage, duplicate warnings, PDF.js multi-page rendering, zoom, fit to width, text search and original downloads.
 - [x] **Custom Databases** with 11 property types, 6 editable templates, Table/Gallery/Board views, and destructive schema-change confirmations.
 - [x] **Tasks & Projects** with 8 task views, Kanban drag-and-drop (`dnd-kit`) + accessible stage selector, cycle-checked dependencies, deterministic recurrence, and 9-tab Project Workspaces.
 - [x] **Calendar & Focus Sessions** with timezone-safe (`Asia/Kolkata`) date handling and timestamp-accurate focus timer.
 - [x] **Learning OS, Revision Centre, Skills & Goals** keeping completion and competency (L0–L5) distinct, spaced-repetition recall scoring, and hierarchical roadmaps.
 - [x] **Analytics & Reviews** built with Recharts from actual stored records (no fabricated metrics).
-- [x] **Storage, Import, Export, ZIP Backup & Trash** verified end-to-end with non-destructive import preview and full binary ZIP backup/restore.
+- [x] **Storage & Backup** with ZIP export, replacement restore and Trash recovery covered in Chromium. URL lists, CSV and bookmarks have a preview. Markdown and resource JSON import on selection. See [storage and recovery](PROTOTYPE_STORAGE.md).

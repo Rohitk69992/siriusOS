@@ -1,104 +1,220 @@
-# SiriusOS — Private Personal Knowledge and Productivity Operating System
+# <img src="public/favicon.svg" width="32" height="32" alt=""> SiriusOS
 
-**Phase 1 — Frontend Engineering Deliverable**  
-Visual Identity: **Midnight** | Target User: Single owner | Local-First Browser Prototype
+**A local-first personal operating system for knowledge, learning and projects.**
 
----
+![Frontend prototype with local IndexedDB storage](docs/assets/status.svg)
 
-## Overview
+SiriusOS connects reading lists, notes, files and tasks in one private workspace. Save a field guide to a project, link two observation notes and schedule the next session.
 
-SiriusOS centralizes personal knowledge capture, structured reference curation, connected note-taking, document management, project execution, task management, skill mastery, spaced revision, and reflection inside a unified keyboard-driven workspace built around the core workflow:
+**Phase 1 is in development.** The workspace runs in one owner's browser. The demo lock provides no access protection. There is no backend or sync service.
 
-> **Capture → Organize → Learn → Execute → Review**
+[Preview](#workspace-preview) · [Get started](#getting-started) · [Workflows](#using-siriusos) · [Architecture](#architecture) · [Backups](#data-and-backups) · [Testing](#testing) · [Docs](#engineering-docs) · [Roadmap](#roadmap)
 
-Phase 1 delivers the complete frontend application backed by typed mock services and browser-local IndexedDB persistence (including binary file storage and portable `.zip` backups). No backend server, external database, or external AI service is implemented in this phase.
+## Workspace preview
 
----
+![Midnight Home showing today's observing tasks, recent notes and resources, with the calendar, agenda and focus timer docked on the right](docs/assets/screenshots/home.png)
 
-## Prerequisites
+These Chromium screenshots show a fictional winter sky project created through the local workspace service in an isolated browser profile. A new workspace starts empty.
 
-- **Node.js** `20+` (verified on `v24.16.0`)
-- **npm** `10+` (verified on `12.0.1`)
-- Modern Chromium, Firefox, or Edge browser with IndexedDB enabled
+<details>
+<summary>Knowledge Vault · Organize reading by collection, tag and status</summary>
 
----
+![Eight astronomy resources in the Vault, with nested collections, saved views and filters](docs/assets/screenshots/vault.png)
 
-## Installation & Startup
+</details>
+
+<details>
+<summary>Notes · Connect a field guide to an observation log</summary>
+
+![Finding Orion open in the rich-text editor, with a nested page, two internal links and backlinks from notes and a task](docs/assets/screenshots/notes.png)
+
+</details>
+
+<details>
+<summary>Knowledge Graph · Trace the connections around one note</summary>
+
+![The local neighborhood of Finding Orion showing six connections to other notes, a resource and a task](docs/assets/screenshots/graph.png)
+
+</details>
+
+## Getting started
+
+Use **Node.js 24** with **npm**. A clean install passed with Node.js 24.16.0 and npm 12.0.1. For Node.js 22, the dependencies in the [v3 lockfile](package-lock.json) require at least 22.13.0. Only Node.js 24 was tested here.
+
+Use a modern browser with IndexedDB and web storage enabled. The browser suite targets Chromium. WebGL is optional.
 
 ```bash
-# Install dependencies
-npm install
-
-# Start the development server (default http://localhost:5173)
+git clone https://github.com/Rohitk69992/siriusOS.git
+cd siriusOS
+npm ci
 npm run dev
 ```
 
-For consistent browser storage accessibility across sessions, always launch SiriusOS on the same origin (`http://localhost:5173`).
+Open [localhost:5173](http://localhost:5173/), select **Fill demonstration passcode**, then **Unlock Workspace**. Never enter a personal password. No environment file, API key or database setup is required.
 
----
+If Vite chooses another port, use the URL it prints. An existing workspace may [appear empty on a different port](#data-and-backups).
 
-## Demonstration Login
+## Using SiriusOS
 
-Phase 1 includes a **simulated owner route guard** solely to evaluate the intended unlock/lock flow:
+**Capture → Organize → Learn → Execute → Review**
 
-- **Demo Passcode:** `sirius-demo`
-- Do **not** enter a real personal password.
-- Simulated route guarding uses `sessionStorage` and does **not** encrypt local IndexedDB records.
+1. **Capture a source.** Open Quick Capture with `Ctrl+Shift+K`. Choose **Vault URL** to save a link or **Inbox** to sort it later. Use `Ctrl+K` to search and navigate. Both shortcuts accept `Cmd` on macOS.
+2. **Connect two notes.** Create an observation log in **Notes**, then open another page and type `[[` to link the log. Open the log to see its backlinks, or select it in **Knowledge Graph** and enable **Local Neighborhood**.
+3. **Plan the work.** Create a project, assign a task to it and set a due date. In **Tasks → Kanban Board**, drag the card or use its stage selector. Home reflects the updated task counts.
+4. **Review learning.** Add a track, module and topic in **Learning OS**. Mark completion and rate competency separately. Record recall confidence in **Revision Centre** to schedule the next review.
 
----
+### Core capabilities
 
-## Implemented Modules
+| Area | What you can do |
+| --- | --- |
+| Knowledge Vault | Annotate links, flag favorites, nest collections and save filtered list, table, gallery or board views. |
+| Notes and databases | Write nested pages with code, equations, tables and checklists. Keep structured records in custom databases with editable fields. |
+| Digital Library | Upload originals, preview images and text, search PDF text, resume at the last page and download the original file. |
+| Projects and time | Track milestones, dependencies and recurring tasks. Use the calendar and run a focus timer from Home or Focus Sessions. |
+| Learning and insights | Log study sessions, compare topic competency from L0 to L5, track goals and save weekly or monthly reflections alongside activity metrics. |
+| Workspace tools | Customize Home, convert scratchpad text into a note, pin items and recover soft-deleted records from Trash. |
 
-| Category | Modules |
-|---|---|
-| **Workspace** | Home Command Centre, Inbox, Today, Favorites, Recent Activity |
-| **Knowledge** | Knowledge Vault (List/Table/Gallery/Board + Nested Collections), Notes & Documents (Tiptap + KaTeX + Code Blocks + `[[Wiki-Links]]` + Backlinks), Digital Library (IndexedDB Blobs + PDF.js Viewer), Knowledge Graph, Custom Databases |
-| **Execution** | Tasks (List/Today/Upcoming/Overdue/Backlog/Recurring/Kanban), Dedicated Project Workspaces (9 tabs), Calendar (Month/Week/Day), Focus Sessions (Timestamp-accurate) |
-| **Learning & Growth** | Learning OS (Tracks → Modules → Topics → Activities + Competency L0–L5), Revision Centre, Skills Matrix, Goals & Roadmaps |
-| **Insights** | Analytics (Recharts derived strictly from stored records), Weekly & Monthly Reviews |
-| **System** | Settings (Midnight Dark / Light / System, Density, Scale, Shortcuts, Phase 2 Security Preview), Storage & Backup (Import/Export + Portable `.zip` Backup/Restore), Centralized Trash |
+### Midnight design
 
----
+Midnight uses Inter for reading, JetBrains Mono for code and counters, and indigo for selection and primary actions. Home measures the space left by navigation and the inspector. At 900 px of **workspace width** the utility rail docks beside the main column. Below that, it stacks underneath.
 
-## Local Storage, Import, Export & Backup
+In Settings, choose a dark, light or system theme and adjust density, text scale and motion. The UI respects reduced-motion preferences. Performance mode disables ambient effects and interactive 3D. The graph can fall back to SVG.
 
-- **Structured Records & Preferences:** Persisted in IndexedDB (`siriusos-db` -> `workspace` store) using versioned schemas (`schemaVersion: 2`).
-- **Uploaded Files (PDFs, Images, Markdown, Attachments):** Stored as binary `ArrayBuffer` payloads inside IndexedDB (`siriusos-db` -> `blobs` store, 50 MB max per file in Phase 1). No Base64 bloat in `localStorage`.
-- **Initial Workspace State:** SiriusOS initializes completely empty on first launch with zero pre-populated tasks, links, notes, projects, collections, or learning tracks. If legacy demonstration data exists from an earlier prototype run, a safe one-time cleanup removes only verified seeded items while preserving all owner-created records and uploaded files.
-- **Workspace Management:** Under **System → Storage & Backup**, inspect IndexedDB diagnostics, clear the workspace after explicit confirmation, or manage imports/exports and backups.
-- **Imports:** Multi-URL lists, CSV resource lists, Browser Bookmark HTML exports, Markdown notes (`.md`), and resource JSON exports—all with non-destructive validation previews and duplicate detection.
-- **Exports & Portable Backups:**
-  - Resources to CSV, Markdown, or Printable PDF list.
-  - Notes to Markdown (`.md`).
-  - Metadata-only JSON export (explicitly labeled as excluding binaries).
-  - Complete **`.zip` Backup Archive** containing `manifest.json`, `workspace.json`, `preferences.json`, and all binary files under `files/`, validated prior to restore.
+## Architecture
 
----
+[React Router](src/app/Router.tsx) loads feature pages inside a shared [application shell](src/components/layout/AppShell.tsx). The shell owns navigation, keyboard shortcuts, global dialogs and the inspector. Each feature supplies the page and its actions.
 
-## Test & Build Commands
-
-```bash
-# TypeScript type-checking
-npm run typecheck
-
-# Unit and component tests (Vitest + React Testing Library + fake-indexeddb)
-npm test
-
-# End-to-end browser tests (Playwright Chromium)
-npm run test:e2e
-
-# Production frontend build
-npm run build
+```mermaid
+flowchart TD
+    UI["AppShell and feature pages"] --> Q["TanStack Query hooks"]
+    UI --> Z["Zustand stores<br/>UI, demo lock and timer"]
+    Q --> S["MockWorkspaceService<br/>implements WorkspaceServiceContract"]
+    S --> DB[("IndexedDB · siriusos-db")]
+    DB --> W["workspace<br/>Records and preferences"]
+    DB --> B["blobs<br/>Files by attachment ID"]
 ```
 
----
+- [Workspace hooks](src/hooks/useWorkspaceData.ts) cache the snapshot and preferences separately. A successful workspace mutation invalidates the snapshot so other views can refresh.
+- The [local service](src/services/mock/mockWorkspaceService.ts) implements a [typed contract](src/types/services.ts) and queues snapshot writes within one instance. Some features call it directly. Storage diagnostics also use browser APIs.
+- Stable IDs connect records across modules. The [graph builder](src/utils/graph.ts) derives edges and backlinks from those references and skips deleted records. Renaming a note preserves its links.
 
-## Known Limitations (Phase 1)
+### Technology stack
 
-- Local browser storage is tied to browser profile and origin (`localhost:5173`); clearing site data or quota eviction removes stored prototype data.
-- Password lock screen is a simulated frontend preview (`sirius-demo`); real Argon2id verification and server sessions await Phase 2.
-- URL metadata enrichment performs local domain/URL inference rather than live third-party page scraping.
-- Scanned PDFs without text layers render visually via PDF.js, while OCR is deferred to a future phase.
-- Semantic search, AI recommendations, and external calendar sync are deferred.
+| Responsibility | Implementation |
+| --- | --- |
+| UI and routing | React 19, strict TypeScript and React Router 7 for lazy-loaded pages |
+| Build and styling | Vite 8 targets ES2022. Tailwind CSS 4 and [CSS tokens](src/styles/tokens.css) define the visual system. |
+| Shared controls | Radix UI primitives for dialogs, menus and tabs, Lucide icons and dnd-kit for Kanban |
+| State and storage | TanStack Query for workspace data, Zustand for interaction state, `idb` for IndexedDB and JSZip for archives |
+| Editing | Tiptap with lowlight for code, KaTeX for equations and DOMPurify for HTML sanitization |
+| Reading and insights | PDF.js with a worker for document rendering and text extraction, Recharts for workspace metrics |
+| Motion and graphics | Motion for React transitions, Three.js for the login scene and optional 3D graph |
+| Verification | Vitest, Testing Library, jsdom, fake-indexeddb and Playwright Chromium |
 
-See [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) and [docs/TESTING_REPORT.md](./docs/TESTING_REPORT.md) for complete details.
+## Data and backups
+
+Git tracks the application source. **Cloning, pulling or pushing does not transfer your workspace.** IndexedDB belongs to a browser profile and origin (scheme, host and port). Switching from development to preview, or from `localhost` to `127.0.0.1`, opens separate storage. Return to the original URL and profile to find your records.
+
+The [`siriusos-db` database](src/storage/db.ts) is at version 1. Its `workspace` store holds the schema v2 snapshot, preferences and initialization metadata. The `blobs` store holds uploaded bytes separately, up to **50 MiB per file**. [Migrations](src/storage/migrations.ts) fill missing fields on read and restore. The theme hint and running timer use `localStorage`.
+
+| Goal | Action |
+| --- | --- |
+| Bring in material | **Storage & Backup → Import & Export** previews URL lists, CSV and bookmark HTML. Markdown and resource JSON import on file selection. |
+| Share selected material | Export Vault results as CSV or Markdown, use the browser print dialog, or export a single note as Markdown. |
+| Move or recover a workspace | Under **Backup & Restore (.zip)**, choose **Download Full Backup (.zip)**. ZIP v1 includes a manifest, workspace, preferences and available file bytes. Metadata JSON alone cannot restore a workspace. |
+
+> [!WARNING]
+> Clearing site data or browser eviction can erase the workspace. Keep independent copies of irreplaceable files and **back up the destination before restoring**. The default **Replace** mode overwrites records and files. **Merge** skips existing IDs and duplicate resource URLs, but incoming preferences can overwrite the scratchpad and reflections. See the [recovery guide](docs/PROTOTYPE_STORAGE.md).
+
+## Repository structure
+
+```text
+siriusOS/
+├── docs/                 Engineering guides and README assets
+├── public/               Application favicon
+├── src/
+│   ├── main.tsx          React entry point
+│   ├── app/              Providers, router and error boundaries
+│   ├── components/       Shell, shared panels and UI primitives
+│   ├── features/         Workspace pages and feature-specific components
+│   ├── hooks/            Data access, shortcuts, themes and motion
+│   ├── services/mock/    Local workspace, demo unlock and URL metadata
+│   ├── storage/          IndexedDB, migrations, legacy cleanup and ZIP archives
+│   ├── stores/           Zustand interaction, timer and unlock state
+│   ├── styles/           Global CSS, tokens and motion settings
+│   ├── test/             Vitest setup and sample PDF fixture
+│   ├── types/            Domain models, preferences and service contracts
+│   └── utils/            Search, graph, dates, validation and file exchange
+├── tests/e2e/            Chromium workflows
+├── vite.config.ts        Build target, aliases and vendor chunks
+├── vitest.config.ts      Component and unit test environment
+└── playwright.config.ts  Browser project and isolated Vite server
+```
+
+## Developer commands
+
+All seven scripts are defined in [package.json](package.json).
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite on port 5173 by default. |
+| `npm run typecheck` | Run `tsc -b` across the app and tooling configurations. |
+| `npm test` | Run the Vitest suite once. |
+| `npm run test:watch` | Run Vitest in watch mode. |
+| `npm run test:e2e` | Start a dedicated Vite server on `127.0.0.1:4175` and run Playwright. Keep the port free. |
+| `npm run build` | Type-check and build the frontend into `dist/`. |
+| `npm run preview` | Serve the existing build at [localhost:4173](http://localhost:4173/) by default. |
+
+## Testing
+
+If Chromium is missing, run `npx playwright install chromium` after `npm ci`. The [browser suite](tests/e2e/siriusos.spec.ts) uses disposable contexts. Its recovery test clears its own test workspace.
+
+| Evidence | Scope |
+| --- | --- |
+| Unit and component tests | Validation, migration, backup, search, graph links, recurrence, dashboard widgets and motion controls |
+| Chromium workflows | Demo lock, resource recovery, note backlinks, PDF rendering, project tasks, ZIP replacement, responsive layouts and graph controls |
+| Additional Chromium spot checks | Study sessions, revision scheduling, inline database edits, weekly review persistence, duplicate files and ZIP merge |
+
+Other capabilities, including equation editing, calendar views and Office file handling, were reviewed in source only. The repository has no lint or coverage script and no tracked GitHub Actions workflow. See the [testing report](docs/TESTING_REPORT.md) for results and gaps.
+
+## Engineering docs
+
+| Guide | What it covers |
+| --- | --- |
+| [Product requirements](docs/PRODUCT_REQUIREMENTS.md) | Intended scope and owner workflows |
+| [Frontend architecture](docs/FRONTEND_ARCHITECTURE.md) | State, writes, loading and integration boundaries |
+| [Design system](docs/DESIGN_SYSTEM.md) | Midnight tokens, typography, motion and layout |
+| [Routes and modules](docs/ROUTES_AND_MODULES.md) | Paths, route guard and tab shortcuts |
+| [Data models](docs/DATA_MODELS.md) | Entities and their relationships |
+| [Prototype storage](docs/PROTOTYPE_STORAGE.md) | Local keys, import formats, backup and restore |
+| [Future API contracts](docs/FUTURE_API_CONTRACTS.md) | Proposed endpoints for a later backend |
+| [Testing report](docs/TESTING_REPORT.md) and [review checklist](docs/FRONTEND_REVIEW_CHECKLIST.md) | Automated checks and product review |
+| [Known limitations](docs/KNOWN_LIMITATIONS.md) | Prototype constraints and deferred capabilities |
+| [Changelog](docs/CHANGELOG.md) | Frontend milestones and design changes |
+
+## Security and privacy
+
+The [demo guard](src/services/mock/authService.ts) sets a flag in `sessionStorage`. Anyone with access to the browser profile can inspect the data. Locking the UI leaves IndexedDB and local files unencrypted. The security settings are previews. There is no server-side authentication or authorization.
+
+Treat JSON exports and ZIP backups as private. JSON can contain full note text. ZIPs can include files in Trash. Archives are unencrypted, and restore checks structure and listed files without authenticating the archive. Only restore trusted backups.
+
+## Known limitations
+
+- Storage depends on browser quota. There is no cross-device sync, and simultaneous edits across tabs can overwrite one another.
+- Weekly Review shares one saved reflection across all weeks in a calendar month. Save separate notes if you need a weekly history.
+- URL previews infer metadata locally. Calendar sync is unavailable. Recurring tasks are evaluated when the workspace opens or reloads.
+- PDF search needs a text layer. There is no OCR. The Library stores Office files and shows metadata, but opening them requires a download.
+
+## Roadmap
+
+| Milestone | Status | Scope |
+| --- | --- | --- |
+| 1 · Frontend | In progress | The shell, modules, local storage and backups are implemented. UI refinement and broader workflow testing continue. |
+| 2 · Self-managed backend | Planned | FastAPI, PostgreSQL, private file storage, single-owner authentication, Argon2id verification and server sessions |
+| 3 · Integration | Planned | API client, migration of local records and files, integration tests and security verification |
+| 4 · Deployment | Planned | Linux VPS, containers, HTTPS, monitoring, encrypted backups and recovery drills |
+| 5 · Intelligence | Optional | Semantic search, retrieval and study assistance |
+
+## License and maintainership
+
+Maintained by [Rohitk69992](https://github.com/Rohitk69992). This repository contains no license file or declared open-source license.

@@ -1,4 +1,25 @@
-# SiriusOS — Verification & Testing Report (Adaptive Hybrid Dashboard Refinement)
+# SiriusOS verification and testing
+
+## Documentation verification · 6 December 2026
+
+Checked application revision `9121826` on Windows with Node.js 24.16.0 and npm 12.0.1. The installation check used copies of the package manifest and lockfile in an empty directory. The remaining commands ran from the repository root.
+
+| Command | Result |
+| --- | --- |
+| `npm ci --no-audit --no-fund --prefer-offline --fetch-retries=1` | Clean installation succeeded with the committed lockfile. |
+| `npm run typecheck` | Passed. |
+| `npm test` | 40 passed across 11 files. jsdom reported unimplemented canvas contexts and scrolling. |
+| `npm run test:e2e -- --output=.docs-verify/test-results` | All 9 Chromium workflows passed. No tests failed or were skipped in either suite. The output directory isolated this run from previous reports. |
+| `npm run build` | Passed. Vite warned that the editor and Three.js chunks each exceed 500 kB minified. |
+| `npm run dev -- --strictPort` and `npm run preview -- --strictPort` | A fresh Chromium context reached Home through the demo unlock on ports 5173 and 4173 respectively. |
+
+Additional one-off Chromium checks exercised Quick Capture and search shortcuts, topic completion and competency, session logging, recall scheduling, database cell persistence and weekly reflections. A separate local service check verified duplicate uploads and ZIP merge. Two limitations surfaced during these checks. [Weekly reflections share a monthly key](KNOWN_LIMITATIONS.md), and [merge applies incoming preferences](PROTOTYPE_STORAGE.md).
+
+These spot checks are outside the committed automated suites. This run did not exercise other browser engines, real storage eviction or interrupted restores. The Kanban browser test uses the stage selector. The graph test accepts either WebGL rendering or the 2D fallback.
+
+---
+
+The following sections preserve the earlier **Adaptive Hybrid Dashboard** test report. Its timings, bundle sizes and viewport measurements belong to that run.
 
 ## 1. TypeScript & Production Build Verification
 

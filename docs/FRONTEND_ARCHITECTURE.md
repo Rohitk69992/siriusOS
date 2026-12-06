@@ -1,30 +1,26 @@
-# SiriusOS — Frontend Architecture
+# SiriusOS frontend architecture
 
-## 1. Layered Dependency Direction
+## From a route to a record
 
-SiriusOS strictly isolates UI components from storage implementation details so Phase 2 FastAPI + PostgreSQL integration requires swapping only the service implementation:
+[main.tsx](../src/main.tsx) mounts React in strict mode. [Providers](../src/app/Providers.tsx) supplies the query client, error boundary and motion configuration. [Router](../src/app/Router.tsx) uses browser history, redirects locked routes to `/login` and lazy-loads workspace pages inside [AppShell](../src/components/layout/AppShell.tsx).
 
-```
-UI Components (src/features/*, src/components/*)
-        ↓
-Feature Hooks & TanStack Query Layer (src/hooks/useWorkspaceData.ts)
-        ↓
-Typed Service Interface (src/services/contracts/workspaceService.ts)
-        ↓
-Mock Service Implementation (src/services/mock/mockWorkspaceService.ts)
-        ↓
-IndexedDB Storage & Binary Blob Layer (src/storage/db.ts, backupArchive.ts)
-```
+The shell owns navigation, global shortcuts, Quick Capture, the command palette and the inspector. Home owns a separate [utility rail](../src/features/dashboard/components/UtilityRail.tsx). Opening the inspector changes the space available to Home, which can move the rail below the main column.
 
-## 2. State Management Responsibilities
+## State and writes
 
-- **TanStack Query (`@tanstack/react-query`)**: Authoritative cache for `WorkspaceSnapshot` and `WorkspacePreferences` backed by IndexedDB via `workspaceService`. Mutations serialize writes through an internal async queue (`enqueueWrite`) to avoid race conditions.
-- **Zustand (`src/stores/*`)**:
-  - `useAuthStore`: Simulated route unlock/lock state (`sessionStorage`).
-  - `useUIStore`: Global Command Palette, Quick Capture modal, Right Inspector selection, active module filters, toast notifications, save status indicator, and recently opened records.
-  - `useFocusStore`: Timestamp-based focus timer state persisted across reloads (`localStorage`).
+| Responsibility | Implementation |
+| --- | --- |
+| Workspace reads | [TanStack Query hooks](../src/hooks/useWorkspaceData.ts) cache the snapshot and preferences separately. Their stale times are 30 and 60 seconds respectively. |
+| Changes | Feature code supplies a service call to `useWorkspaceMutation`. Success invalidates the snapshot and optionally preferences. `useUpdatePreferences` writes the returned preferences directly to the cache. |
+| Interaction state | [Zustand stores](../src/stores/) manage filters, dialogs, the inspector, notifications, the demo unlock flag and the running focus timer. Completed sessions belong to the workspace snapshot. |
+| Persistence | [MockWorkspaceService](../src/services/mock/mockWorkspaceService.ts) implements [WorkspaceServiceContract](../src/types/services.ts) against [IndexedDB](../src/storage/db.ts). The local service writes real records and file bytes. |
 
-## 3. Code Splitting & Lazy Loading
+For example, moving a card in the [task board](../src/features/tasks/TaskKanbanBoard.tsx) calls the parent page's status handler. The service updates the task in a cloned snapshot and writes it back. After query invalidation, the board and Home metrics can read the same change. [Graph utilities](../src/utils/graph.ts) derive relationships from record IDs, so renaming a note preserves its incoming links.
 
-- Route components are lazy-loaded via `React.lazy` in `src/app/Router.tsx`.
-- Heavy libraries (`@tiptap/*` + `lowlight`, `pdfjs-dist`, `recharts`, `jszip`, `katex`) are isolated into dedicated manual Vite chunks and/or lazy-loaded components (`NoteEditor`, `PdfViewerModal`) so initial login and home routes remain fast.
+The service queues snapshot mutations and preference writes within one instance. It provides no cross-tab lock. Uploads and restores perform multiple IndexedDB operations, so a failure can leave a partial restore. See [storage and recovery](PROTOTYPE_STORAGE.md).
+
+## Loading and future integration
+
+[Vite](../vite.config.ts) groups dependencies such as Three.js, PDF.js, Tiptap and Recharts into separate chunks. The editor, PDF viewer and 3D graph also have lazy component boundaries. A separate chunk can still be requested early if an eager import needs it.
+
+The contract is a starting point for a future API client. Some callers import the concrete service directly. [Storage & Backup](../src/features/storage/StorageAndDataPage.tsx) also reads browser quota and cleanup diagnostics outside the contract. A server migration would need to address those callers, authentication, file transfer and existing local data. [Proposed API contracts](FUTURE_API_CONTRACTS.md) describe that future work.

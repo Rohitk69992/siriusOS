@@ -4,21 +4,23 @@
 
 SiriusOS adopts the **Midnight** visual identity paired with a **flat, typography-driven, content-first architecture** ("Less UI. More workspace."): minimal, restrained, spacious, and distraction-free. Excessive gradients, neon glow, glassmorphism, decorative marketing banners, and unnecessary enclosing card rectangles are intentionally excluded.
 
-- **Single Continuous Canvas:** Most content lives directly on the primary `--bg-app` surface (`#101113` dark / `#F6F7F9` light). Elevated surfaces (`--bg-elevated`) are reserved for modals, popovers, command palettes, and floating controls; bordered containers (`Card`) are reserved for views with intrinsic spatial/card semantics (Kanban board items, gallery cards, standalone dialogs).
+- Most content sits directly on `--bg-app` (`#101113` dark / `#FAFAFC` light). Modals, popovers and the command palette use elevated surfaces. Bordered cards group items on boards and in galleries.
 - **Hierarchy via Typography & Negative Space:** Open sections (`PageHeader`, `ContentSection`), hairline horizontal dividers (`SectionDivider`, `--border-subtle`), compact inline metrics (`InlineMetric`), and hover/focus progressive disclosure (`ContextualActions`, `ItemRow`) organize information cleanly without visual box clutter.
 
-## 2. Semantic Color Tokens (`src/styles/tokens.css`)
+## 2. Semantic Color Tokens
+
+The [application tokens](../src/styles/tokens.css) define both themes. The [favicon](../public/favicon.svg) uses its own surface and border colors.
 
 ### Midnight Dark (`:root.dark`)
 | Token | Hex / Value | Purpose |
 |---|---|---|
 | `--bg-app` | `#101113` | Root continuous application canvas |
 | `--bg-surface` | `#141518` | Quiet navigation sidebar & subtle grouped views |
-| `--bg-subtle` | `#18191C` | Table headers, secondary containers, inline inputs |
+| `--bg-subtle` | `rgba(255, 255, 255, 0.02)` | Table headers, secondary containers, inline inputs |
 | `--bg-elevated` | `#202226` | Modals, dialogs, dropdowns, active popovers |
 | `--bg-hover` | `rgba(255, 255, 255, 0.04)` | Interactive hover rows & buttons |
 | `--bg-active` | `rgba(255, 255, 255, 0.07)` | Active sidebar route & selected tabs |
-| `--border-primary` | `#2B2D31` | Explicit form & control borders |
+| `--border-primary` | `#25272C` | Explicit form & control borders |
 | `--border-subtle` | `rgba(255, 255, 255, 0.065)` | Hairline horizontal/vertical content dividers |
 | `--text-primary` | `#EDEEF0` | High-contrast body & headings |
 | `--text-secondary` | `#A1A1AA` | Metadata & secondary labels |
@@ -32,7 +34,7 @@ SiriusOS adopts the **Midnight** visual identity paired with a **flat, typograph
 | `--status-info` | `#60A5FA` | Informational / unread status |
 
 ### Coordinated Light Theme (`:root.light`)
-Uses neutral off-white canvas (`#F6F7F9`), crisp white sidebars/overlays (`#FFFFFF`), translucent hover/active states (`rgba(15, 23, 42, 0.035)` / `0.06`), hairline dividers (`rgba(15, 23, 42, 0.075)`), dark typography (`#111318`), and high-contrast indigo accents (`#4F46E5` with `#FFFFFF` button text).
+The light theme uses an off-white canvas (`#FAFAFC`), a pale sidebar (`#F4F5F8`), white overlays and dark text (`#111318`). Hover and active states use black at 4% and 7% opacity. Subtle dividers use 6% black. Primary buttons use white text on indigo (`#4F46E5`).
 
 ## 3. Reusable Flat Workspace Primitives (`src/components/ui/WorkspacePrimitives.tsx`)
 
@@ -68,7 +70,7 @@ Uses neutral off-white canvas (`#F6F7F9`), crisp white sidebars/overlays (`#FFFF
 
 - **Container-Aware Shell (`src/components/layout/AppShell.tsx`, `AdaptiveDashboardLayout.tsx`):**
   - Removes the fixed `max-w-4xl` / `1160px` container cap on `/`, allowing the Home workspace to expand dynamically across `1366px`, `1440px`, and `1920px+` displays.
-  - Uses `ResizeObserver` on the active workspace container (`900px` dock threshold): automatically docks `UtilityRail` (`272px–380px`, default `312px`, `~25–30%`) alongside `PrimaryWorkspace` (`~70–75%`) when space permits, and stacks seamlessly below on narrower tablet (`1024×768` / `768×1024`) or mobile (`390×844`) containers or when `RightInspector` opens.
+  - [AdaptiveDashboardLayout](../src/features/dashboard/components/AdaptiveDashboardLayout.tsx) observes the workspace container. It docks the rail at widths of at least 900 px and stacks it below the main column at smaller widths. The stored preference ranges from 272 to 380 px and defaults to 312 px. The rendered rail has a 272 px minimum and a cap of 360 px or 30% of the container, whichever is smaller.
 - **Primary Workspace & Inline Metrics (`PrimaryWorkspace.tsx`, `InlineMetrics.tsx`):**
   - Personalized header with optional `SiriusCelestialMark`, restrained cursor-responsive ambient wash, `Show / Hide Rail` toggle, `Customize`, and clickable borderless statistics (`Inbox`, `Resources`, `Notes`, `Pending Tasks`, `Due Revisions`).
   - Open sections for Today's Priorities (single inline creation input), Continue Where You Left Off (Notes, PDFs, Learning Topics, Projects, Resources with full-title tooltips), Recently Captured Resources, and Progress & Activity (hiding secondary bars/rows when empty).
