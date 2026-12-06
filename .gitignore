@@ -8,3 +8,22 @@ test-results
 *.local
 *.tsbuildinfo
 .DS_Store
+
+# Python & Backend database runtime
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & Local PostgreSQL runtime data (never commit credentials or data dirs)
+.env
+.env.*
+!.env.example
+.local/
+infrastructure/*.local
+infrastructure/postgres/data/
+*.dump
+*.sql.local

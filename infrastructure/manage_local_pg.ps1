@@ -1,0 +1,237 @@
+<#
+.SYNOPSIS
+Manages dedicated loopback-only local PostgreSQL 18 clusters for SiriusOS without touching
+system PostgreSQL services on ports 5432/5433.
+
+.DESCRIPTION
+Requires PostgreSQL 18 CLI binaries (`initdb`, `pg_ctl`, `psql`, `pg_isready`) on PATH
+or installed under `C:\Program Files\PostgreSQL\18\bin`.
+Credentials must be provided via environment variables or gitignored `.env.local` / `.local/*.env`.
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)]
+  [ValidateSet('init', 'start', 'stop', 'restart', 'status', 'destroy-test')]
+  [string]$Action,
+
+  [ValidateSet('dev', 'test')]
+  [string]$Mode = 'dev'
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Resolve-PgBinDir {
+  $cmd = Get-Command pg_ctl.exe -ErrorAction SilentlyContinue
+  if ($cmd) {
+    return Split-Path $cmd.Source -Parent
+  }
+  $defaultDir = 'C:\Program Files\PostgreSQL\18\bin'
+  if (Test-Path (Join-Path $defaultDir 'pg_ctl.exe')) {
+    return $defaultDir
+  }
+  throw 'PostgreSQL 18 binaries (pg_ctl.exe, initdb.exe, psql.exe) were not found.'
+}
+
+$RepoRoot = Split-Path $PSScriptRoot -Parent
+$LocalRoot = Join-Path $RepoRoot '.local'
+$PgBin = Resolve-PgBinDir
+
+$DataDir = Join-Path $LocalRoot "postgres-$Mode"
+$LogFile = Join-Path $LocalRoot "postgres-$Mode.log"
+$Port = if ($Mode -eq 'test') {
+  if ($env:SIRIUSOS_TEST_DB_PORT) { [int]$env:SIRIUSOS_TEST_DB_PORT } else { 5436 }
+} else {
+  if ($env:SIRIUSOS_DB_PORT) { [int]$env:SIRIUSOS_DB_PORT } else { 5435 }
+}
+
+$DbName = if ($Mode -eq 'test') {
+  if ($env:SIRIUSOS_TEST_DB_NAME) { $env:SIRIUSOS_TEST_DB_NAME } else { 'siriusos_test' }
+} else {
+  if ($env:SIRIUSOS_DB_NAME) { $env:SIRIUSOS_DB_NAME } else { 'siriusos' }
+}
+
+$MigratorUser = if ($Mode -eq 'test') {
+  if ($env:SIRIUSOS_TEST_DB_MIGRATION_USER) { $env:SIRIUSOS_TEST_DB_MIGRATION_USER } else { 'siriusos_migrator' }
+} else {
+  if ($env:SIRIUSOS_DB_MIGRATION_USER) { $env:SIRIUSOS_DB_MIGRATION_USER } else { 'siriusos_migrator' }
+}
+
+$MigratorPass = if ($Mode -eq 'test') {
+  $env:SIRIUSOS_TEST_DB_MIGRATION_PASSWORD
+} else {
+  $env:SIRIUSOS_DB_MIGRATION_PASSWORD
+}
+
+$AppUser = if ($Mode -eq 'test') {
+  if ($env:SIRIUSOS_TEST_DB_APP_USER) { $env:SIRIUSOS_TEST_DB_APP_USER } else { 'siriusos_app' }
+} else {
+  if ($env:SIRIUSOS_DB_APP_USER) { $env:SIRIUSOS_DB_APP_USER } else { 'siriusos_app' }
+}
+
+$AppPass = if ($Mode -eq 'test') {
+  $env:SIRIUSOS_TEST_DB_APP_PASSWORD
+} else {
+  $env:SIRIUSOS_DB_APP_PASSWORD
+}
+
+$InitDbExe = Join-Path $PgBin 'initdb.exe'
+$PgCtlExe = Join-Path $PgBin 'pg_ctl.exe'
+$PsqlExe = Join-Path $PgBin 'psql.exe'
+$PgReadyExe = Join-Path $PgBin 'pg_isready.exe'
+
+function Start-PgDetached {
+  param([string]$ClusterDir, [string]$ClusterLog, [int]$ClusterPort)
+  $cmdLine = "`"$PgCtlExe`" -D `"$ClusterDir`" -l `"$ClusterLog`" -o `"-p $ClusterPort -h 127.0.0.1`" start"
+  $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine }
+  if ($res.ReturnValue -ne 0) {
+    throw "Failed to launch pg_ctl via Win32_Process (code $($res.ReturnValue))."
+  }
+  for ($i = 0; $i -lt 40; $i++) {
+    & $PgReadyExe -h 127.0.0.1 -p $ClusterPort -q
+    if ($LASTEXITCODE -eq 0) { return }
+    Start-Sleep -Milliseconds 250
+  }
+  throw "PostgreSQL did not become ready on 127.0.0.1:$ClusterPort"
+}
+
+switch ($Action) {
+  'destroy-test' {
+    if ($Mode -ne 'test') {
+      throw 'Refusing destructive reset for Mode=dev. destroy-test is strictly limited to Mode=test.'
+    }
+    if (Test-Path $DataDir) {
+      & $PgCtlExe -D $DataDir status *> $null
+      if ($LASTEXITCODE -eq 0) {
+        & $PgCtlExe -D $DataDir stop -m fast | Out-Null
+      }
+      Remove-Item -Path $DataDir -Recurse -Force
+    }
+    Write-Output "Isolated test cluster removed at $DataDir"
+  }
+
+  'status' {
+    if (-not (Test-Path $DataDir)) {
+      Write-Output "Cluster [$Mode] is not initialized ($DataDir)."
+      exit 0
+    }
+    & $PgCtlExe -D $DataDir status
+    & $PgReadyExe -h 127.0.0.1 -p $Port -d $DbName
+  }
+
+  'stop' {
+    if (-not (Test-Path $DataDir)) {
+      Write-Output "Cluster [$Mode] is not initialized."
+      exit 0
+    }
+    & $PgCtlExe -D $DataDir status *> $null
+    if ($LASTEXITCODE -eq 0) {
+      & $PgCtlExe -D $DataDir stop -m fast
+    } else {
+      Write-Output "Cluster [$Mode] is already stopped."
+    }
+  }
+
+  'restart' {
+    & $PgCtlExe -D $DataDir status *> $null
+    if ($LASTEXITCODE -eq 0) {
+      & $PgCtlExe -D $DataDir stop -m fast | Out-Null
+    }
+    Start-PgDetached -ClusterDir $DataDir -ClusterLog $LogFile -ClusterPort $Port
+    & $PgReadyExe -h 127.0.0.1 -p $Port -d $DbName
+  }
+
+  'start' {
+    if (-not (Test-Path $DataDir)) {
+      throw "Cluster [$Mode] not initialized. Run '-Action init -Mode $Mode' first."
+    }
+    & $PgCtlExe -D $DataDir status *> $null
+    if ($LASTEXITCODE -eq 0) {
+      Write-Output "Cluster [$Mode] already running on 127.0.0.1:$Port"
+      exit 0
+    }
+    Start-PgDetached -ClusterDir $DataDir -ClusterLog $LogFile -ClusterPort $Port
+    & $PgReadyExe -h 127.0.0.1 -p $Port -d $DbName
+  }
+
+  'init' {
+    if (-not $MigratorPass -or -not $AppPass) {
+      throw "Set migration and app passwords in environment variables before running init."
+    }
+    if ($Port -eq 5432 -or $Port -eq 5433) {
+      throw "Refusing to bind port $Port (reserved for pre-existing OS PostgreSQL services)."
+    }
+
+    New-Item -ItemType Directory -Path $LocalRoot -Force | Out-Null
+    if (Test-Path $DataDir) {
+      Write-Output "Cluster [$Mode] already exists at $DataDir"
+      exit 0
+    }
+
+    # Temporary bootstrap superuser password strictly for initdb setup; file deleted immediately after
+    $BootstrapPass = $env:SIRIUSOS_PG_BOOTSTRAP_PASSWORD
+    if (-not $BootstrapPass) {
+      $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+      $bytes = New-Object byte[] 24
+      $rng.GetBytes($bytes)
+      $BootstrapPass = [Convert]::ToBase64String($bytes)
+    }
+    $PwFile = Join-Path $LocalRoot ".pwfile-$Mode.tmp"
+    [System.IO.File]::WriteAllText($PwFile, $BootstrapPass, [System.Text.UTF8Encoding]::new($false))
+
+    try {
+      & $InitDbExe -D $DataDir -U sirius_bootstrap --pwfile=$PwFile --encoding=UTF8 --locale=C --auth=scram-sha-256 | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "initdb failed with exit code $LASTEXITCODE" }
+    } finally {
+      Remove-Item $PwFile -ErrorAction SilentlyContinue
+    }
+
+    # Harden postgresql.conf strictly to loopback
+    $ConfPath = Join-Path $DataDir 'postgresql.conf'
+    Add-Content -Path $ConfPath -Value "`n# SiriusOS isolated local settings`nlisten_addresses = '127.0.0.1'`nport = $Port`npassword_encryption = scram-sha-256`ntimezone = 'UTC'`n"
+
+    # Harden pg_hba.conf strictly to local loopback SCRAM-SHA-256
+    $HbaPath = Join-Path $DataDir 'pg_hba.conf'
+    $HbaContent = @"
+# TYPE  DATABASE        USER            ADDRESS                 METHOD
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+"@
+    [System.IO.File]::WriteAllText($HbaPath, $HbaContent, [System.Text.UTF8Encoding]::new($false))
+
+    # Start cleanly to create non-superuser migrator and least-privilege app roles + database
+    Start-PgDetached -ClusterDir $DataDir -ClusterLog $LogFile -ClusterPort $Port
+
+    $prevPw = $env:PGPASSWORD
+    $env:PGPASSWORD = $BootstrapPass
+    try {
+      $SetupSql = @'
+SELECT format('CREATE ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE', :'migrator_user', :'migrator_pass')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator_user') \gexec
+SELECT format('CREATE ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE', :'app_user', :'app_pass')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
+'@
+      $SetupSql | & $PsqlExe -w -h 127.0.0.1 -p $Port -U sirius_bootstrap -d postgres -v ON_ERROR_STOP=1 -v migrator_user="$MigratorUser" -v migrator_pass="$MigratorPass" -v app_user="$AppUser" -v app_pass="$AppPass" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed creating database roles." }
+
+      $CreateDbSql = "SELECT format('CREATE DATABASE %I OWNER %I ENCODING ''UTF8''', :'db_name', :'migrator_user') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name') \gexec"
+      $CreateDbSql | & $PsqlExe -w -h 127.0.0.1 -p $Port -U sirius_bootstrap -d postgres -v ON_ERROR_STOP=1 -v db_name="$DbName" -v migrator_user="$MigratorUser" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed creating database $DbName." }
+
+      $PrivSql = @'
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db_name') \gexec
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I, %I', :'db_name', :'migrator_user', :'app_user') \gexec
+SELECT format('GRANT ALL ON SCHEMA public TO %I', :'migrator_user') \gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'migrator_user', :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'migrator_user', :'app_user') \gexec
+'@
+      $PrivSql | & $PsqlExe -w -h 127.0.0.1 -p $Port -U sirius_bootstrap -d $DbName -v ON_ERROR_STOP=1 -v db_name="$DbName" -v migrator_user="$MigratorUser" -v app_user="$AppUser" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed configuring schema privileges." }
+    } finally {
+      $env:PGPASSWORD = $prevPw
+    }
+
+    Write-Output "Initialized SiriusOS PostgreSQL 18 [$Mode] cluster on 127.0.0.1:$Port (db=$DbName)."
+  }
+}

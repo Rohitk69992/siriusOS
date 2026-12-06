@@ -1,0 +1,107 @@
+"""Central SQLAlchemy model registry for Alembic metadata discovery."""
+
+from app.models.databases import (
+    CustomDatabase,
+    CustomDatabaseProperty,
+    CustomDatabaseRecord,
+    CustomDatabaseRecordValue,
+    CustomDatabaseView,
+)
+from app.models.execution import (
+    Project,
+    ProjectExperiment,
+    ProjectLog,
+    ProjectMilestone,
+    Task,
+    TaskDependency,
+    TaskSubtask,
+    TaskTag,
+)
+from app.models.knowledge import Collection, InboxItem, Resource, ResourceTag, Tag
+from app.models.learning import (
+    LearningActivity,
+    LearningModule,
+    LearningPracticeQuestion,
+    LearningRevisionAttempt,
+    LearningSession,
+    LearningTopic,
+    LearningTrack,
+    LearningTrackPrerequisite,
+)
+from app.models.library import Attachment, AttachmentTag, FileObject
+from app.models.notes import Note, NoteLink, NoteRevision, NoteTag
+from app.models.owner import LoginAttempt, Owner, OwnerSession, SecurityEvent
+from app.models.planning import (
+    CalendarEvent,
+    FocusSession,
+    Goal,
+    GoalLearningTrack,
+    GoalMilestone,
+    GoalProject,
+)
+from app.models.relations import EntityRelation
+from app.models.workspace import (
+    ActivityRecord,
+    PinnedItem,
+    ReviewReflection,
+    SavedCustomView,
+    WorkspaceBackupMetadata,
+    WorkspaceEntity,
+    WorkspaceImportLog,
+    WorkspacePreferences,
+)
+
+__all__ = [
+    "Owner",
+    "OwnerSession",
+    "LoginAttempt",
+    "SecurityEvent",
+    "WorkspaceEntity",
+    "WorkspacePreferences",
+    "PinnedItem",
+    "ReviewReflection",
+    "SavedCustomView",
+    "ActivityRecord",
+    "WorkspaceImportLog",
+    "WorkspaceBackupMetadata",
+    "EntityRelation",
+    "Collection",
+    "Tag",
+    "Resource",
+    "ResourceTag",
+    "InboxItem",
+    "Note",
+    "NoteRevision",
+    "NoteLink",
+    "NoteTag",
+    "FileObject",
+    "Attachment",
+    "AttachmentTag",
+    "Project",
+    "ProjectMilestone",
+    "ProjectLog",
+    "ProjectExperiment",
+    "Task",
+    "TaskSubtask",
+    "TaskDependency",
+    "TaskTag",
+    "LearningTrack",
+    "LearningTrackPrerequisite",
+    "LearningModule",
+    "LearningTopic",
+    "LearningActivity",
+    "LearningPracticeQuestion",
+    "LearningRevisionAttempt",
+    "LearningSession",
+    "Goal",
+    "GoalMilestone",
+    "GoalProject",
+    "GoalLearningTrack",
+    "CalendarEvent",
+    "FocusSession",
+    "CustomDatabase",
+    "CustomDatabaseProperty",
+    "CustomDatabaseView",
+    "CustomDatabaseRecord",
+    "CustomDatabaseRecordValue",
+]
