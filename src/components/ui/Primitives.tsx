@@ -3,7 +3,9 @@ import * as SwitchPrimitive from '@radix-ui/react-switch';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Check } from 'lucide-react';
+import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
+import { MOTION_SPRINGS } from '@/styles/motion';
 
 export function Tabs({
   value,
@@ -119,10 +121,17 @@ export function Checkbox({
         aria-label={ariaLabel ?? label}
         checked={checked}
         onCheckedChange={(val) => onCheckedChange(val === true)}
-        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-app)] data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-[var(--accent-primary)] text-[var(--text-on-accent)] cursor-pointer transition-colors"
+        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-app)] data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-[var(--accent-primary)] text-[var(--text-on-accent)] cursor-pointer transition-[background-color,border-color,transform] duration-[var(--motion-duration-micro)] active:scale-90"
       >
-        <CheckboxPrimitive.Indicator>
-          <Check className="w-3 h-3 stroke-[2.5]" />
+        <CheckboxPrimitive.Indicator asChild>
+          <motion.span
+            initial={{ scale: 0.6, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={MOTION_SPRINGS.checkmark}
+            className="flex items-center justify-center"
+          >
+            <Check className="w-3 h-3 stroke-[2.5]" />
+          </motion.span>
         </CheckboxPrimitive.Indicator>
       </CheckboxPrimitive.Root>
       {label && (
@@ -148,7 +157,7 @@ export function Tooltip({
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             sideOffset={5}
-            className="z-50 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+            className="sirius-popover-animate z-50 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
           >
             {content}
           </TooltipPrimitive.Content>

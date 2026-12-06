@@ -389,4 +389,77 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
 
     expect(errors).toEqual([]);
   });
+
+  test('8. Midnight Immersive: celestial canvas, motion & performance controls, and 2D/3D knowledge graph', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    await page.goto('/login');
+    await expect(page.getByText('Owner Access')).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
+
+    await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+    await page.getByRole('button', { name: /unlock workspace/i }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    await navLink(page, 'Settings').click();
+    await expect(page.getByRole('button', { name: 'Motion Off' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Motion Off' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+
+    await page.getByRole('switch', { name: /performance mode/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-performance', 'true');
+
+    await page.getByRole('switch', { name: /performance mode/i }).click();
+    await page.getByRole('button', { name: 'Full Motion' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
+
+    await navLink(page, 'Notes').click();
+    await page.getByRole('button', { name: 'Create note' }).click();
+    await page.getByLabel('Note title').fill('Graph Alpha Note');
+    await page.waitForTimeout(450);
+
+    await page.getByRole('button', { name: 'New Page' }).click();
+    await page.getByLabel('Note title').fill('Graph Beta Note');
+    await page.waitForTimeout(450);
+
+    await page.getByRole('button', { name: 'Link Internal Page ([[' }).click();
+    await page.getByPlaceholder('Search or create page...').fill('Graph Alpha Note');
+    await page
+      .locator('[aria-label="Insert internal page link"] button')
+      .filter({ hasText: 'Graph Alpha Note' })
+      .first()
+      .click();
+    await page.waitForTimeout(550);
+
+    await navLink(page, 'Knowledge Graph').click();
+    const svgGraph = page.locator('svg[aria-label="Interactive SiriusOS Knowledge Graph"]');
+    await expect(svgGraph).toBeVisible();
+    await svgGraph.locator('g.cursor-pointer').first().click();
+    await page.getByRole('button', { name: /Focus Selected/i }).click();
+
+    await page.getByRole('button', { name: '3D', exact: true }).click();
+    await page.waitForTimeout(600);
+
+    const region3d = page.getByRole('region', { name: 'Interactive 3D SiriusOS Knowledge Graph' });
+    const has3d = (await region3d.count()) > 0;
+    if (has3d) {
+      await expect(region3d).toBeVisible();
+      await expect(region3d.locator('canvas')).toBeVisible();
+      await page.getByRole('button', { name: /Focus Selected/i }).click();
+    } else {
+      await expect(page.getByText(/WebGL is unavailable/i)).toBeVisible();
+    }
+
+    await page.getByRole('button', { name: '2D', exact: true }).click();
+    await expect(svgGraph).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });

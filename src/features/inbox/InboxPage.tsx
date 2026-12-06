@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
 import {
   Archive,
   BookmarkPlus,
@@ -423,104 +425,115 @@ export function InboxPage() {
         />
       ) : (
         <div>
-          {visibleItems.map((item) => {
-            const hasUrl = Boolean(item.url || extractUrlsFromText(item.content).length > 0);
-            const normUrl = item.url ? normalizeUrlForDedupe(item.url) : '';
-            const isDup = Boolean(normUrl && existingUrlSet.has(normUrl));
-            const checked = selectedIds.includes(item.id);
+          <AnimatePresence initial={false}>
+            {visibleItems.map((item) => {
+              const hasUrl = Boolean(item.url || extractUrlsFromText(item.content).length > 0);
+              const normUrl = item.url ? normalizeUrlForDedupe(item.url) : '';
+              const isDup = Boolean(normUrl && existingUrlSet.has(normUrl));
+              const checked = selectedIds.includes(item.id);
 
-            return (
-              <ItemRow
-                key={item.id}
-                actions={
-                  <ContextualActions
-                    primary={
-                      <div className="flex items-center gap-1">
-                        {hasUrl && (
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            icon={<BookmarkPlus className="w-3.5 h-3.5" />}
-                            onClick={() => void convertToResource(item.id)}
-                          >
-                            To Vault
-                          </Button>
-                        )}
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          icon={<FileText className="w-3.5 h-3.5" />}
-                          onClick={() => void convertToNote(item.id)}
-                        >
-                          To Note
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          icon={<CheckSquare className="w-3.5 h-3.5" />}
-                          onClick={() => void convertToTask(item.id)}
-                        >
-                          To Task
-                        </Button>
-                      </div>
+              return (
+                <motion.div
+                  key={item.id}
+                  layout
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASING.out }}
+                  className="overflow-hidden"
+                >
+                  <ItemRow
+                    actions={
+                      <ContextualActions
+                        primary={
+                          <div className="flex items-center gap-1">
+                            {hasUrl && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                icon={<BookmarkPlus className="w-3.5 h-3.5" />}
+                                onClick={() => void convertToResource(item.id)}
+                              >
+                                To Vault
+                              </Button>
+                            )}
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              icon={<FileText className="w-3.5 h-3.5" />}
+                              onClick={() => void convertToNote(item.id)}
+                            >
+                              To Note
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              icon={<CheckSquare className="w-3.5 h-3.5" />}
+                              onClick={() => void convertToTask(item.id)}
+                            >
+                              To Task
+                            </Button>
+                          </div>
+                        }
+                        overflow={[
+                          {
+                            label: 'Archive',
+                            icon: <Archive className="w-3.5 h-3.5" />,
+                            onSelect: () =>
+                              updateInbox.mutate({
+                                id: item.id,
+                                patch: { archivedAt: new Date().toISOString() },
+                              }),
+                          },
+                          {
+                            label: 'Move to Trash',
+                            danger: true,
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            onSelect: async () => {
+                              await deleteInbox.mutateAsync(item.id);
+                              pushToast({
+                                title: 'Moved item to Trash',
+                                variant: 'info',
+                                actionLabel: 'Undo',
+                                onAction: () => restoreEntity.mutate(item.id),
+                              });
+                            },
+                          },
+                        ]}
+                      />
                     }
-                    overflow={[
-                      {
-                        label: 'Archive',
-                        icon: <Archive className="w-3.5 h-3.5" />,
-                        onSelect: () =>
-                          updateInbox.mutate({
-                            id: item.id,
-                            patch: { archivedAt: new Date().toISOString() },
-                          }),
-                      },
-                      {
-                        label: 'Move to Trash',
-                        danger: true,
-                        icon: <Trash2 className="w-3.5 h-3.5" />,
-                        onSelect: async () => {
-                          await deleteInbox.mutateAsync(item.id);
-                          pushToast({
-                            title: 'Moved item to Trash',
-                            variant: 'info',
-                            actionLabel: 'Undo',
-                            onAction: () => restoreEntity.mutate(item.id),
-                          });
-                        },
-                      },
-                    ]}
-                  />
-                }
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="pt-0.5">
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(val) =>
-                        setSelectedIds((prev) =>
-                          val ? [...prev, item.id] : prev.filter((x) => x !== item.id),
-                        )
-                      }
-                      ariaLabel={`Select ${item.title}`}
-                    />
-                  </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[14px] font-medium text-[var(--text-primary)] break-words">
-                        {item.title}
-                      </span>
-                      <Badge variant="neutral">{item.kind}</Badge>
-                      {isDup && <Badge variant="warning">Already in Vault</Badge>}
-                      {item.status === 'processed' && <Badge variant="success">Processed</Badge>}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="pt-0.5">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(val) =>
+                            setSelectedIds((prev) =>
+                              val ? [...prev, item.id] : prev.filter((x) => x !== item.id),
+                            )
+                          }
+                          ariaLabel={`Select ${item.title}`}
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[14px] font-medium text-[var(--text-primary)] break-words">
+                            {item.title}
+                          </span>
+                          <Badge variant="neutral">{item.kind}</Badge>
+                          {isDup && <Badge variant="warning">Already in Vault</Badge>}
+                          {item.status === 'processed' && <Badge variant="success">Processed</Badge>}
+                        </div>
+                        <p className="text-[12.5px] text-[var(--text-muted)] break-all">
+                          {item.content} · {formatTimestamp(item.createdAt, tz, df)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-[12.5px] text-[var(--text-muted)] break-all">
-                      {item.content} · {formatTimestamp(item.createdAt, tz, df)}
-                    </p>
-                  </div>
-                </div>
-              </ItemRow>
-            );
-          })}
+                  </ItemRow>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
         </div>
       )}
     </div>

@@ -22,6 +22,9 @@
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition:
+      background-color var(--motion-duration-base) var(--motion-ease-out),
+      color var(--motion-duration-micro) var(--motion-ease-out);
   }
 
   * {
@@ -213,6 +216,89 @@
   border-radius: 4px;
   background: var(--bg-elevated);
   cursor: pointer;
+}
+
+/* Micro-interaction & overlay keyframes driven by design tokens */
+@keyframes siriusOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes siriusDialogCenterIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 5px)) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes siriusPaletteTopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes siriusPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.sirius-overlay-animate[data-state='open'] {
+  animation: siriusOverlayIn var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.sirius-dialog-animate[data-state='open'] {
+  animation: siriusDialogCenterIn var(--motion-duration-panel) var(--motion-ease-out);
+}
+
+.sirius-palette-animate[data-state='open'] {
+  animation: siriusPaletteTopIn var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.sirius-popover-animate[data-state='open'] {
+  animation: siriusPopoverIn var(--motion-duration-micro) var(--motion-ease-out);
+}
+
+/* Restrained cursor-responsive spotlight effect */
+.sirius-spotlight {
+  position: relative;
+}
+
+[data-ambient='true'] .sirius-spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+  background: radial-gradient(
+    240px circle at var(--spotlight-x, 50%) var(--spotlight-y, 50%),
+    color-mix(in srgb, var(--accent-primary) 10%, transparent),
+    transparent 72%
+  );
+}
+
+[data-ambient='true'] .sirius-spotlight:hover::before {
+  opacity: 1;
 }
 
 /* Print support for resource list export */

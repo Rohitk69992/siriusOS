@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] — Midnight Immersive Experience (2026-12-06)
+
+### Added
+- **Motion Design System:** Centralized motion tokens (`src/styles/motion.ts` and `src/styles/tokens.css`), `MotionConfig` bridge (`src/app/Providers.tsx`), and `useEffectiveMotion` (`src/hooks/useEffectiveMotion.ts`) supporting OS `prefers-reduced-motion`, tab visibility pausing, and explicit `full` / `reduced` / `off` user modes.
+- **Sirius Celestial Identity:** Added interactive WebGL orbital sphere + particle scene (`SiriusOrbitalWebGL.tsx`) with adaptive 2D `<canvas>` fallback (`SiriusOrbitalCanvasFallback.tsx`) on `/login`, plus lightweight `SiriusCelestialMark` SVG emblem in `Sidebar` and `HomePage`.
+- **Interactive 3D Knowledge Graph:** Added lazy-loaded Three.js + `OrbitControls` `3D` mode (`KnowledgeGraph3DCanvas.tsx`) with `2D`/`3D` view switching in `KnowledgeGraphPage.tsx`, node raycasting, neighbor highlighting, projected HTML labels, camera `Focus Selected`, search/type filtering, GPU cleanup, and automatic fallback when WebGL is disabled or unavailable.
+- **Motion & Performance Preferences:** Added **Motion Level** (`Full Motion`, `Reduced Motion`, `Motion Off`) and toggles for **Ambient celestial & spotlight effects**, **Interactive 3D scenes**, and **Performance mode** in `SettingsPage` (`MotionPreference` persisted in IndexedDB and migrated cleanly in `src/storage/migrations.ts`).
+- **Application Micro-Interactions:** Added shared `layoutId` active navigation bar and width transitions in `Sidebar`, animated `RightInspector` and mobile drawer (`AppShell`), animated `Dialog`, `CommandPalette`, `ToastViewport`, `CompactNavigationGroup`, `Button` micro-press feedback, animated Kanban `TaskKanbanBoard` layout moves, upload progress indicator in `DigitalLibraryPage`, inbox triage animations in `InboxPage`, and isolated `vendor-three` / `vendor-motion` Vite chunks (`vite.config.ts`).
+
 ## [0.2.0] — Premium Minimalist UI/UX Refinement (2026-12-06)
 
 ### Changed

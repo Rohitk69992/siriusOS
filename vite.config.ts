@@ -16,6 +16,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (id.includes('three')) return 'vendor-three';
+            if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
             if (id.includes('pdfjs-dist')) return 'vendor-pdf';
             if (id.includes('@tiptap') || id.includes('lowlight') || id.includes('highlight.js')) return 'vendor-editor';
             if (id.includes('recharts')) return 'vendor-charts';

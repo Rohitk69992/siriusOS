@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { ArrowRight, Eye, EyeOff, Info, Lock } from 'lucide-react';
+import { SiriusCelestialMark } from '@/components/shared/SiriusCelestialMark';
 import { Button } from '@/components/ui/Button';
+import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useThemeEffect } from '@/hooks/useThemeEffect';
 import { DEMO_ACCESS_PASSCODE } from '@/services/mock/authService';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
+import { SiriusCelestialBackdrop } from './SiriusCelestialBackdrop';
 
 export function LoginPage() {
   useThemeEffect();
+  const { mode } = useEffectiveMotion();
   const navigate = useNavigate();
   const location = useLocation();
   const unlock = useAuthStore((s) => s.unlock);
@@ -30,20 +36,22 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-app)] px-4 py-10">
-      <div className="w-full max-w-[400px] space-y-5">
+    <div className="relative min-h-screen flex items-center justify-center bg-[var(--bg-app)] px-4 py-10 overflow-hidden">
+      <SiriusCelestialBackdrop />
+
+      <motion.div
+        initial={mode === 'full' ? { opacity: 0, y: 8 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: mode === 'off' ? 0 : MOTION_DURATIONS.panel,
+          ease: MOTION_EASING.out,
+        }}
+        className="relative z-10 w-full max-w-[400px] space-y-5"
+      >
         {/* Branding */}
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)]">
-            <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                d="M16 5L19 13L27 16L19 19L16 27L13 19L5 16L13 13L16 5Z"
-                stroke="var(--accent-primary)"
-                strokeWidth="2.2"
-                strokeLinejoin="round"
-              />
-              <circle cx="16" cy="16" r="2.2" fill="var(--text-primary)" />
-            </svg>
+          <span className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/90">
+            <SiriusCelestialMark size={22} ambientRing />
           </span>
           <div>
             <h1 className="text-[20px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -73,7 +81,7 @@ export function LoginPage() {
         {/* Login card */}
         <form
           onSubmit={handleSubmit}
-          className="rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-5 space-y-4"
+          className="rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/92 backdrop-blur-[6px] p-5 space-y-4 shadow-[var(--shadow-md)]"
         >
           <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
             <Lock className="w-4 h-4 text-[var(--accent-primary)]" aria-hidden="true" />
@@ -144,7 +152,7 @@ export function LoginPage() {
             </button>
           </div>
         </form>
-      </div>
+      </motion.div>
     </div>
   );
 }

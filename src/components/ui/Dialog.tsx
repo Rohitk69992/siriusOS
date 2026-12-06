@@ -31,9 +31,9 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
+        <DialogPrimitive.Overlay className="sirius-overlay-animate fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
         <DialogPrimitive.Content
-          className={`fixed left-1/2 top-1/2 z-50 w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-md)] focus:outline-none max-h-[88vh] flex flex-col ${WIDTH_CLASS[maxWidth]}`}
+          className={`sirius-dialog-animate fixed left-1/2 top-1/2 z-50 w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-md)] focus:outline-none max-h-[88vh] flex flex-col ${WIDTH_CLASS[maxWidth]}`}
         >
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-subtle)] shrink-0">
             <div>

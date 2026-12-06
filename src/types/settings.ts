@@ -8,6 +8,7 @@ import type {
 } from './domain';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
+export type MotionPreference = 'full' | 'reduced' | 'off';
 export type DensityMode = 'compact' | 'default' | 'comfortable';
 export type TextScale = 'sm' | 'md' | 'lg';
 export type ResourceViewMode = 'list' | 'table' | 'gallery' | 'kanban';
@@ -39,6 +40,10 @@ export interface WorkspacePreferences {
   density: DensityMode;
   textScale: TextScale;
   reducedMotion: boolean;
+  motionPreference?: MotionPreference;
+  ambientEffects?: boolean;
+  interactive3d?: boolean;
+  performanceMode?: boolean;
   sidebarCollapsed: boolean;
   sidebarCompact: boolean;
   sidebarWidth?: number;

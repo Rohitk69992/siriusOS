@@ -235,11 +235,11 @@ export function CommandPalette() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
+        <DialogPrimitive.Overlay className="sirius-overlay-animate fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
         <DialogPrimitive.Content
           aria-label="Global Search and Command Palette"
           onKeyDown={handleKeyDown}
-          className="fixed left-1/2 top-[12%] z-50 w-[min(640px,calc(100vw-24px))] -translate-x-1/2 rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] shadow-[var(--shadow-md)] overflow-hidden focus:outline-none"
+          className="sirius-palette-animate fixed left-1/2 top-[12%] z-50 w-[min(640px,calc(100vw-24px))] -translate-x-1/2 rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] shadow-[var(--shadow-md)] overflow-hidden focus:outline-none"
         >
           <DialogPrimitive.Title className="sr-only">
             SiriusOS Command Palette

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
   ArrowUp,
@@ -20,6 +21,9 @@ import {
   SlidersHorizontal,
   Youtube,
 } from 'lucide-react';
+import { SiriusCelestialMark } from '@/components/shared/SiriusCelestialMark';
+import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
+import { MOTION_DURATIONS, MOTION_EASING, MOTION_SPRINGS } from '@/styles/motion';
 import {
   useUpdatePreferences,
   useWorkspaceMutation,
@@ -83,6 +87,7 @@ export function HomePage() {
   const { data: prefs } = useWorkspacePreferences();
   const updatePrefs = useUpdatePreferences();
   const inspectItem = useUIStore((s) => s.inspectItem);
+  const { ambientEffects } = useEffectiveMotion();
 
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
   const [customizing, setCustomizing] = useState(false);
@@ -701,9 +706,14 @@ export function HomePage() {
       <PageHeader
         eyebrow={formatDateKey(todayKey, df)}
         title={
-          prefs?.ownerName?.trim()
-            ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
-            : getGreetingForTimezone(tz)
+          <>
+            {ambientEffects && <SiriusCelestialMark size={20} ambientRing />}
+            <span>
+              {prefs?.ownerName?.trim()
+                ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
+                : getGreetingForTimezone(tz)}
+            </span>
+          </>
         }
         actions={
           <>
@@ -739,72 +749,87 @@ export function HomePage() {
       </div>
 
       {/* Inline dashboard customization */}
-      {customizing && (
-        <div className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">
-              Arrange Home Sections
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              icon={<RotateCcw className="w-3 h-3" />}
-              onClick={() =>
-                updatePrefs.mutate({
-                  dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
-                })
-              }
-            >
-              Restore Default
-            </Button>
-          </div>
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {widgets.map((w, idx) => (
-              <div key={w.id} className="flex items-center justify-between py-1.5 text-xs">
-                <span className="text-[var(--text-primary)]">{w.title}</span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`Move ${w.title} up`}
-                    disabled={idx === 0}
-                    onClick={() => moveWidget(idx, -1)}
-                    className="p-1 rounded hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move ${w.title} down`}
-                    disabled={idx === widgets.length - 1}
-                    onClick={() => moveWidget(idx, 1)}
-                    className="p-1 rounded hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={w.visible ? `Hide ${w.title}` : `Show ${w.title}`}
-                    onClick={() => toggleWidgetVisibility(w.id)}
-                    className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--accent-primary)] cursor-pointer"
-                  >
-                    {w.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
+      <AnimatePresence initial={false}>
+        {customizing && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASING.out }}
+            className="overflow-hidden"
+          >
+            <div className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Arrange Home Sections
+                </span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={<RotateCcw className="w-3 h-3" />}
+                  onClick={() =>
+                    updatePrefs.mutate({
+                      dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
+                    })
+                  }
+                >
+                  Restore Default
+                </Button>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {widgets.map((w, idx) => (
+                  <motion.div
+                    key={w.id}
+                    layout
+                    transition={MOTION_SPRINGS.crisp}
+                    className="flex items-center justify-between py-1.5 text-xs"
+                  >
+                    <span className="text-[var(--text-primary)]">{w.title}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Move ${w.title} up`}
+                        disabled={idx === 0}
+                        onClick={() => moveWidget(idx, -1)}
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${w.title} down`}
+                        disabled={idx === widgets.length - 1}
+                        onClick={() => moveWidget(idx, 1)}
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={w.visible ? `Hide ${w.title}` : `Show ${w.title}`}
+                        onClick={() => toggleWidgetVisibility(w.id)}
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--accent-primary)] cursor-pointer"
+                      >
+                        {w.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Open vertical workspace sections */}
       <div className="space-y-8">
         {widgets
           .filter((w) => w.visible)
           .map((w, idx, visibleArr) => (
-            <div key={w.id} className="space-y-8">
+            <motion.div key={w.id} layout transition={MOTION_SPRINGS.soft} className="space-y-8">
               {renderSection(w.id)}
               {idx < visibleArr.length - 1 && <SectionDivider />}
-            </div>
+            </motion.div>
           ))}
       </div>
 

@@ -1,21 +1,23 @@
 import { ExternalLink, FileText, Folder, Link2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { BacklinksPanel } from '@/components/shared/BacklinksPanel';
 import { PriorityBadge, ResourceStatusBadge, TaskStatusBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
+import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useWorkspacePreferences, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { useUIStore } from '@/stores/useUIStore';
+import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
 import { formatDateKey, formatTimestamp } from '@/utils/dates';
 import { formatBytes } from '@/utils/hash';
 
 export function RightInspector() {
+  const { mode } = useEffectiveMotion();
   const inspectorOpen = useUIStore((s) => s.inspectorOpen);
   const inspectedItem = useUIStore((s) => s.inspectedItem);
   const setInspectorOpen = useUIStore((s) => s.setInspectorOpen);
   const { data: snapshot } = useWorkspaceSnapshot();
   const { data: prefs } = useWorkspacePreferences();
-
-  if (!inspectorOpen) return null;
 
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
@@ -291,32 +293,49 @@ export function RightInspector() {
   };
 
   return (
-    <>
-      <div
-        className="fixed inset-0 z-30 bg-black/45 lg:hidden"
-        onClick={() => setInspectorOpen(false)}
-        aria-hidden="true"
-      />
-      <aside
-        aria-label="Contextual inspector"
-        className="fixed right-0 top-11 bottom-0 z-40 w-[min(316px,92vw)] lg:static lg:z-auto lg:w-[var(--inspector-width)] border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col shrink-0"
-      >
-        <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3.5 shrink-0">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
-            Inspector
-          </span>
-          <button
-            type="button"
-            aria-label="Close inspector"
+    <AnimatePresence initial={false}>
+      {inspectorOpen && (
+        <>
+          <motion.div
+            key="inspector-backdrop"
+            initial={mode === 'off' ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: mode === 'off' ? 0 : MOTION_DURATIONS.base }}
+            className="fixed inset-0 z-30 bg-black/45 lg:hidden"
             onClick={() => setInspectorOpen(false)}
-            className="rounded-[5px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            aria-hidden="true"
+          />
+          <motion.aside
+            key="inspector-panel"
+            aria-label="Contextual inspector"
+            initial={mode === 'full' ? { opacity: 0, x: 18 } : mode === 'reduced' ? { opacity: 0 } : false}
+            animate={{ opacity: 1, x: 0 }}
+            exit={mode === 'full' ? { opacity: 0, x: 18 } : { opacity: 0 }}
+            transition={{
+              duration: mode === 'off' ? 0 : MOTION_DURATIONS.panel,
+              ease: MOTION_EASING.out,
+            }}
+            className="fixed right-0 top-11 bottom-0 z-40 w-[min(316px,92vw)] lg:static lg:z-auto lg:w-[var(--inspector-width)] border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-3.5">{renderContent()}</div>
-      </aside>
-    </>
+            <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3.5 shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                Inspector
+              </span>
+              <button
+                type="button"
+                aria-label="Close inspector"
+                onClick={() => setInspectorOpen(false)}
+                className="rounded-[5px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3.5">{renderContent()}</div>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

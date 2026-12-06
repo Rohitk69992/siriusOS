@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
 import { PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
+import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import {
   useUpdatePreferences,
   useWorkspacePreferences,
@@ -12,7 +13,14 @@ import {
 } from '@/hooks/useWorkspaceData';
 import { DEFAULT_SHORTCUTS } from '@/storage/migrations';
 import { useUIStore } from '@/stores/useUIStore';
-import type { DateFormatOption, DensityMode, ResourceViewMode, TextScale, ThemeMode } from '@/types/settings';
+import type {
+  DateFormatOption,
+  DensityMode,
+  MotionPreference,
+  ResourceViewMode,
+  TextScale,
+  ThemeMode,
+} from '@/types/settings';
 import { detectShortcutConflict, RESERVED_BROWSER_SHORTCUTS } from '@/utils/validation';
 
 const SHORTCUT_LABELS: Record<string, string> = {
@@ -30,6 +38,7 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
   const { data: snapshot } = useWorkspaceSnapshot();
   const updatePrefs = useUpdatePreferences();
   const pushToast = useUIStore((s) => s.pushToast);
+  const effectiveVisual = useEffectiveMotion();
 
   const [tab, setTab] = useState(defaultTab);
   const [ownerName, setOwnerName] = useState('');
@@ -51,6 +60,8 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
   if (!prefs) return null;
 
   const collections = (snapshot?.collections ?? []).filter((c) => !c.deletedAt);
+  const motionPref: MotionPreference =
+    prefs.motionPreference ?? (prefs.reducedMotion ? 'reduced' : 'full');
 
   const handleShortcutChange = (actionKey: string, nextCombo: string) => {
     setShortcutError(null);
@@ -140,19 +151,91 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
 
           <SectionDivider />
 
-          <section className="flex flex-col gap-3">
-            <Switch
-              id="reduced-motion-switch"
-              checked={prefs.reducedMotion}
-              onCheckedChange={(checked) => updatePrefs.mutate({ reducedMotion: checked })}
-              label="Reduce animations and transitions"
-            />
-            <Switch
-              id="compact-sidebar-switch"
-              checked={prefs.sidebarCompact}
-              onCheckedChange={(checked) => updatePrefs.mutate({ sidebarCompact: checked })}
-              label="Use compact icon-only desktop sidebar"
-            />
+          <section className="space-y-4">
+            <div>
+              <h3 className="text-[13px] font-medium text-[var(--text-primary)]">
+                Motion &amp; Immersion
+              </h3>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Control interface transitions, celestial orbital accents, and 3D acceleration.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[12px] font-medium text-[var(--text-secondary)]">
+                Motion Level
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Motion Level">
+                {(
+                  [
+                    { value: 'full', label: 'Full Motion' },
+                    { value: 'reduced', label: 'Reduced Motion' },
+                    { value: 'off', label: 'Motion Off' },
+                  ] as { value: MotionPreference; label: string }[]
+                ).map((opt) => {
+                  const active = motionPref === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        updatePrefs.mutate({
+                          motionPreference: opt.value,
+                          reducedMotion: opt.value !== 'full',
+                        })
+                      }
+                      className={`inline-flex items-center justify-center rounded-[7px] border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'border-[var(--accent-primary)] bg-[var(--bg-active)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-primary)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {effectiveVisual.osReduced && motionPref === 'full' ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  System &ldquo;prefers-reduced-motion&rdquo; is active; transitions are automatically softened.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-3 pt-1">
+              <Switch
+                id="ambient-effects-switch"
+                checked={prefs.ambientEffects ?? true}
+                disabled={effectiveVisual.performanceMode || motionPref === 'off'}
+                onCheckedChange={(checked) => updatePrefs.mutate({ ambientEffects: checked })}
+                label="Ambient celestial & spotlight effects"
+              />
+              <Switch
+                id="interactive-3d-switch"
+                checked={prefs.interactive3d ?? true}
+                disabled={effectiveVisual.performanceMode || motionPref === 'off'}
+                onCheckedChange={(checked) => updatePrefs.mutate({ interactive3d: checked })}
+                label="Interactive 3D scenes (Login & Knowledge Graph)"
+              />
+              <Switch
+                id="performance-mode-switch"
+                checked={prefs.performanceMode ?? false}
+                onCheckedChange={(checked) => updatePrefs.mutate({ performanceMode: checked })}
+                label="Performance mode (disable 3D & ambient loops)"
+              />
+              {effectiveVisual.performanceMode ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Performance mode is active: 3D graph mode and celestial particle animations fall back to lightweight static/2D views.
+                </p>
+              ) : null}
+              <Switch
+                id="compact-sidebar-switch"
+                checked={prefs.sidebarCompact}
+                onCheckedChange={(checked) => updatePrefs.mutate({ sidebarCompact: checked })}
+                label="Use compact icon-only desktop sidebar"
+              />
+            </div>
           </section>
         </TabsContent>
 

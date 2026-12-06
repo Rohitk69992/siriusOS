@@ -1,13 +1,29 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Box,
+  Crosshair,
+  Maximize2,
+  Network,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Feedback';
 import { Input } from '@/components/ui/Input';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
-import { useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
+import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
+import { resolveTheme } from '@/hooks/useThemeEffect';
+import { useWorkspacePreferences, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import type { EntityType } from '@/types/domain';
 import { buildKnowledgeGraph, type GraphNode } from '@/utils/graph';
+
+const LazyKnowledgeGraph3D = lazy(() =>
+  import('./KnowledgeGraph3DCanvas').then((m) => ({ default: m.KnowledgeGraph3DCanvas })),
+);
 
 const TYPE_COLORS: Record<string, string> = {
   note: 'var(--accent-primary)',
@@ -30,6 +46,15 @@ const FILTERABLE_TYPES: Array<{ type: EntityType; label: string }> = [
 export function KnowledgeGraphPage() {
   const navigate = useNavigate();
   const { data: snapshot } = useWorkspaceSnapshot();
+  const { data: prefs } = useWorkspacePreferences();
+  const { mode, pageVisible, isMobile, performanceMode, interactive3d, webglSupported } =
+    useEffectiveMotion();
+
+  const [graphView, setGraphView] = useState<'2d' | '3d'>('2d');
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [zoom3dCmd, setZoom3dCmd] = useState({ seq: 0, delta: 1 });
+  const [reset3dCmd, setReset3dCmd] = useState(0);
+  const [focus3dCmd, setFocus3dCmd] = useState(0);
 
   const [enabledTypes, setEnabledTypes] = useState<Set<EntityType>>(
     () => new Set(['note', 'resource', 'project', 'task', 'learning_topic', 'goal']),
@@ -40,6 +65,9 @@ export function KnowledgeGraphPage() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+
+  const resolvedTheme = resolveTheme(prefs?.theme ?? 'dark');
+  const canRender3d = interactive3d && !performanceMode && webglSupported && !webglFailed;
 
   const rawGraph = useMemo(
     () => (snapshot ? buildKnowledgeGraph(snapshot) : { nodes: [], edges: [] }),
@@ -151,9 +179,6 @@ export function KnowledgeGraphPage() {
     return { nodes: activeNodes, edges: activeEdges, positions };
   }, [rawGraph, enabledTypes, localNeighborhoodOnly, selectedKey, search]);
 
-  if (!snapshot) return null;
-
-  const selectedNode: GraphNode | undefined = rawGraph.nodes.find((n) => n.key === selectedKey);
   const selectedNeighborKeys = useMemo(() => {
     const set = new Set<string>();
     if (!selectedKey) return set;
@@ -165,6 +190,10 @@ export function KnowledgeGraphPage() {
     return set;
   }, [selectedKey, visibleGraph.edges]);
 
+  if (!snapshot) return null;
+
+  const selectedNode: GraphNode | undefined = rawGraph.nodes.find((n) => n.key === selectedKey);
+
   const toggleType = (type: EntityType) => {
     setEnabledTypes((prev) => {
       const next = new Set(prev);
@@ -174,29 +203,94 @@ export function KnowledgeGraphPage() {
     });
   };
 
+  const focusSelectedNode = (targetKey = selectedKey) => {
+    if (!targetKey) return;
+    if (graphView === '3d' && canRender3d) {
+      setFocus3dCmd((n) => n + 1);
+      return;
+    }
+    const pos = visibleGraph.positions.get(targetKey);
+    if (!pos) return;
+    const nextZoom = Math.max(zoom, 1.2);
+    setZoom(nextZoom);
+    setPan({
+      x: 450 - pos.x * nextZoom,
+      y: 280 - pos.y * nextZoom,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Knowledge Graph"
         actions={
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* 2D / 3D Switcher */}
+            <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5 mr-1">
+              <button
+                type="button"
+                onClick={() => setGraphView('2d')}
+                className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-xs cursor-pointer transition-colors ${
+                  graphView === '2d'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Network className="w-3.5 h-3.5" /> 2D
+              </button>
+              <button
+                type="button"
+                onClick={() => setGraphView('3d')}
+                className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-xs cursor-pointer transition-colors ${
+                  graphView === '3d'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" /> 3D
+              </button>
+            </div>
+
             <Button
               size="xs"
               variant="ghost"
               icon={<ZoomOut className="w-3.5 h-3.5" />}
-              onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+              onClick={() => {
+                if (graphView === '3d' && canRender3d) {
+                  setZoom3dCmd((prev) => ({ seq: prev.seq + 1, delta: -1 }));
+                } else {
+                  setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))));
+                }
+              }}
               aria-label="Zoom out graph"
             />
-            <span className="font-mono text-xs px-1.5 text-[var(--text-secondary)]">
-              {Math.round(zoom * 100)}%
-            </span>
+            {graphView === '2d' && (
+              <span className="font-mono text-xs px-1 text-[var(--text-secondary)]">
+                {Math.round(zoom * 100)}%
+              </span>
+            )}
             <Button
               size="xs"
               variant="ghost"
               icon={<ZoomIn className="w-3.5 h-3.5" />}
-              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+              onClick={() => {
+                if (graphView === '3d' && canRender3d) {
+                  setZoom3dCmd((prev) => ({ seq: prev.seq + 1, delta: 1 }));
+                } else {
+                  setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))));
+                }
+              }}
               aria-label="Zoom in graph"
             />
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!selectedKey}
+              icon={<Crosshair className="w-3.5 h-3.5" />}
+              onClick={() => focusSelectedNode(selectedKey)}
+            >
+              Focus Selected
+            </Button>
             <Button
               size="xs"
               variant="ghost"
@@ -205,6 +299,9 @@ export function KnowledgeGraphPage() {
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
                 setLocalNeighborhoodOnly(false);
+                if (graphView === '3d' && canRender3d) {
+                  setReset3dCmd((n) => n + 1);
+                }
               }}
             >
               Reset View
@@ -273,20 +370,66 @@ export function KnowledgeGraphPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-6 items-start">
           <div className="rounded-[8px] border border-[var(--border-subtle)] overflow-hidden relative bg-[var(--bg-app)]">
-            <svg
-              role="img"
-              aria-label="Interactive SiriusOS Knowledge Graph"
-              viewBox="0 0 900 560"
-              className="w-full h-[460px] sm:h-[540px] cursor-grab active:cursor-grabbing select-none"
-              onMouseDown={(e) => setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
-              onMouseMove={(e) => {
-                if (dragStart) {
-                  setPan({ x: e.clientX - dragStart.x, y: e.clientY - dragStart.y });
-                }
-              }}
-              onMouseUp={() => setDragStart(null)}
-              onMouseLeave={() => setDragStart(null)}
-            >
+            {graphView === '3d' && !canRender3d && (
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+                <span>
+                  {!webglSupported || webglFailed
+                    ? 'WebGL is unavailable on this browser context — showing interactive 2D graph fallback.'
+                    : performanceMode
+                      ? 'Performance Mode disables 3D scenes — showing 2D graph.'
+                      : 'Interactive 3D is turned off in Settings — showing 2D graph.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGraphView('2d')}
+                  className="text-[var(--accent-primary)] hover:underline shrink-0 cursor-pointer"
+                >
+                  Use 2D
+                </button>
+              </div>
+            )}
+
+            {graphView === '3d' && canRender3d ? (
+              <>
+                {isMobile && (
+                  <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+                    Tip: 2D view offers faster touch responsiveness on small mobile screens.
+                  </div>
+                )}
+                <Suspense fallback={<Skeleton className="h-[460px] sm:h-[540px] w-full" />}>
+                  <LazyKnowledgeGraph3D
+                    nodes={visibleGraph.nodes}
+                    edges={visibleGraph.edges}
+                    selectedKey={selectedKey}
+                    selectedNeighborKeys={selectedNeighborKeys}
+                    resolvedTheme={resolvedTheme}
+                    motionMode={mode}
+                    pageVisible={pageVisible}
+                    performanceMode={performanceMode}
+                    zoomCommand={zoom3dCmd}
+                    resetCommand={reset3dCmd}
+                    focusCommand={focus3dCmd}
+                    onSelectNode={(key) => setSelectedKey(key)}
+                    onOpenNode={(route) => navigate(route)}
+                    onWebGLFailure={() => setWebglFailed(true)}
+                  />
+                </Suspense>
+              </>
+            ) : (
+              <svg
+                role="img"
+                aria-label="Interactive SiriusOS Knowledge Graph"
+                viewBox="0 0 900 560"
+                className="w-full h-[460px] sm:h-[540px] cursor-grab active:cursor-grabbing select-none"
+                onMouseDown={(e) => setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
+                onMouseMove={(e) => {
+                  if (dragStart) {
+                    setPan({ x: e.clientX - dragStart.x, y: e.clientY - dragStart.y });
+                  }
+                }}
+                onMouseUp={() => setDragStart(null)}
+                onMouseLeave={() => setDragStart(null)}
+              >
               <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
                 {visibleGraph.edges.map((edge) => {
                   const s = visibleGraph.positions.get(edge.source);
@@ -348,6 +491,7 @@ export function KnowledgeGraphPage() {
                 })}
               </g>
             </svg>
+            )}
           </div>
 
           <aside className="space-y-4 lg:border-l lg:border-[var(--border-subtle)] lg:pl-5">

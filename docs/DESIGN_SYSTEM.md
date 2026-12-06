@@ -49,4 +49,17 @@ Uses neutral off-white canvas (`#F6F7F9`), crisp white sidebars/overlays (`#FFFF
 - **Technical / Code / Numeric Font:** Locally bundled `@fontsource/jetbrains-mono`.
 - **Layout Geometry:** `44px` minimalist top bar (`--topbar-height`), user-resizable desktop sidebar (`200px–320px`, default `236px` persisted in `sidebarWidth`), and generous main canvas padding.
 - **Spacing Scale:** `4px` base increment with configurable density (`compact`, `default`, `comfortable`) and text scale (`sm`, `md`, `lg`).
-- **Motion:** `120–160ms` transitions disabled automatically under `prefers-reduced-motion` or explicit `[data-reduced-motion="true"]`.
+- **Motion:** Centralized duration/easing/spring system (`src/styles/motion.ts` & CSS motion tokens) supporting `'full'`, `'reduced'`, and `'off'` levels plus OS `prefers-reduced-motion` detection (`src/hooks/useEffectiveMotion.ts`).
+
+## 5. Motion Architecture, Celestial Identity & Lazy 3D
+
+- **Motion Tokens (`src/styles/motion.ts`, `src/styles/tokens.css`, `src/styles/globals.css`):**
+  - `MOTION_DURATIONS`: `micro: 0.12s` (`120ms` button press, checkbox spring, chevron toggles), `base: 0.18s` (`180ms` route opacity/shift transition, list row enter/exit, toast stacking), `panel: 0.24s` (`240ms` Command Palette, dialogs, mobile drawer, right inspector).
+  - `MOTION_SPRINGS`: `crisp`, `soft`, `navIndicator` (`layoutId` shared sidebar indicator), `checkmark`.
+  - `MotionConfig` bridge in `src/app/Providers.tsx` and `[data-motion]`, `[data-ambient]`, `[data-interactive3d]`, `[data-performance]` root dataset attributes synced via `useThemeEffect`.
+- **Sirius Celestial Visual Identity:**
+  - `SiriusOrbitalWebGL` (`src/features/auth/SiriusOrbitalWebGL.tsx`): Lazy-loaded geodesic orbital sphere, dual orbital rings, and restrained indigo/violet particle field on `/login` with cursor tilt, `IntersectionObserver` + tab visibility pausing, clamped DPR, and GPU disposal.
+  - `SiriusOrbitalCanvasFallback` (`src/features/auth/SiriusOrbitalCanvasFallback.tsx`): Lightweight 2D `<canvas>` orbital ring & particle fallback for mobile viewports, Performance Mode, or missing WebGL contexts.
+  - `SiriusCelestialMark` (`src/components/shared/SiriusCelestialMark.tsx`): Minimalist inline SVG orbital brand mark in the Sidebar header and optional ambient accent on Home.
+- **Interactive 3D Knowledge Graph:**
+  - `KnowledgeGraph3DCanvas` (`src/features/knowledge-graph/KnowledgeGraph3DCanvas.tsx`): Lazy-loaded Three.js + `OrbitControls` spatial visualization (`2D` / `3D` view switcher in `KnowledgeGraphPage.tsx`) using genuine stored relationships, projected Inter HTML labels, raycaster hover/selection/double-click navigation, camera lerp `Focus Selected`, on-demand + offscreen-paused rendering, and explicit `vendor-three` Vite chunk isolation (`vite.config.ts`).

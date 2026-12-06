@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ChevronDown, MoreHorizontal } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
+import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
 
 export function PageHeader({
   title,
@@ -184,7 +186,7 @@ export function ContextualActions({
             <DropdownMenuPrimitive.Content
               align="end"
               sideOffset={4}
-              className="z-50 min-w-[160px] rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-md)]"
+              className="sirius-popover-animate z-50 min-w-[160px] rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-md)]"
             >
               {overflow.map((item) => (
                 <DropdownMenuPrimitive.Item
@@ -221,6 +223,7 @@ export function CompactNavigationGroup({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const showChildren = !collapsed || compact;
   return (
     <div className="space-y-0.5">
       {!compact && (
@@ -231,14 +234,26 @@ export function CompactNavigationGroup({
           className="flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer transition-colors"
         >
           <span>{label}</span>
-          {collapsed ? (
-            <ChevronRight className="w-3 h-3 opacity-70" />
-          ) : (
-            <ChevronDown className="w-3 h-3 opacity-70" />
-          )}
+          <ChevronDown
+            className={`w-3 h-3 opacity-70 transition-transform duration-[var(--motion-duration-micro)] ${
+              collapsed ? '-rotate-90' : 'rotate-0'
+            }`}
+          />
         </button>
       )}
-      {(!collapsed || compact) && children}
+      <AnimatePresence initial={false}>
+        {showChildren && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASING.out }}
+            className="overflow-hidden"
+          >
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

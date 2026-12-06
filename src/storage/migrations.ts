@@ -50,6 +50,10 @@ export function createDefaultPreferences(): WorkspacePreferences {
     density: 'default',
     textScale: 'md',
     reducedMotion: false,
+    motionPreference: 'full',
+    ambientEffects: true,
+    interactive3d: true,
+    performanceMode: false,
     sidebarCollapsed: false,
     sidebarCompact: false,
     sidebarWidth: 236,
@@ -137,6 +141,11 @@ export function migratePreferences(raw: unknown): WorkspacePreferences {
   return {
     ...defaults,
     ...obj,
+    motionPreference:
+      obj.motionPreference ?? (obj.reducedMotion ? 'reduced' : defaults.motionPreference),
+    ambientEffects: obj.ambientEffects ?? defaults.ambientEffects,
+    interactive3d: obj.interactive3d ?? defaults.interactive3d,
+    performanceMode: obj.performanceMode ?? defaults.performanceMode,
     dashboardWidgets:
       Array.isArray(obj.dashboardWidgets) && obj.dashboardWidgets.length > 0
         ? obj.dashboardWidgets

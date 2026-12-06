@@ -8,10 +8,12 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { GripVertical, Pin } from 'lucide-react';
+import { motion } from 'motion/react';
 import { PriorityBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Primitives';
+import { MOTION_SPRINGS } from '@/styles/motion';
 import type { Project, Task, TaskStatus } from '@/types/domain';
 import { formatDateKey } from '@/utils/dates';
 import type { DateFormatOption } from '@/types/settings';
@@ -140,7 +142,13 @@ function DraggableTaskCard({
     : undefined;
 
   return (
-    <div ref={setNodeRef} style={style} className={isDragging ? 'opacity-60 z-20' : ''}>
+    <motion.div
+      ref={setNodeRef}
+      style={style}
+      layout={!isDragging}
+      transition={MOTION_SPRINGS.crisp}
+      className={isDragging ? 'opacity-75 z-20 scale-[1.015]' : ''}
+    >
       <Card padding="sm" className="space-y-2">
         <div className="flex items-start gap-1.5">
           <button
@@ -203,6 +211,6 @@ function DraggableTaskCard({
           </select>
         </div>
       </Card>
-    </div>
+    </motion.div>
   );
 }

@@ -34,6 +34,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
+import { SiriusCelestialMark } from '@/components/shared/SiriusCelestialMark';
 import { CompactNavigationGroup } from '@/components/ui/WorkspacePrimitives';
 import {
   useUpdatePreferences,
@@ -42,6 +44,7 @@ import {
 } from '@/hooks/useWorkspaceData';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { MOTION_SPRINGS } from '@/styles/motion';
 
 interface NavItem {
   label: string;
@@ -190,7 +193,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     <aside
       aria-label="Primary navigation"
       style={{ width: `${widthPx}px` }}
-      className="relative flex h-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] select-none"
+      className={`relative flex h-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] select-none ${
+        dragWidth === null
+          ? 'transition-[width] duration-[var(--motion-duration-panel)] ease-[var(--motion-ease-out)]'
+          : ''
+      }`}
     >
       {/* Clean brand header */}
       <div className="flex h-11 items-center justify-between px-3 shrink-0">
@@ -201,15 +208,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           title="SiriusOS Home"
         >
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px]">
-            <svg width="16" height="16" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                d="M16 5L19 13L27 16L19 19L16 27L13 19L5 16L13 13L16 5Z"
-                stroke="var(--accent-primary)"
-                strokeWidth="2.2"
-                strokeLinejoin="round"
-              />
-              <circle cx="16" cy="16" r="2.2" fill="var(--text-primary)" />
-            </svg>
+            <SiriusCelestialMark size={17} ambientRing />
           </span>
           {!compact && (
             <span className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)] truncate">
@@ -266,17 +265,23 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                       title={compact ? item.label : undefined}
                       className={`relative flex items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-[13px] transition-colors duration-150 ${
                         active
-                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                          ? 'text-[var(--text-primary)] font-medium'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       } ${compact ? 'justify-center px-0 py-1.5' : ''}`}
                     >
-                      {active && !compact && (
-                        <span
+                      {active && (
+                        <motion.span
+                          layoutId={mobile ? 'sirius-nav-indicator-mobile' : 'sirius-nav-indicator'}
+                          transition={MOTION_SPRINGS.navIndicator}
                           aria-hidden="true"
-                          className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--accent-primary)]"
-                        />
+                          className="pointer-events-none absolute inset-0 rounded-[6px] bg-[var(--bg-active)]"
+                        >
+                          {!compact && (
+                            <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--accent-primary)]" />
+                          )}
+                        </motion.span>
                       )}
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                         <span
                           className={
                             active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
@@ -287,7 +292,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                         {!compact && <span className="truncate">{item.label}</span>}
                       </span>
                       {!compact && item.badge !== undefined && item.badge > 0 && (
-                        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <span className="relative z-10 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
                           {item.badge}
                         </span>
                       )}

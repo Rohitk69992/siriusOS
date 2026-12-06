@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Download,
   Edit2,
@@ -48,6 +49,11 @@ export function DigitalLibraryPage() {
   const [kindFilter, setKindFilter] = useState<FileKind | 'all'>('all');
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    completed: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
 
   const [activeAttachment, setActiveAttachment] = useState<Attachment | null>(null);
   const [activeBlob, setActiveBlob] = useState<Blob | null>(null);
@@ -91,7 +97,10 @@ export function DigitalLibraryPage() {
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    for (const file of Array.from(files)) {
+    const list = Array.from(files);
+    for (let idx = 0; idx < list.length; idx += 1) {
+      const file = list[idx];
+      setUploadProgress({ completed: idx, total: list.length, fileName: file.name });
       if (file.size > MAX_PROTOTYPE_FILE_BYTES) {
         pushToast({
           title: 'File exceeds prototype limit',
@@ -102,6 +111,7 @@ export function DigitalLibraryPage() {
       }
       try {
         const res = await uploadFile.mutateAsync(file);
+        setUploadProgress({ completed: idx + 1, total: list.length, fileName: file.name });
         if (res.duplicateOf) {
           pushToast({
             title: `Uploaded "${res.attachment.name}"`,
@@ -119,6 +129,7 @@ export function DigitalLibraryPage() {
         });
       }
     }
+    setUploadProgress(null);
   };
 
   const openPreview = async (att: Attachment) => {
@@ -228,14 +239,45 @@ export function DigitalLibraryPage() {
           setIsDragging(false);
           void handleUploadFiles(e.dataTransfer.files);
         }}
-        className={`rounded-[8px] border border-dashed px-4 py-3.5 text-center text-xs transition-colors ${
+        className={`rounded-[8px] border border-dashed px-4 py-3.5 text-center text-xs transition-[border-color,background-color,transform] duration-[var(--motion-duration-base)] ${
           isDragging
-            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+            ? 'scale-[1.005] border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)] hover:border-[var(--border-primary)]'
         }`}
       >
         Drop PDFs, images, Markdown, or documents here to store locally (50 MB max per file)
       </div>
+
+      {/* Transient upload progress indicator */}
+      <AnimatePresence>
+        {uploadProgress && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-1.5 py-1 text-xs">
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span className="truncate">Storing {uploadProgress.fileName}…</span>
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  {uploadProgress.completed}/{uploadProgress.total}
+                </span>
+              </div>
+              <div className="h-[3px] w-full rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--accent-primary)] transition-[width] duration-[var(--motion-duration-base)]"
+                  style={{
+                    width: `${Math.round(
+                      ((uploadProgress.completed + 0.5) / Math.max(1, uploadProgress.total)) * 100,
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Search and filter controls */}
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
