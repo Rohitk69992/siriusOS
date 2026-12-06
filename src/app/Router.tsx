@@ -1,0 +1,225 @@
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AppShell } from '@/components/layout/AppShell';
+import { Card } from '@/components/ui/Card';
+import { Skeleton } from '@/components/ui/Feedback';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { ErrorBoundary } from './ErrorBoundary';
+
+const HomePage = lazy(() =>
+  import('@/features/dashboard/HomePage').then((m) => ({ default: m.HomePage })),
+);
+const TodayPage = lazy(() =>
+  import('@/features/dashboard/TodayPage').then((m) => ({ default: m.TodayPage })),
+);
+const FavoritesPage = lazy(() =>
+  import('@/features/dashboard/FavoritesPage').then((m) => ({ default: m.FavoritesPage })),
+);
+const RecentActivityPage = lazy(() =>
+  import('@/features/dashboard/RecentActivityPage').then((m) => ({
+    default: m.RecentActivityPage,
+  })),
+);
+const InboxPage = lazy(() =>
+  import('@/features/inbox/InboxPage').then((m) => ({ default: m.InboxPage })),
+);
+const KnowledgeVaultPage = lazy(() =>
+  import('@/features/resources/KnowledgeVaultPage').then((m) => ({
+    default: m.KnowledgeVaultPage,
+  })),
+);
+const ResourceDetailPage = lazy(() =>
+  import('@/features/resources/ResourceDetailPage').then((m) => ({
+    default: m.ResourceDetailPage,
+  })),
+);
+const NotesPage = lazy(() =>
+  import('@/features/notes/NotesPage').then((m) => ({ default: m.NotesPage })),
+);
+const DigitalLibraryPage = lazy(() =>
+  import('@/features/library/DigitalLibraryPage').then((m) => ({
+    default: m.DigitalLibraryPage,
+  })),
+);
+const KnowledgeGraphPage = lazy(() =>
+  import('@/features/knowledge-graph/KnowledgeGraphPage').then((m) => ({
+    default: m.KnowledgeGraphPage,
+  })),
+);
+const DatabasesPage = lazy(() =>
+  import('@/features/databases/DatabasesPage').then((m) => ({ default: m.DatabasesPage })),
+);
+const TasksPage = lazy(() =>
+  import('@/features/tasks/TasksPage').then((m) => ({ default: m.TasksPage })),
+);
+const ProjectsPage = lazy(() =>
+  import('@/features/projects/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectWorkspacePage = lazy(() =>
+  import('@/features/projects/ProjectWorkspacePage').then((m) => ({
+    default: m.ProjectWorkspacePage,
+  })),
+);
+const CalendarPage = lazy(() =>
+  import('@/features/calendar/CalendarPage').then((m) => ({ default: m.CalendarPage })),
+);
+const FocusPage = lazy(() =>
+  import('@/features/focus/FocusPage').then((m) => ({ default: m.FocusPage })),
+);
+const LearningOSPage = lazy(() =>
+  import('@/features/learning/LearningOSPage').then((m) => ({ default: m.LearningOSPage })),
+);
+const RevisionCentrePage = lazy(() =>
+  import('@/features/revision/RevisionCentrePage').then((m) => ({
+    default: m.RevisionCentrePage,
+  })),
+);
+const SkillsPage = lazy(() =>
+  import('@/features/revision/SkillsPage').then((m) => ({ default: m.SkillsPage })),
+);
+const GoalsPage = lazy(() =>
+  import('@/features/goals/GoalsPage').then((m) => ({ default: m.GoalsPage })),
+);
+const AnalyticsPage = lazy(() =>
+  import('@/features/analytics/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+);
+const ReviewPage = lazy(() =>
+  import('@/features/analytics/ReviewPage').then((m) => ({ default: m.ReviewPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const StorageAndDataPage = lazy(() =>
+  import('@/features/storage/StorageAndDataPage').then((m) => ({
+    default: m.StorageAndDataPage,
+  })),
+);
+const TrashPage = lazy(() =>
+  import('@/features/trash/TrashPage').then((m) => ({ default: m.TrashPage })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-10 w-64" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const unlocked = useAuthStore((s) => s.unlocked);
+  const location = useLocation();
+  if (!unlocked) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+  return <>{children}</>;
+}
+
+function PublicOnlyLogin() {
+  const unlocked = useAuthStore((s) => s.unlocked);
+  if (unlocked) {
+    return <Navigate to="/" replace />;
+  }
+  return <LoginPage />;
+}
+
+function NotFoundPage() {
+  return (
+    <Card className="space-y-2 max-w-md mx-auto mt-10">
+      <h1 className="text-lg font-semibold">Page not found</h1>
+      <p className="text-xs text-[var(--text-secondary)]">
+        The requested SiriusOS route does not exist.
+      </p>
+      <Link to="/" className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
+        Return to Command Centre →
+      </Link>
+    </Card>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="/login" element={<PublicOnlyLogin />} />
+
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <AppShell />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<HomePage />} />
+            <Route path="inbox" element={<InboxPage />} />
+            <Route path="today" element={<TodayPage />} />
+            <Route path="favorites" element={<FavoritesPage />} />
+            <Route path="activity" element={<RecentActivityPage />} />
+
+            <Route path="knowledge/vault" element={<KnowledgeVaultPage />} />
+            <Route path="knowledge/vault/:resourceId" element={<ResourceDetailPage />} />
+            <Route path="knowledge/notes" element={<NotesPage />} />
+            <Route path="knowledge/notes/:noteId" element={<NotesPage />} />
+            <Route path="knowledge/library" element={<DigitalLibraryPage />} />
+            <Route path="knowledge/graph" element={<KnowledgeGraphPage />} />
+            <Route path="knowledge/databases" element={<DatabasesPage />} />
+
+            <Route path="execution/tasks" element={<TasksPage />} />
+            <Route path="execution/projects" element={<ProjectsPage />} />
+            <Route path="execution/projects/:projectId" element={<ProjectWorkspacePage />} />
+            <Route path="execution/calendar" element={<CalendarPage />} />
+            <Route path="execution/focus" element={<FocusPage />} />
+
+            <Route path="learning" element={<LearningOSPage />} />
+            <Route path="learning/revision" element={<RevisionCentrePage />} />
+            <Route path="learning/skills" element={<SkillsPage />} />
+            <Route path="learning/goals" element={<GoalsPage />} />
+
+            <Route path="insights/analytics" element={<AnalyticsPage />} />
+            <Route path="insights/review/weekly" element={<ReviewPage period="weekly" />} />
+            <Route path="insights/review/monthly" element={<ReviewPage period="monthly" />} />
+
+            <Route path="system/settings" element={<SettingsPage />} />
+            <Route
+              path="system/settings/appearance"
+              element={<SettingsPage defaultTab="appearance" />}
+            />
+            <Route
+              path="system/settings/preferences"
+              element={<SettingsPage defaultTab="workspace" />}
+            />
+            <Route
+              path="system/settings/shortcuts"
+              element={<SettingsPage defaultTab="shortcuts" />}
+            />
+            <Route
+              path="system/settings/security"
+              element={<SettingsPage defaultTab="security" />}
+            />
+            <Route path="system/storage" element={<StorageAndDataPage />} />
+            <Route
+              path="system/import-export"
+              element={<StorageAndDataPage defaultTab="import-export" />}
+            />
+            <Route path="system/backup" element={<StorageAndDataPage defaultTab="backup" />} />
+            <Route path="system/trash" element={<TrashPage />} />
+
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+export function Router() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}

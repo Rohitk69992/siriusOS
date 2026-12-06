@@ -1,0 +1,392 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { buildSamplePdfBytes } from '../../src/test/samplePdf';
+
+async function unlockWorkspace(page: Page) {
+  await page.goto('/login');
+  await expect(page.getByText('Owner Access')).toBeVisible();
+  await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+  await page.getByRole('button', { name: /unlock workspace/i }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+
+function navLink(page: Page, name: string | RegExp) {
+  return page.locator('aside[aria-label="Primary navigation"]').getByRole('link', {
+    name,
+    exact: typeof name === 'string',
+  });
+}
+
+test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () => {
+  test('1. Fresh empty workspace starts at zero counters and all empty modules render safely', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    await page.goto('/knowledge/vault');
+    await expect(page).toHaveURL(/\/login/);
+
+    const navTiming = await page.evaluate(() => {
+      const entry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      return entry ? Math.round(entry.loadEventEnd - entry.startTime) : null;
+    });
+    console.log('Measured initial page loadEventEnd (ms):', navTiming);
+
+    await page.getByLabel('Workspace Passcode').fill('wrong-pass');
+    await page.getByRole('button', { name: /unlock workspace/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/invalid passcode/i);
+
+    await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+    await page.getByRole('button', { name: /unlock workspace/i }).click();
+    await expect(page).toHaveURL(/\/knowledge\/vault/);
+    await expect(page.getByText('Your resource library is empty.')).toBeVisible();
+
+    // Navigate to Home and confirm all counters are zero and empty states render
+    await navLink(page, 'Home').click();
+    await expect(page.getByText('No tasks for today.')).toBeVisible();
+    await expect(page.getByText('Your resource library is empty.')).toBeVisible();
+    await expect(page.getByText('0 / 0 completed')).toBeVisible();
+
+    // Verify all empty modules render cleanly with 0 crashes
+    await navLink(page, 'Inbox').click();
+    await expect(page.getByText('Your inbox is empty')).toBeVisible();
+
+    await navLink(page, 'Notes').click();
+    await expect(page.getByText("You haven't created any notes yet.")).toBeVisible();
+
+    await navLink(page, 'Digital Library').click();
+    await expect(page.getByText('No documents uploaded.')).toBeVisible();
+
+    await navLink(page, 'Knowledge Graph').click();
+    await expect(
+      page.getByText('Create and connect your notes to begin building your knowledge graph.'),
+    ).toBeVisible();
+
+    await navLink(page, 'Projects').click();
+    await expect(page.getByText("You haven't created any projects.")).toBeVisible();
+
+    await navLink(page, 'Learning OS').click();
+    await expect(page.getByText('No learning tracks created.')).toBeVisible();
+
+    await navLink(page, 'Analytics').click();
+    await expect(page.getByText('Not enough activity to display insights.')).toBeVisible();
+
+    await navLink(page, 'Favorites').click();
+    await expect(page.getByText('No items have been added to your favorites.')).toBeVisible();
+
+    await navLink(page, 'Recent Activity').click();
+    await expect(
+      page.getByText('Your recent activity will appear here as you use SiriusOS.'),
+    ).toBeVisible();
+
+    // Reload and confirm no demo content regenerates
+    await page.reload();
+    await navLink(page, 'Home').click();
+    await expect(page.getByText('0 / 0 completed')).toBeVisible();
+
+    // Logout locks session
+    await page.getByRole('button', { name: /lock workspace/i }).click();
+    await expect(page).toHaveURL(/\/login/);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('2. Resource workflow: collection, tags, duplicate guard, edit, favorite, delete & restore', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    await navLink(page, 'Knowledge Vault').click();
+    await expect(page.getByText('Your resource library is empty.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'New collection' }).click();
+    await page.getByLabel('Collection Name').fill('Distributed Systems');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByText('Distributed Systems')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Save resource' }).click();
+    const resModal = page.getByRole('dialog');
+    await resModal.getByLabel('Original URL').fill('javascript:alert(1)');
+    await resModal.getByRole('button', { name: 'Save Resource' }).click();
+    await expect(resModal.getByRole('alert')).toContainText(/unsafe url scheme/i);
+
+    await resModal.getByLabel('Original URL').fill('https://raft.github.io/');
+    await resModal.getByLabel('Title').fill('The Raft Consensus Algorithm');
+    await resModal.getByLabel('Collection').selectOption({ label: 'Distributed Systems' });
+    await resModal.getByLabel('New tag name').fill('consensus');
+    await resModal.getByRole('button', { name: 'Add', exact: true }).click();
+    await resModal.getByRole('button', { name: 'Save Resource' }).click();
+
+    await expect(page.getByRole('link', { name: 'The Raft Consensus Algorithm' })).toBeVisible();
+
+    // Reload to verify newly saved URL and collection persist
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'The Raft Consensus Algorithm' })).toBeVisible();
+    await expect(page.getByText('Distributed Systems').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add Resource' }).click();
+    const dupModal = page.getByRole('dialog');
+    await dupModal.getByLabel('Original URL').fill('https://raft.github.io/?utm_source=test');
+    await dupModal.getByRole('button', { name: 'Save Resource' }).click();
+    await expect(dupModal.getByRole('alert')).toContainText(/duplicate url/i);
+    await dupModal.getByRole('button', { name: 'Cancel' }).click();
+
+    await page.getByLabel('Search Knowledge Vault').fill('Raft');
+    await page.getByRole('link', { name: 'The Raft Consensus Algorithm' }).click();
+    await expect(page).toHaveURL(/\/knowledge\/vault\//);
+
+    await page.getByLabel('Title').fill('Raft Consensus Specification');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await page.getByRole('button', { name: 'Favorite' }).click();
+
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await expect(page).toHaveURL(/\/knowledge\/vault$/);
+
+    await navLink(page, /^Trash/).click();
+    await expect(page.getByText('Raft Consensus Specification')).toBeVisible();
+    await page.getByRole('button', { name: 'Restore' }).first().click();
+    await navLink(page, 'Knowledge Vault').click();
+    await expect(page.getByRole('link', { name: 'Raft Consensus Specification' })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('3. Document workflow: Tiptap formatting, code block, wiki-link backlink, and reload persistence', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    await navLink(page, 'Notes').click();
+    await expect(page.getByText("You haven't created any notes yet.")).toBeVisible();
+
+    await page.getByRole('button', { name: 'Create note' }).click();
+    await page.getByLabel('Note title').fill('Target Concept Page');
+    await page.waitForTimeout(600);
+
+    await page.getByRole('button', { name: 'New Page' }).click();
+    await page.getByLabel('Note title').fill('Source Analysis Note');
+    await page.waitForTimeout(550);
+
+    const editor = page.locator('[aria-label="Note document editor"]');
+    await editor.click();
+    await page.keyboard.type('Analyzing consensus safety properties.');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Code Block' }).click();
+    await page.keyboard.type('const leaderEpoch = 42;');
+    await page.keyboard.press('Enter');
+
+    await page.getByRole('button', { name: 'Link Internal Page ([[' }).click();
+    await page.getByPlaceholder('Search or create page...').fill('Target Concept Page');
+    await page
+      .locator('[aria-label="Insert internal page link"] button')
+      .filter({ hasText: 'Target Concept Page' })
+      .first()
+      .click();
+
+    await page.waitForTimeout(650);
+
+    await page.getByRole('button', { name: 'Target Concept Page', exact: true }).first().click();
+    await expect(page.getByText('Source Analysis Note').first()).toBeVisible();
+    await expect(page.getByText(/Backlinks \(1\)/i)).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByLabel('Note title')).toHaveValue('Target Concept Page');
+    await expect(page.getByText(/Backlinks \(1\)/i)).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('4. File workflow: upload real PDF, render via PDF.js, turn pages, reload & verify', async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    await navLink(page, 'Digital Library').click();
+    await expect(page.getByText('No documents uploaded.')).toBeVisible();
+
+    const pdfPath = path.join(testInfo.outputDir, 'e2e-multi-page.pdf');
+    await fs.mkdir(testInfo.outputDir, { recursive: true });
+    await fs.writeFile(
+      pdfPath,
+      buildSamplePdfBytes([
+        'E2E Test PDF — Page One\nSiriusOS Local IndexedDB PDF Persistence',
+        'E2E Test PDF — Page Two\nVerified PDF.js Canvas Navigation',
+      ]),
+    );
+
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles(pdfPath);
+
+    await expect(page.getByRole('heading', { name: 'e2e-multi-page.pdf' })).toBeVisible();
+
+    const card = page
+      .locator('div', { has: page.getByRole('heading', { name: 'e2e-multi-page.pdf' }) })
+      .filter({ has: page.getByRole('button', { name: 'Read PDF' }) })
+      .last();
+    await card.getByRole('button', { name: 'Read PDF' }).click();
+
+    await expect(page.getByText('1 / 2')).toBeVisible({ timeout: 10_000 });
+    await page.locator('canvas').waitFor({ state: 'visible' });
+
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('2 / 2')).toBeVisible();
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('e2e-multi-page.pdf');
+
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'e2e-multi-page.pdf' })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('5. Task & Project workflow: create user project, create task, move Kanban stage, complete & check metrics', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    // Create a user project from scratch
+    await navLink(page, 'Projects').click();
+    await expect(page.getByText("You haven't created any projects.")).toBeVisible();
+    await page.getByRole('button', { name: 'New project' }).first().click();
+    const projModal = page.getByRole('dialog');
+    await projModal.getByLabel('Project Name').fill('My Personal Research Project');
+    await projModal.getByRole('button', { name: 'Create Project' }).click();
+    await expect(page.getByRole('link', { name: 'My Personal Research Project' })).toBeVisible();
+
+    // Create task and assign to the newly created user project
+    await navLink(page, 'Tasks').click();
+    await expect(page.getByText('No tasks created yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'Create task' }).click();
+    const taskModal = page.getByRole('dialog');
+    await taskModal.getByLabel('Task Title').fill('Benchmark IndexedDB query time');
+    await taskModal.getByLabel('Priority', { exact: true }).selectOption('urgent');
+    await taskModal.getByLabel('Project').selectOption({ label: 'My Personal Research Project' });
+    await taskModal.getByRole('button', { name: 'Create Task' }).click();
+
+    await expect(page.getByText('Benchmark IndexedDB query time')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Kanban Board' }).click();
+    const stageSelect = page.getByLabel('Move "Benchmark IndexedDB query time" to column');
+    await stageSelect.selectOption('in_progress');
+    await stageSelect.selectOption('done');
+
+    await navLink(page, 'Home').click();
+    await expect(page.getByText('1 / 1 completed')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('6. Backup & Restore workflow: export user ZIP, clear workspace, restore ZIP & verify data + files', async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    // Create a user resource
+    await navLink(page, 'Knowledge Vault').click();
+    await page.getByRole('button', { name: 'Save resource' }).click();
+    const resModal = page.getByRole('dialog');
+    await resModal.getByLabel('Original URL').fill('https://vitest.dev/guide/');
+    await resModal.getByLabel('Title').fill('Vitest Guide Backup Marker');
+    await resModal.getByRole('button', { name: 'Save Resource' }).click();
+    await expect(page.getByRole('link', { name: 'Vitest Guide Backup Marker' })).toBeVisible();
+
+    // Upload a user PDF
+    await navLink(page, 'Digital Library').click();
+    const pdfPath = path.join(testInfo.outputDir, 'user-backup-doc.pdf');
+    await fs.mkdir(testInfo.outputDir, { recursive: true });
+    await fs.writeFile(pdfPath, buildSamplePdfBytes(['User Backup PDF Page 1']));
+    await page.locator('input[type="file"]').first().setInputFiles(pdfPath);
+    await expect(page.getByRole('heading', { name: 'user-backup-doc.pdf' })).toBeVisible();
+
+    // Export complete ZIP backup
+    await navLink(page, 'Storage & Backup').click();
+    await page.getByRole('tab', { name: /Backup & Restore/i }).click();
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Download Full Backup/i }).click();
+    const dl = await downloadPromise;
+    const backupPath = path.join(testInfo.outputDir, 'exported-backup.zip');
+    await dl.saveAs(backupPath);
+
+    // Clear workspace completely
+    await page.getByRole('tab', { name: /Storage Overview/i }).click();
+    await page.getByRole('button', { name: 'Clear Entire Workspace' }).click();
+    await page.getByRole('button', { name: 'Clear Everything' }).click();
+
+    // Restore from ZIP backup
+    await page.getByRole('tab', { name: /Backup & Restore/i }).click();
+    const zipInput = page.locator('input[accept*=".zip"]');
+    await zipInput.setInputFiles(backupPath);
+    await expect(page.getByText(/Valid SiriusOS Backup Archive/i)).toBeVisible();
+    await page.getByRole('button', { name: /Confirm & Restore Backup/i }).click();
+    await page.getByRole('button', { name: 'Execute Restore' }).click();
+
+    await navLink(page, 'Knowledge Vault').click();
+    await expect(page.getByRole('link', { name: 'Vitest Guide Backup Marker' })).toBeVisible();
+    await navLink(page, 'Digital Library').click();
+    await expect(page.getByRole('heading', { name: 'user-backup-doc.pdf' })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('7. Responsive layouts (Desktop, Tablet, Mobile) and Light/Dark theme verification', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await unlockWorkspace(page);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('aside[aria-label="Primary navigation"]')).toBeVisible();
+    const desktopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(desktopOverflow).toBe(false);
+
+    await page.getByRole('button', { name: /Switch to Light theme/i }).click();
+    await expect(page.locator('html')).toHaveClass(/light/);
+    await page.getByRole('button', { name: /Switch to Midnight Dark theme/i }).click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await navLink(page, 'Tasks').click();
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+    const tabletOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(tabletOverflow).toBe(false);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await expect(page.locator('aside[aria-label="Primary navigation"]').last()).toBeVisible();
+    await navLink(page, 'Knowledge Vault').last().click();
+    await expect(page.getByRole('heading', { name: 'Knowledge Vault' })).toBeVisible();
+
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(mobileOverflow).toBe(false);
+
+    expect(errors).toEqual([]);
+  });
+});

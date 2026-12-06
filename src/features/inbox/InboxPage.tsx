@@ -1,0 +1,525 @@
+import { useState } from 'react';
+import {
+  Archive,
+  BookmarkPlus,
+  CheckSquare,
+  ClipboardPaste,
+  FileText,
+  FileUp,
+  Inbox as InboxIcon,
+  Layers,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/Feedback';
+import { NativeSelect, Textarea } from '@/components/ui/Input';
+import { Checkbox } from '@/components/ui/Primitives';
+import {
+  useWorkspaceMutation,
+  useWorkspacePreferences,
+  useWorkspaceSnapshot,
+} from '@/hooks/useWorkspaceData';
+import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useUIStore } from '@/stores/useUIStore';
+import { formatTimestamp, getTodayDateKey } from '@/utils/dates';
+import {
+  detectPlatformAndType,
+  extractUrlsFromText,
+  normalizeUrlForDedupe,
+  validateSafeUrl,
+} from '@/utils/url';
+
+export function InboxPage() {
+  const { data: snapshot } = useWorkspaceSnapshot();
+  const { data: prefs } = useWorkspacePreferences();
+  const pushToast = useUIStore((s) => s.pushToast);
+
+  const [captureInput, setCaptureInput] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [targetCollectionId, setTargetCollectionId] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const [showProcessed, setShowProcessed] = useState(false);
+
+  const createInbox = useWorkspaceMutation((p: Parameters<typeof workspaceService.createInboxItem>[0]) =>
+    workspaceService.createInboxItem(p),
+  );
+  const updateInbox = useWorkspaceMutation(
+    ({ id, patch }: { id: string; patch: Parameters<typeof workspaceService.updateInboxItem>[1] }) =>
+      workspaceService.updateInboxItem(id, patch),
+  );
+  const deleteInbox = useWorkspaceMutation((id: string) => workspaceService.softDeleteInboxItem(id));
+  const restoreEntity = useWorkspaceMutation((id: string) =>
+    workspaceService.restoreEntity('inbox', id),
+  );
+  const createResource = useWorkspaceMutation((p: Parameters<typeof workspaceService.createResource>[0]) =>
+    workspaceService.createResource(p),
+  );
+  const createNote = useWorkspaceMutation((p: Parameters<typeof workspaceService.createNote>[0]) =>
+    workspaceService.createNote(p),
+  );
+  const createTask = useWorkspaceMutation((p: Parameters<typeof workspaceService.createTask>[0]) =>
+    workspaceService.createTask(p),
+  );
+  const uploadFile = useWorkspaceMutation((file: File) =>
+    workspaceService.uploadFile(file, { collectionId: targetCollectionId || null }),
+  );
+
+  if (!snapshot) return null;
+
+  const tz = prefs?.timezone ?? 'Asia/Kolkata';
+  const df = prefs?.dateFormat ?? 'DD MMM YYYY';
+  const collections = snapshot.collections.filter((c) => !c.deletedAt && !c.archivedAt);
+  const existingUrlSet = new Set(
+    snapshot.resources.filter((r) => !r.deletedAt).map((r) => r.normalizedUrl),
+  );
+
+  const visibleItems = snapshot.inbox.filter(
+    (item) =>
+      !item.deletedAt &&
+      !item.archivedAt &&
+      (showProcessed ? true : item.status === 'unprocessed'),
+  );
+
+  const handleCaptureSubmit = async (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean) return;
+
+    const urls = extractUrlsFromText(clean);
+    if (urls.length > 0) {
+      let duplicates = 0;
+      for (const u of urls) {
+        const norm = normalizeUrlForDedupe(u);
+        if (existingUrlSet.has(norm)) duplicates += 1;
+        const det = detectPlatformAndType(u);
+        await createInbox.mutateAsync({
+          kind: 'url',
+          title: det.suggestedTitle,
+          content: u,
+          url: u,
+          sourcePlatform: det.platform,
+          status: 'unprocessed',
+        });
+      }
+      pushToast({
+        title: `Captured ${urls.length} link(s) to Inbox`,
+        description:
+          duplicates > 0 ? `${duplicates} already exist in Knowledge Vault.` : undefined,
+        variant: duplicates > 0 ? 'warning' : 'success',
+      });
+    } else {
+      await createInbox.mutateAsync({
+        kind: 'note',
+        title: clean.split('\n')[0].slice(0, 80),
+        content: clean,
+        status: 'unprocessed',
+      });
+      pushToast({ title: 'Captured item to Inbox', variant: 'success' });
+    }
+    setCaptureInput('');
+  };
+
+  const handlePasteFromClipboard = async () => {
+    if (!navigator.clipboard?.readText) {
+      pushToast({
+        title: 'Clipboard API unavailable',
+        description: 'Paste directly into the capture field below.',
+        variant: 'info',
+      });
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        pushToast({ title: 'Clipboard is empty', variant: 'info' });
+        return;
+      }
+      setCaptureInput((prev) => (prev ? `${prev}\n${text}` : text));
+    } catch {
+      pushToast({
+        title: 'Clipboard permission denied',
+        description: 'Use Ctrl+V inside the capture box.',
+        variant: 'warning',
+      });
+    }
+  };
+
+  const handleFilesDrop = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    for (const file of Array.from(files)) {
+      const uploaded = await uploadFile.mutateAsync(file);
+      await createInbox.mutateAsync({
+        kind: 'file_ref',
+        title: uploaded.attachment.name,
+        content: `Uploaded ${uploaded.attachment.fileKind} (${uploaded.attachment.sizeBytes} bytes)`,
+        attachmentId: uploaded.attachment.id,
+        status: 'unprocessed',
+      });
+    }
+    pushToast({ title: `Uploaded ${files.length} file(s) and queued in Inbox`, variant: 'success' });
+  };
+
+  const convertToResource = async (itemId: string) => {
+    const item = snapshot.inbox.find((i) => i.id === itemId);
+    if (!item) return;
+    const rawUrl = item.url ?? extractUrlsFromText(item.content)[0];
+    if (!rawUrl) {
+      pushToast({ title: 'No valid URL found on this item', variant: 'warning' });
+      return;
+    }
+    const check = validateSafeUrl(rawUrl);
+    if (!check.valid || !check.url || !check.normalizedUrl) {
+      pushToast({ title: check.error ?? 'Invalid URL', variant: 'error' });
+      return;
+    }
+    const det = detectPlatformAndType(check.url);
+    const created = await createResource.mutateAsync({
+      title: item.title || det.suggestedTitle,
+      url: check.url,
+      normalizedUrl: check.normalizedUrl,
+      contentType: det.contentType,
+      sourcePlatform: det.platform,
+      description: '',
+      personalNotes: item.content !== check.url ? item.content : '',
+      keyTakeaways: '',
+      reasonForSaving: 'Triaged from Inbox',
+      collectionId: targetCollectionId || null,
+      tagIds: [],
+      priority: 'medium',
+      status: 'unread',
+      favorite: false,
+      pinned: false,
+      relatedNoteIds: [],
+      relatedTaskIds: [],
+      relatedProjectIds: [],
+      relatedTopicIds: [],
+      attachmentIds: item.attachmentId ? [item.attachmentId] : [],
+    });
+    await updateInbox.mutateAsync({
+      id: item.id,
+      patch: { status: 'processed', convertedTo: { type: 'resource', id: created.id } },
+    });
+    pushToast({ title: 'Moved to Knowledge Vault', variant: 'success' });
+  };
+
+  const convertToTask = async (itemId: string) => {
+    const item = snapshot.inbox.find((i) => i.id === itemId);
+    if (!item) return;
+    const today = getTodayDateKey(tz);
+    const task = await createTask.mutateAsync({
+      title: item.title || item.content.slice(0, 70),
+      description: item.content,
+      status: 'todo',
+      priority: 'medium',
+      dueDate: today,
+      scheduledDate: today,
+      subtasks: [],
+      dependencyIds: [],
+      projectId: null,
+      goalId: null,
+      learningTopicId: null,
+      resourceIds: [],
+      noteIds: [],
+      tagIds: [],
+      pinnedToday: false,
+      sortOrder: 0,
+    });
+    await updateInbox.mutateAsync({
+      id: item.id,
+      patch: { status: 'processed', convertedTo: { type: 'task', id: task.id } },
+    });
+    pushToast({ title: 'Converted to Task', variant: 'success' });
+  };
+
+  const convertToNote = async (itemId: string) => {
+    const item = snapshot.inbox.find((i) => i.id === itemId);
+    if (!item) return;
+    const note = await createNote.mutateAsync({
+      title: item.title || 'Inbox Note',
+      contentHtml: `<p>${item.content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
+      plainText: item.content,
+      parentId: null,
+      sortOrder: 0,
+      collectionId: targetCollectionId || null,
+      tagIds: [],
+      linkedNoteIds: [],
+      linkedResourceIds: [],
+      linkedProjectIds: [],
+      linkedTopicIds: [],
+      attachmentIds: item.attachmentId ? [item.attachmentId] : [],
+      revisions: [],
+      favorite: false,
+      pinned: false,
+    });
+    await updateInbox.mutateAsync({
+      id: item.id,
+      patch: { status: 'processed', convertedTo: { type: 'note', id: note.id } },
+    });
+    pushToast({ title: 'Converted to Note', variant: 'success' });
+  };
+
+  const handleBulkConvertResources = async () => {
+    for (const id of selectedIds) {
+      const item = snapshot.inbox.find((x) => x.id === id);
+      if (item && (item.url || extractUrlsFromText(item.content).length > 0)) {
+        await convertToResource(id).catch(() => undefined);
+      }
+    }
+    setSelectedIds([]);
+  };
+
+  const handleBulkDelete = async () => {
+    const deletedCopy = [...selectedIds];
+    for (const id of deletedCopy) {
+      await deleteInbox.mutateAsync(id);
+    }
+    setSelectedIds([]);
+    pushToast({
+      title: `Moved ${deletedCopy.length} item(s) to Trash`,
+      variant: 'info',
+      actionLabel: 'Undo',
+      onAction: () => {
+        void Promise.all(deletedCopy.map((id) => restoreEntity.mutateAsync(id)));
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+        <div>
+          <h1 className="text-[24px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <InboxIcon className="w-5 h-5 text-[var(--accent-primary)]" />
+            Inbox
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Capture first, organize later. Paste links, thoughts, tasks, or drop files.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={showProcessed ? 'secondary' : 'ghost'}
+            onClick={() => setShowProcessed((v) => !v)}
+          >
+            {showProcessed ? 'Hide processed' : 'Show processed'}
+          </Button>
+        </div>
+      </div>
+
+      {/* Frictionless capture box + Dropzone */}
+      <Card
+        className={`space-y-3 transition-colors ${
+          isDragging ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]' : ''
+        }`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          void handleFilesDrop(e.dataTransfer.files);
+        }}
+      >
+        <Textarea
+          label="Universal Capture"
+          rows={3}
+          placeholder="Paste one or multiple URLs (YouTube, GitHub, arXiv, LinkedIn), quick notes, or drag & drop local files here…"
+          value={captureInput}
+          onChange={(e) => setCaptureInput(e.target.value)}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ClipboardPaste className="w-3.5 h-3.5" />}
+              onClick={() => void handlePasteFromClipboard()}
+            >
+              Paste Clipboard
+            </Button>
+            <label className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer">
+              <FileUp className="w-3.5 h-3.5" />
+              <span>Upload Files</span>
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                onChange={(e) => void handleFilesDrop(e.target.files)}
+              />
+            </label>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!captureInput.trim() || createInbox.isPending}
+            onClick={() => void handleCaptureSubmit(captureInput)}
+          >
+            Capture to Inbox
+          </Button>
+        </div>
+      </Card>
+
+      {/* Bulk triage controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-3 py-2">
+        <div className="flex items-center gap-2 text-xs">
+          <Checkbox
+            checked={visibleItems.length > 0 && selectedIds.length === visibleItems.length}
+            onCheckedChange={(checked) =>
+              setSelectedIds(checked ? visibleItems.map((i) => i.id) : [])
+            }
+            label={`Select all (${visibleItems.length})`}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <NativeSelect
+            aria-label="Target collection for triage"
+            value={targetCollectionId}
+            onChange={(e) => setTargetCollectionId(e.target.value)}
+          >
+            <option value="">Target collection: Unassigned</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </NativeSelect>
+          {selectedIds.length > 0 && (
+            <>
+              <Button
+                size="xs"
+                variant="secondary"
+                icon={<Layers className="w-3.5 h-3.5" />}
+                onClick={() => void handleBulkConvertResources()}
+              >
+                Save URLs to Vault ({selectedIds.length})
+              </Button>
+              <Button
+                size="xs"
+                variant="danger"
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+                onClick={() => void handleBulkDelete()}
+              >
+                Delete ({selectedIds.length})
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Inbox queue list */}
+      {visibleItems.length === 0 ? (
+        <EmptyState
+          icon={<InboxIcon className="w-5 h-5" />}
+          title="Your inbox is empty"
+          description="Paste links, jot notes, or drop local files in the capture area above to organize them later."
+        />
+      ) : (
+        <div className="space-y-2">
+          {visibleItems.map((item) => {
+            const hasUrl = Boolean(item.url || extractUrlsFromText(item.content).length > 0);
+            const normUrl = item.url ? normalizeUrlForDedupe(item.url) : '';
+            const isDup = Boolean(normUrl && existingUrlSet.has(normUrl));
+            const checked = selectedIds.includes(item.id);
+
+            return (
+              <Card key={item.id} padding="sm" className="space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="pt-0.5">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(val) =>
+                          setSelectedIds((prev) =>
+                            val ? [...prev, item.id] : prev.filter((x) => x !== item.id),
+                          )
+                        }
+                        ariaLabel={`Select ${item.title}`}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Badge variant="accent">{item.kind}</Badge>
+                        {item.sourcePlatform && <Badge>{item.sourcePlatform}</Badge>}
+                        {isDup && <Badge variant="warning">Already in Vault</Badge>}
+                        {item.status === 'processed' && <Badge variant="success">Processed</Badge>}
+                        <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                          {formatTimestamp(item.createdAt, tz, df)}
+                        </span>
+                      </div>
+                      <h3 className="text-[14px] font-medium text-[var(--text-primary)] break-words">
+                        {item.title}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] break-all">
+                        {item.content}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {hasUrl && (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        icon={<BookmarkPlus className="w-3.5 h-3.5" />}
+                        onClick={() => void convertToResource(item.id)}
+                      >
+                        To Vault
+                      </Button>
+                    )}
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      icon={<FileText className="w-3.5 h-3.5" />}
+                      onClick={() => void convertToNote(item.id)}
+                    >
+                      To Note
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      icon={<CheckSquare className="w-3.5 h-3.5" />}
+                      onClick={() => void convertToTask(item.id)}
+                    >
+                      To Task
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-label="Archive inbox item"
+                      icon={<Archive className="w-3.5 h-3.5" />}
+                      onClick={() =>
+                        updateInbox.mutate({
+                          id: item.id,
+                          patch: { archivedAt: new Date().toISOString() },
+                        })
+                      }
+                    />
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-label="Delete inbox item"
+                      icon={<Trash2 className="w-3.5 h-3.5 text-[var(--status-error)]" />}
+                      onClick={async () => {
+                        await deleteInbox.mutateAsync(item.id);
+                        pushToast({
+                          title: 'Moved item to Trash',
+                          variant: 'info',
+                          actionLabel: 'Undo',
+                          onAction: () => restoreEntity.mutate(item.id),
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
