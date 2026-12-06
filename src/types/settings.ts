@@ -14,6 +14,22 @@ export type TextScale = 'sm' | 'md' | 'lg';
 export type ResourceViewMode = 'list' | 'table' | 'gallery' | 'kanban';
 export type DateFormatOption = 'YYYY-MM-DD' | 'DD MMM YYYY' | 'MMM D, YYYY';
 
+export type UtilityWidgetId =
+  | 'compact_calendar'
+  | 'upcoming_schedule'
+  | 'focus_session'
+  | 'scratchpad'
+  | 'pinned_items'
+  | 'recent_files';
+
+export interface UtilityWidgetConfig {
+  id: UtilityWidgetId;
+  title: string;
+  visible: boolean;
+  order: number;
+  collapsed?: boolean;
+}
+
 export interface DashboardWidgetConfig {
   id:
     | 'priorities'
@@ -53,6 +69,11 @@ export interface WorkspacePreferences {
   timezone: string;
   dateFormat: DateFormatOption;
   dashboardWidgets: DashboardWidgetConfig[];
+  utilityRailCollapsed?: boolean;
+  utilityRailWidth?: number;
+  utilityRailWidgets?: UtilityWidgetConfig[];
+  quickScratchpad?: string;
+  quickScratchpadUpdatedAt?: string | null;
   pinnedItemRefs: Array<{ type: EntityType; id: string }>;
   shortcuts: Record<string, string>;
   revisionIntervalsDays: number[];

@@ -32,6 +32,7 @@ export function AppShell() {
   }, []);
 
   const hideSidebar = focusModeFullScreen || Boolean(prefs?.sidebarCollapsed);
+  const isHomeRoute = location.pathname === '/';
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -75,7 +76,9 @@ export function AppShell() {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <main
             id="main-workspace"
-            className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8 sm:py-7"
+            className={`flex-1 overflow-y-auto overflow-x-hidden ${
+              isHomeRoute ? 'px-4 py-5 sm:px-6 lg:px-7 sm:py-6' : 'px-4 py-5 sm:px-8 sm:py-7'
+            }`}
           >
             <motion.div
               key={location.pathname}
@@ -91,7 +94,7 @@ export function AppShell() {
                 duration: mode === 'off' ? 0 : mode === 'reduced' ? MOTION_DURATIONS.micro : MOTION_DURATIONS.base,
                 ease: MOTION_EASING.out,
               }}
-              className="mx-auto w-full max-w-[1160px]"
+              className={isHomeRoute ? 'w-full' : 'mx-auto w-full max-w-[1280px]'}
             >
               <Outlet />
             </motion.div>

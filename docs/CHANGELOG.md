@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] — Adaptive Hybrid Dashboard Refinement (2026-12-06)
+
+### Changed
+- **Adaptive Hybrid Home Architecture:** Removed the shell container cap on `/` (`src/components/layout/AppShell.tsx`) and refactored `HomePage.tsx` around `AdaptiveDashboardLayout.tsx` using a `ResizeObserver` over the actual available workspace width (`900px` dock threshold).
+- **Primary Workspace (`PrimaryWorkspace.tsx`, `InlineMetrics.tsx`):** Expanded the main Home column (`~70–75%` width when docked, `100%` when rail collapsed), added 5 clickable inline statistics (`Inbox`, `Resources`, `Notes`, `Pending Tasks`, `Due Revisions`), deduplicated Today's Priorities creation into a single inline creator, included Learning Topics and Resources in Continue Where You Left Off with full-filename tooltips, and added live Progress & Activity rows while hiding empty secondary metrics.
+- **Right Utility Rail (`UtilityRail.tsx` & Widgets):** Added a collapsible, drag-resizable (`272px–380px`, default `312px`) right command rail featuring `CompactCalendar`, `UpcomingAgenda`, shared `FocusWidget` (`useFocusStore` + circular SVG progress ring), autosaving `ScratchpadWidget` (with Note and Resource conversion), `PinnedItemsWidget` (Notes, Resources, Projects, Collections, Learning Tracks, Goals with ordering and unpinning), optional `RecentFilesWidget`, and unified customization in `DashboardCustomization.tsx`.
+- **Storage & Migration (`src/types/settings.ts`, `src/storage/migrations.ts`):** Extended `WorkspacePreferences` cleanly with `utilityRailCollapsed`, `utilityRailWidth`, `utilityRailWidgets`, `quickScratchpad`, and `quickScratchpadUpdatedAt` while migrating existing preferences safely without removing user data.
+
 ## [0.3.0] — Midnight Immersive Experience (2026-12-06)
 
 ### Added

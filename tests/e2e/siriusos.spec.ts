@@ -462,4 +462,74 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
 
     expect(errors).toEqual([]);
   });
+
+  test('9. Adaptive Hybrid Dashboard: two-column layout, utility rail widgets, scratchpad persistence, and viewports', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    await unlockWorkspace(page);
+    await navLink(page, 'Home').click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(300);
+
+    const rail = page.getByLabel('Home utility rail');
+    const metricsNav = page.getByLabel('Workspace statistics');
+    await expect(rail).toBeVisible();
+    await expect(metricsNav).toBeVisible();
+
+    const railBox = await rail.boundingBox();
+    const metricsBox = await metricsNav.boundingBox();
+    expect(railBox && metricsBox && railBox.x > metricsBox.x + 200).toBe(true);
+
+    // Calendar interaction
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await page.getByRole('button', { name: 'Previous month' }).click();
+
+    // Scratchpad persistence across reload + save as Note without auto-clearing
+    const pad = page.getByLabel('Quick scratchpad');
+    await pad.fill('Hybrid workspace E2E note test');
+    await pad.blur();
+    await expect(page.getByText(/Saved locally/i)).toBeVisible();
+
+    await page.getByRole('button', { name: /^Note$/i }).click();
+    await expect(page.getByText(/Saved "Hybrid workspace E2E note test"/i)).toBeVisible();
+    await expect(pad).toHaveValue('Hybrid workspace E2E note test');
+
+    // Focus timer controls
+    await page.getByRole('button', { name: 'Start focus timer' }).click();
+    await expect(page.getByRole('button', { name: 'Pause focus timer' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause focus timer' }).click();
+    await expect(page.getByRole('button', { name: 'Resume focus timer' })).toBeVisible();
+
+    // Collapse utility rail and confirm persistence across reload
+    await page.getByRole('button', { name: 'Collapse utility rail' }).click();
+    await expect(rail).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Show utility rail' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show utility rail' }).click();
+    await expect(rail).toBeVisible();
+
+    // Responsive check across desktop/laptop/tablet/mobile viewports
+    for (const vp of [
+      { width: 1920, height: 1080 },
+      { width: 1366, height: 768 },
+      { width: 1024, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(150);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow, `Expected no overflow at ${vp.width}x${vp.height}`).toBe(false);
+    }
+
+    expect(errors).toEqual([]);
+  });
 });

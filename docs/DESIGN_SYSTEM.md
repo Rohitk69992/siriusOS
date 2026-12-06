@@ -63,3 +63,15 @@ Uses neutral off-white canvas (`#F6F7F9`), crisp white sidebars/overlays (`#FFFF
   - `SiriusCelestialMark` (`src/components/shared/SiriusCelestialMark.tsx`): Minimalist inline SVG orbital brand mark in the Sidebar header and optional ambient accent on Home.
 - **Interactive 3D Knowledge Graph:**
   - `KnowledgeGraph3DCanvas` (`src/features/knowledge-graph/KnowledgeGraph3DCanvas.tsx`): Lazy-loaded Three.js + `OrbitControls` spatial visualization (`2D` / `3D` view switcher in `KnowledgeGraphPage.tsx`) using genuine stored relationships, projected Inter HTML labels, raycaster hover/selection/double-click navigation, camera lerp `Focus Selected`, on-demand + offscreen-paused rendering, and explicit `vendor-three` Vite chunk isolation (`vite.config.ts`).
+
+## 6. Adaptive Hybrid Home Workspace
+
+- **Container-Aware Shell (`src/components/layout/AppShell.tsx`, `AdaptiveDashboardLayout.tsx`):**
+  - Removes the fixed `max-w-4xl` / `1160px` container cap on `/`, allowing the Home workspace to expand dynamically across `1366px`, `1440px`, and `1920px+` displays.
+  - Uses `ResizeObserver` on the active workspace container (`900px` dock threshold): automatically docks `UtilityRail` (`272px–380px`, default `312px`, `~25–30%`) alongside `PrimaryWorkspace` (`~70–75%`) when space permits, and stacks seamlessly below on narrower tablet (`1024×768` / `768×1024`) or mobile (`390×844`) containers or when `RightInspector` opens.
+- **Primary Workspace & Inline Metrics (`PrimaryWorkspace.tsx`, `InlineMetrics.tsx`):**
+  - Personalized header with optional `SiriusCelestialMark`, restrained cursor-responsive ambient wash, `Show / Hide Rail` toggle, `Customize`, and clickable borderless statistics (`Inbox`, `Resources`, `Notes`, `Pending Tasks`, `Due Revisions`).
+  - Open sections for Today's Priorities (single inline creation input), Continue Where You Left Off (Notes, PDFs, Learning Topics, Projects, Resources with full-title tooltips), Recently Captured Resources, and Progress & Activity (hiding secondary bars/rows when empty).
+- **Collapsible & Resizable Utility Rail (`UtilityRail.tsx` & Widgets):**
+  - Borderless vertical utility column featuring persistent `CompactCalendar` (derived agenda across events, tasks, milestones, goals, revisions), `UpcomingAgenda`, shared `FocusWidget` (`useFocusStore` + SVG ring), autosaving `ScratchpadWidget` (convert to Note or Resource without auto-erasing), `PinnedItemsWidget` (Notes, Resources, Projects, Collections, Learning Tracks, Goals with reorder/unpin), and optional `RecentFilesWidget`.
+  - Unified customization panel (`DashboardCustomization.tsx`) persists visibility, ordering, section collapse state, rail collapse state, and rail width cleanly in `WorkspacePreferences`.

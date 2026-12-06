@@ -1,5 +1,9 @@
 import type { WorkspaceSnapshot } from '@/types/domain';
-import type { DashboardWidgetConfig, WorkspacePreferences } from '@/types/settings';
+import type {
+  DashboardWidgetConfig,
+  UtilityWidgetConfig,
+  WorkspacePreferences,
+} from '@/types/settings';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 
@@ -7,8 +11,16 @@ export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetConfig[] = [
   { id: 'priorities', title: "Today's Priorities", visible: true, order: 0 },
   { id: 'continue_reading', title: 'Continue Where You Left Off', visible: true, order: 1 },
   { id: 'recent_captures', title: 'Recently Captured Resources', visible: true, order: 2 },
-  { id: 'upcoming_schedule', title: 'Upcoming Schedule', visible: true, order: 3 },
-  { id: 'progress_summary', title: 'Progress Summary', visible: true, order: 4 },
+  { id: 'progress_summary', title: 'Progress & Activity', visible: true, order: 3 },
+];
+
+export const DEFAULT_UTILITY_WIDGETS: UtilityWidgetConfig[] = [
+  { id: 'compact_calendar', title: 'Calendar', visible: true, order: 0, collapsed: false },
+  { id: 'upcoming_schedule', title: 'Upcoming Schedule', visible: true, order: 1, collapsed: false },
+  { id: 'focus_session', title: 'Focus Session', visible: true, order: 2, collapsed: false },
+  { id: 'scratchpad', title: 'Scratchpad', visible: true, order: 3, collapsed: false },
+  { id: 'pinned_items', title: 'Pinned Items', visible: true, order: 4, collapsed: false },
+  { id: 'recent_files', title: 'Recent Files', visible: false, order: 5, collapsed: false },
 ];
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -63,6 +75,11 @@ export function createDefaultPreferences(): WorkspacePreferences {
     timezone: 'Asia/Kolkata',
     dateFormat: 'DD MMM YYYY',
     dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS.map((w) => ({ ...w })),
+    utilityRailCollapsed: false,
+    utilityRailWidth: 312,
+    utilityRailWidgets: DEFAULT_UTILITY_WIDGETS.map((w) => ({ ...w })),
+    quickScratchpad: '',
+    quickScratchpadUpdatedAt: null,
     pinnedItemRefs: [],
     shortcuts: { ...DEFAULT_SHORTCUTS },
     revisionIntervalsDays: [1, 3, 7, 14, 30],
@@ -146,10 +163,40 @@ export function migratePreferences(raw: unknown): WorkspacePreferences {
     ambientEffects: obj.ambientEffects ?? defaults.ambientEffects,
     interactive3d: obj.interactive3d ?? defaults.interactive3d,
     performanceMode: obj.performanceMode ?? defaults.performanceMode,
-    dashboardWidgets:
-      Array.isArray(obj.dashboardWidgets) && obj.dashboardWidgets.length > 0
-        ? obj.dashboardWidgets
-        : defaults.dashboardWidgets,
+    dashboardWidgets: (() => {
+      if (!Array.isArray(obj.dashboardWidgets) || obj.dashboardWidgets.length === 0) {
+        return defaults.dashboardWidgets;
+      }
+      // On first migration to hybrid layout (no utilityRailWidgets yet), move upcoming_schedule out to UtilityRail cleanly
+      if (!obj.utilityRailWidgets) {
+        const filtered = obj.dashboardWidgets.filter((w) => w.id !== 'upcoming_schedule');
+        return (filtered.length > 0 ? filtered : defaults.dashboardWidgets).map((w, idx) => ({
+          ...w,
+          order: idx,
+        }));
+      }
+      return obj.dashboardWidgets;
+    })(),
+    utilityRailCollapsed: obj.utilityRailCollapsed ?? defaults.utilityRailCollapsed,
+    utilityRailWidth:
+      typeof obj.utilityRailWidth === 'number'
+        ? Math.max(272, Math.min(380, obj.utilityRailWidth))
+        : defaults.utilityRailWidth,
+    utilityRailWidgets: (() => {
+      if (!Array.isArray(obj.utilityRailWidgets) || obj.utilityRailWidgets.length === 0) {
+        return defaults.utilityRailWidgets!;
+      }
+      const existingIds = new Set(obj.utilityRailWidgets.map((w) => w.id));
+      const merged = [...obj.utilityRailWidgets];
+      for (const def of defaults.utilityRailWidgets!) {
+        if (!existingIds.has(def.id)) {
+          merged.push({ ...def, order: merged.length });
+        }
+      }
+      return merged;
+    })(),
+    quickScratchpad: typeof obj.quickScratchpad === 'string' ? obj.quickScratchpad : '',
+    quickScratchpadUpdatedAt: obj.quickScratchpadUpdatedAt ?? null,
     shortcuts: { ...defaults.shortcuts, ...(obj.shortcuts ?? {}) },
     revisionIntervalsDays:
       Array.isArray(obj.revisionIntervalsDays) && obj.revisionIntervalsDays.length > 0
