@@ -27,6 +27,7 @@ def create_postgres_engine(
         max_overflow=cfg.db_max_overflow,
         pool_timeout=cfg.db_pool_timeout,
         pool_pre_ping=True,
+        connect_args={"connect_timeout": 5},
         echo=cfg.db_echo,
     )
 

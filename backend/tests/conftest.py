@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
@@ -15,6 +17,8 @@ from app.database.base import Base
 from app.database.session import create_postgres_engine, create_session_factory, dispose_engine
 import app.models  # noqa: F401
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
 
 @pytest.fixture(scope="session")
 def test_settings() -> DatabaseSettings:
@@ -23,6 +27,24 @@ def test_settings() -> DatabaseSettings:
     migrator_target: ResolvedDbTarget = settings.resolve_target(use_app_role=False, use_test_db=True)
     assert migrator_target.database == "siriusos_test"
     assert migrator_target.port == 5436
+    manage_script = _REPO_ROOT / "infrastructure" / "manage_local_pg.ps1"
+    proc = subprocess.run(
+        [
+            "powershell",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(manage_script),
+            "-Action",
+            "start",
+            "-Mode",
+            "test",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Failed starting test PostgreSQL cluster: {proc.stdout}\n{proc.stderr}"
     return settings
 
 

@@ -11,7 +11,7 @@ Credentials must be provided via environment variables or gitignored `.env.local
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('init', 'start', 'stop', 'restart', 'status', 'destroy-test')]
+  [ValidateSet('init', 'start', 'stop', 'restart', 'status', 'psql', 'destroy-test')]
   [string]$Action,
 
   [ValidateSet('dev', 'test')]
@@ -19,6 +19,23 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+$RepoRoot = Split-Path $PSScriptRoot -Parent
+$LocalRoot = Join-Path $RepoRoot '.local'
+$LocalEnvFile = Join-Path $LocalRoot 'siriusos.env'
+if (Test-Path $LocalEnvFile) {
+  foreach ($line in (Get-Content $LocalEnvFile)) {
+    if (-not $line -or $line.TrimStart().StartsWith('#')) { continue }
+    $parts = $line -split '=', 2
+    if ($parts.Count -eq 2) {
+      $envKey = $parts[0].Trim()
+      $envVal = $parts[1].Trim()
+      if ($envKey -and -not (Test-Path "Env:\$envKey")) {
+        Set-Item -Path "Env:\$envKey" -Value $envVal
+      }
+    }
+  }
+}
 
 function Resolve-PgBinDir {
   $cmd = Get-Command pg_ctl.exe -ErrorAction SilentlyContinue
@@ -32,8 +49,6 @@ function Resolve-PgBinDir {
   throw 'PostgreSQL 18 binaries (pg_ctl.exe, initdb.exe, psql.exe) were not found.'
 }
 
-$RepoRoot = Split-Path $PSScriptRoot -Parent
-$LocalRoot = Join-Path $RepoRoot '.local'
 $PgBin = Resolve-PgBinDir
 
 $DataDir = Join-Path $LocalRoot "postgres-$Mode"
@@ -81,8 +96,15 @@ $PgReadyExe = Join-Path $PgBin 'pg_isready.exe'
 
 function Start-PgDetached {
   param([string]$ClusterDir, [string]$ClusterLog, [int]$ClusterPort)
+  $startupClass = Get-CimClass -ClassName Win32_ProcessStartup
+  $startupInfo = New-CimInstance -CimClass $startupClass -ClientOnly
+  # DETACHED_PROCESS (0x08) | CREATE_NEW_PROCESS_GROUP (0x200) prevents Ctrl+C / terminal close (0xC000013A) from killing postgres
+  $startupInfo.CreateFlags = 0x00000208
   $cmdLine = "`"$PgCtlExe`" -D `"$ClusterDir`" -l `"$ClusterLog`" -o `"-p $ClusterPort -h 127.0.0.1`" start"
-  $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine }
+  $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+    CommandLine = $cmdLine
+    ProcessStartupInformation = $startupInfo
+  }
   if ($res.ReturnValue -ne 0) {
     throw "Failed to launch pg_ctl via Win32_Process (code $($res.ReturnValue))."
   }
@@ -116,6 +138,31 @@ switch ($Action) {
     }
     & $PgCtlExe -D $DataDir status
     & $PgReadyExe -h 127.0.0.1 -p $Port -d $DbName
+  }
+
+  'psql' {
+    if (-not (Test-Path $DataDir)) {
+      throw "Cluster [$Mode] not initialized. Run '-Action init -Mode $Mode' first."
+    }
+    if (-not $MigratorPass) {
+      throw "Missing migration password in environment or .local\siriusos.env."
+    }
+    & $PgCtlExe -D $DataDir status *> $null
+    if ($LASTEXITCODE -ne 0) {
+      Start-PgDetached -ClusterDir $DataDir -ClusterLog $LogFile -ClusterPort $Port
+    }
+    $prevPw = $env:PGPASSWORD
+    $env:PGPASSWORD = $MigratorPass
+    try {
+      & $PsqlExe -w -h 127.0.0.1 -p $Port -U $MigratorUser -d $DbName
+      exit $LASTEXITCODE
+    } finally {
+      if ($null -eq $prevPw) {
+        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+      } else {
+        $env:PGPASSWORD = $prevPw
+      }
+    }
   }
 
   'stop' {

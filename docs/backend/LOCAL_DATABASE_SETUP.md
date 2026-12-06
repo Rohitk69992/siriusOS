@@ -15,8 +15,9 @@ SiriusOS Phase 2.1 runs dedicated, isolated **PostgreSQL 18.4** clusters bound s
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action init -Mode dev
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action init -Mode test
 
-# Check status / stop / start / restart
+# Check status / stop / start / restart / interactive psql shell
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action status -Mode dev
+powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action psql -Mode dev
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action stop -Mode test
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action start -Mode dev
 powershell -ExecutionPolicy Bypass -File infrastructure\manage_local_pg.ps1 -Action restart -Mode test
