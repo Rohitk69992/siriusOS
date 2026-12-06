@@ -91,23 +91,69 @@ $AppPass = if ($Mode -eq 'test') {
 
 $InitDbExe = Join-Path $PgBin 'initdb.exe'
 $PgCtlExe = Join-Path $PgBin 'pg_ctl.exe'
+$PostgresExe = Join-Path $PgBin 'postgres.exe'
 $PsqlExe = Join-Path $PgBin 'psql.exe'
 $PgReadyExe = Join-Path $PgBin 'pg_isready.exe'
+$LauncherExe = Join-Path $LocalRoot 'SiriusPgLauncher.exe'
+
+function Ensure-PgLauncher {
+  if (Test-Path $LauncherExe) { return }
+  New-Item -ItemType Directory -Path $LocalRoot -Force | Out-Null
+  $launcherSrc = @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class SiriusPgLauncher {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb; public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public bool bInheritHandle; }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcess(string lpApp, string lpCmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateFile(string name, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint disp, uint attr, IntPtr tmpl);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr h);
+
+    public static int Main(string[] args) {
+        if (args.Length < 4) return 2;
+        string pgExe = args[0], dataDir = args[1], port = args[2], logPath = args[3];
+        var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
+        // GENERIC_READ = 0x80000000, FILE_APPEND_DATA = 0x0004, FILE_SHARE_READ|WRITE|DELETE = 7
+        IntPtr hNul = CreateFile("NUL", 0x80000000, 7, ref sa, 3, 0x80, IntPtr.Zero);
+        IntPtr hLog = CreateFile(logPath, 0x0004, 7, ref sa, 4, 0x80, IntPtr.Zero);
+        var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 0x100, hStdInput = hNul, hStdOutput = hLog, hStdError = hLog };
+        string cmd = "\"" + pgExe + "\" -D \"" + dataDir + "\" -p " + port + " -h 127.0.0.1";
+        PROCESS_INFORMATION pi;
+        // CREATE_NO_WINDOW (0x08000000) | CREATE_NEW_PROCESS_GROUP (0x200): prevents Windows 11 Terminal popups & Ctrl+C inheritance
+        if (!CreateProcess(pgExe, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000200, IntPtr.Zero, dataDir, ref si, out pi)) {
+            return Marshal.GetLastWin32Error();
+        }
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(hNul); CloseHandle(hLog);
+        return 0;
+    }
+}
+'@
+  Add-Type -TypeDefinition $launcherSrc -OutputAssembly $LauncherExe -OutputType WindowsApplication
+}
 
 function Start-PgDetached {
   param([string]$ClusterDir, [string]$ClusterLog, [int]$ClusterPort)
-  $startupClass = Get-CimClass -ClassName Win32_ProcessStartup
-  $startupInfo = New-CimInstance -CimClass $startupClass -ClientOnly
-  # DETACHED_PROCESS (0x08) | CREATE_NEW_PROCESS_GROUP (0x200) prevents Ctrl+C / terminal close (0xC000013A) from killing postgres
-  $startupInfo.CreateFlags = 0x00000208
-  $cmdLine = "`"$PgCtlExe`" -D `"$ClusterDir`" -l `"$ClusterLog`" -o `"-p $ClusterPort -h 127.0.0.1`" start"
-  $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-    CommandLine = $cmdLine
-    ProcessStartupInformation = $startupInfo
-  }
-  if ($res.ReturnValue -ne 0) {
-    throw "Failed to launch pg_ctl via Win32_Process (code $($res.ReturnValue))."
-  }
+  Ensure-PgLauncher
+  $taskName = "SiriusOS-PG-$Mode"
+  $argsStr = "`"$PostgresExe`" `"$ClusterDir`" $ClusterPort `"$ClusterLog`""
+  $action = New-ScheduledTaskAction -Execute $LauncherExe -Argument $argsStr
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden
+  Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -Force | Out-Null
+  Start-ScheduledTask -TaskName $taskName
   for ($i = 0; $i -lt 40; $i++) {
     & $PgReadyExe -h 127.0.0.1 -p $ClusterPort -q
     if ($LASTEXITCODE -eq 0) { return }
@@ -121,6 +167,7 @@ switch ($Action) {
     if ($Mode -ne 'test') {
       throw 'Refusing destructive reset for Mode=dev. destroy-test is strictly limited to Mode=test.'
     }
+    Unregister-ScheduledTask -TaskName "SiriusOS-PG-$Mode" -Confirm:$false -ErrorAction SilentlyContinue
     if (Test-Path $DataDir) {
       & $PgCtlExe -D $DataDir status *> $null
       if ($LASTEXITCODE -eq 0) {
