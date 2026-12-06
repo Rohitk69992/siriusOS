@@ -32,6 +32,7 @@ erDiagram
         text password_hash
         boolean is_singleton UK
         boolean is_active
+        integer credential_version
         timestamptz password_updated_at
         timestamptz created_at
         timestamptz updated_at
@@ -40,7 +41,10 @@ erDiagram
         uuid id PK
         uuid owner_id FK
         text token_hash UK
+        text csrf_nonce
+        integer credential_version
         text user_agent
+        text device_summary
         text ip_address
         timestamptz created_at
         timestamptz last_seen_at
@@ -59,8 +63,21 @@ erDiagram
         uuid id PK
         uuid owner_id FK
         text event_type
+        text outcome
+        text client_ip
+        text request_id
         jsonb details
         timestamptz occurred_at
+    }
+    auth_rate_limit_buckets {
+        text bucket_key PK
+        text scope
+        timestamptz window_started_at
+        integer failure_count
+        integer pending_attempts
+        timestamptz locked_until
+        integer total_throttles
+        timestamptz updated_at
     }
     workspace_entities {
         uuid id PK

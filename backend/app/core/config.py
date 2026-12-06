@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
+from datetime import timedelta
 from functools import lru_cache
+import ipaddress
+import os
 from pathlib import Path
-from urllib.parse import quote_plus
+import secrets
+from dataclasses import dataclass
+from typing import Any, Literal
+from urllib.parse import quote_plus, urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -126,3 +130,218 @@ class DatabaseSettings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_database_settings() -> DatabaseSettings:
     return DatabaseSettings()
+
+
+_PLACEHOLDER_PATTERNS = ("replace-with", "changeme", "default", "insecure", "placeholder")
+
+
+def _parse_str_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            import json
+
+            parsed = json.loads(raw)
+            if not isinstance(parsed, list):
+                raise ValueError("Expected JSON list of strings.")
+            return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    raise ValueError("Invalid list setting format.")
+
+
+class AppSecuritySettings(BaseSettings):
+    """Environment-validated application & authentication security configuration."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="SIRIUSOS_",
+        env_file=(
+            str(_REPO_ROOT / ".local" / "siriusos.env"),
+            str(_REPO_ROOT / ".env.local"),
+            str(_REPO_ROOT / ".env"),
+            ".env",
+        ),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    _ephemeral_csrf_key: bytes = PrivateAttr(default_factory=lambda: secrets.token_bytes(32))
+
+    environment: Literal["development", "test", "production"] = Field(default="development")
+    app_title: str = Field(default="SiriusOS Authentication & Security Foundation")
+
+    # Cookie & CSRF protection
+    csrf_secret_key: SecretStr | None = Field(default=None)
+    session_cookie_name: str | None = Field(default=None)
+    preauth_csrf_cookie_name: str | None = Field(default=None)
+    session_cookie_secure: bool | None = Field(default=None)
+    session_cookie_samesite: Literal["strict", "lax"] = Field(default="strict")
+
+    # Session lifecycle defaults
+    session_idle_timeout_minutes: int = Field(default=60, ge=1, le=1440)
+    session_idle_timeout_seconds: int | None = Field(default=None, ge=1, le=86400)
+    session_absolute_lifetime_hours: int = Field(default=168, ge=1, le=720)
+    session_absolute_lifetime_seconds: int | None = Field(default=None, ge=1, le=2592000)
+    session_touch_interval_seconds: int = Field(default=60, ge=0, le=600)
+    max_active_sessions: int = Field(default=10, ge=1, le=50)
+
+    # NIST SP 800-63B-4 / OWASP aligned password & Argon2id policy
+    password_min_length: int = Field(default=15, ge=15, le=64)
+    password_max_length: int = Field(default=128, ge=64, le=256)
+    argon2_memory_cost_kib: int = Field(default=65536, ge=19456, le=1048576)
+    argon2_time_cost: int = Field(default=3, ge=2, le=20)
+    argon2_parallelism: int = Field(default=1, ge=1, le=16)
+    argon2_max_concurrent_verifications: int = Field(default=4, ge=1, le=32)
+
+    # Persistent rate limiting & DoS guard
+    rate_limit_window_seconds: int = Field(default=900, ge=5, le=86400)
+    rate_limit_ip_max_failures: int = Field(default=5, ge=1, le=100)
+    rate_limit_global_max_failures: int = Field(default=15, ge=2, le=500)
+    rate_limit_base_cooldown_seconds: int = Field(default=30, ge=1, le=3600)
+    rate_limit_max_cooldown_seconds: int = Field(default=900, ge=5, le=86400)
+    max_auth_request_bytes: int = Field(default=8192, ge=1024, le=65536)
+
+    # Network, Host, Origin, and Proxy trust boundaries
+    allowed_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        ]
+    )
+    trusted_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "testserver"])
+    trusted_proxy_cidrs: list[str] = Field(default_factory=list)
+
+    # Security retention windows
+    login_attempt_retention_days: int = Field(default=30, ge=1, le=3650)
+    revoked_session_retention_days: int = Field(default=30, ge=1, le=3650)
+    security_event_retention_days: int = Field(default=180, ge=7, le=3650)
+
+    @field_validator("allowed_origins", "trusted_hosts", "trusted_proxy_cidrs", mode="before")
+    @classmethod
+    def _coerce_lists(cls, value: Any) -> list[str]:
+        return _parse_str_list(value)
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _validate_origins(cls, origins: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for origin in origins:
+            if "*" in origin:
+                raise ValueError("Wildcard CORS origins are strictly prohibited.")
+            parsed = urlparse(origin)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise ValueError(f"Invalid origin format: {origin!r}")
+            cleaned.append(f"{parsed.scheme}://{parsed.netloc}".lower())
+        return cleaned
+
+    @field_validator("trusted_hosts")
+    @classmethod
+    def _validate_hosts(cls, hosts: list[str]) -> list[str]:
+        if not hosts:
+            raise ValueError("At least one trusted host must be configured.")
+        for host in hosts:
+            if "*" in host:
+                raise ValueError("Wildcard trusted hosts are prohibited.")
+        return [h.lower() for h in hosts]
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def _validate_proxy_cidrs(cls, cidrs: list[str]) -> list[str]:
+        for cidr in cidrs:
+            ipaddress.ip_network(cidr, strict=False)
+        return cidrs
+
+    @model_validator(mode="after")
+    def _validate_environment_invariants(self) -> AppSecuritySettings:
+        if self.password_max_length < self.password_min_length:
+            raise ValueError("password_max_length must be >= password_min_length.")
+        if self.rate_limit_max_cooldown_seconds < self.rate_limit_base_cooldown_seconds:
+            raise ValueError("rate_limit_max_cooldown_seconds must be >= rate_limit_base_cooldown_seconds.")
+
+        if self.environment == "production":
+            if self.csrf_secret_key is None:
+                raise ValueError("SIRIUSOS_CSRF_SECRET_KEY is mandatory in production.")
+            raw_secret = self.csrf_secret_key.get_secret_value().strip()
+            if len(raw_secret) < 32:
+                raise ValueError("SIRIUSOS_CSRF_SECRET_KEY must be at least 32 characters in production.")
+            lowered = raw_secret.lower()
+            if any(pat in lowered for pat in _PLACEHOLDER_PATTERNS):
+                raise ValueError("SIRIUSOS_CSRF_SECRET_KEY contains a disallowed placeholder string.")
+
+            if self.session_cookie_secure is False:
+                raise ValueError("Insecure session_cookie_secure=False is prohibited in production.")
+
+            if not self.allowed_origins:
+                raise ValueError("Production requires at least one explicit HTTPS allowed_origin.")
+            for origin in self.allowed_origins:
+                if not origin.startswith("https://"):
+                    raise ValueError(f"Production allowed_origins must use HTTPS: {origin}")
+
+            for host in self.trusted_hosts:
+                if host in {"testserver"}:
+                    raise ValueError(f"Development/test host {host!r} is prohibited in production trusted_hosts.")
+
+            if self.session_idle_timeout_seconds is not None and self.session_idle_timeout_seconds < 60:
+                raise ValueError("Production idle timeout must be >= 60 seconds.")
+
+        cookie_name = self.resolved_session_cookie_name
+        if cookie_name.startswith("__Host-") and not self.resolved_cookie_secure:
+            raise ValueError("__Host- cookies require Secure=True.")
+        if self.resolved_preauth_cookie_name.startswith("__Host-") and not self.resolved_cookie_secure:
+            raise ValueError("__Host- preauth CSRF cookie requires Secure=True.")
+
+        return self
+
+    @property
+    def resolved_cookie_secure(self) -> bool:
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
+        return self.environment == "production"
+
+    @property
+    def resolved_session_cookie_name(self) -> str:
+        if self.session_cookie_name:
+            return self.session_cookie_name.strip()
+        return "__Host-siriusos_session" if self.resolved_cookie_secure else "siriusos_session"
+
+    @property
+    def resolved_preauth_cookie_name(self) -> str:
+        if self.preauth_csrf_cookie_name:
+            return self.preauth_csrf_cookie_name.strip()
+        return "__Host-siriusos_preauth_csrf" if self.resolved_cookie_secure else "siriusos_preauth_csrf"
+
+    @property
+    def csrf_secret_bytes(self) -> bytes:
+        if self.csrf_secret_key is not None and self.csrf_secret_key.get_secret_value():
+            return self.csrf_secret_key.get_secret_value().encode("utf-8")
+        if self.environment == "production":
+            raise RuntimeError("Missing CSRF secret in production.")
+        return self._ephemeral_csrf_key
+
+    @property
+    def idle_timeout_delta(self) -> timedelta:
+        if self.session_idle_timeout_seconds is not None:
+            return timedelta(seconds=self.session_idle_timeout_seconds)
+        return timedelta(minutes=self.session_idle_timeout_minutes)
+
+    @property
+    def absolute_lifetime_delta(self) -> timedelta:
+        if self.session_absolute_lifetime_seconds is not None:
+            return timedelta(seconds=self.session_absolute_lifetime_seconds)
+        return timedelta(hours=self.session_absolute_lifetime_hours)
+
+    @property
+    def parsed_trusted_proxies(self) -> list[ipaddress._BaseNetwork]:
+        return [ipaddress.ip_network(c, strict=False) for c in self.trusted_proxy_cidrs]
+
+
+@lru_cache(maxsize=1)
+def get_security_settings() -> AppSecuritySettings:
+    return AppSecuritySettings()

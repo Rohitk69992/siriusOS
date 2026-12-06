@@ -1,7 +1,7 @@
 # SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.1)
 
 Generated from live PostgreSQL 18.4 catalog introspection (`siriusos` on `127.0.0.1:5435`, Alembic revision `0001`).
-Total physical domain tables: **52** (plus `alembic_version`).
+Total physical domain tables: **53** (plus `alembic_version`).
 
 ## `activity_records`
 
@@ -55,6 +55,23 @@ Total physical domain tables: **52** (plus `alembic_version`).
 | `deleted_at` | `TIMESTAMPTZ` | YES |  |
 | `version` | `INTEGER` | NO | default: `1` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+
+## `auth_rate_limit_buckets`
+
+- **Primary Key:** `(bucket_key)`
+- **Check Constraints:** `ck_auth_rate_limit_buckets_bucket_key_nonempty`, `ck_auth_rate_limit_buckets_nonnegative_failures`, `ck_auth_rate_limit_buckets_nonnegative_pending`, `ck_auth_rate_limit_buckets_nonnegative_throttles`, `ck_auth_rate_limit_buckets_valid_scope`
+- **Triggers:** `trg_auth_rate_limit_buckets_updated_at` (UPDATE)
+
+| Column | PostgreSQL Type | Nullable | Default / Notes |
+|---|---|---|---|
+| `bucket_key` | `TEXT` | NO | PK |
+| `scope` | `TEXT` | NO |  |
+| `window_started_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `failure_count` | `INTEGER` | NO | default: `0` |
+| `pending_attempts` | `INTEGER` | NO | default: `0` |
+| `locked_until` | `TIMESTAMPTZ` | YES |  |
+| `total_throttles` | `INTEGER` | NO | default: `0` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 
 ## `calendar_events`
@@ -553,7 +570,7 @@ Total physical domain tables: **52** (plus `alembic_version`).
 
 - **Primary Key:** `(id)`
 - **Unique Constraints:** `(token_hash)`
-- **Check Constraints:** `ck_owner_sessions_expires_after_created`
+- **Check Constraints:** `ck_owner_sessions_expires_after_created`, `ck_owner_sessions_nonempty_csrf_nonce`, `ck_owner_sessions_positive_credential_version`
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
 |---|---|---|---|
@@ -566,12 +583,15 @@ Total physical domain tables: **52** (plus `alembic_version`).
 | `expires_at` | `TIMESTAMPTZ` | NO |  |
 | `revoked_at` | `TIMESTAMPTZ` | YES |  |
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
+| `csrf_nonce` | `TEXT` | NO |  |
+| `credential_version` | `INTEGER` | NO | default: `1` |
+| `device_summary` | `TEXT` | YES |  |
 
 ## `owners`
 
 - **Primary Key:** `(id)`
 - **Unique Constraints:** `(is_singleton)`, `(username)`
-- **Check Constraints:** `ck_owners_single_owner_only`, `ck_owners_username_nonempty`
+- **Check Constraints:** `ck_owners_positive_credential_version`, `ck_owners_single_owner_only`, `ck_owners_username_nonempty`
 - **Triggers:** `trg_owners_updated_at` (UPDATE)
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
@@ -585,6 +605,7 @@ Total physical domain tables: **52** (plus `alembic_version`).
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `credential_version` | `INTEGER` | NO | default: `1` |
 
 ## `pinned_items`
 
@@ -747,6 +768,7 @@ Total physical domain tables: **52** (plus `alembic_version`).
 ## `security_events`
 
 - **Primary Key:** `(id)`
+- **Check Constraints:** `ck_security_events_valid_outcome`
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
 |---|---|---|---|
@@ -755,6 +777,9 @@ Total physical domain tables: **52** (plus `alembic_version`).
 | `details` | `JSONB` | NO | default: `'{}'::jsonb` |
 | `occurred_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
+| `outcome` | `TEXT` | NO | default: `'info'::text` |
+| `client_ip` | `TEXT` | YES |  |
+| `request_id` | `TEXT` | YES |  |
 
 ## `tags`
 

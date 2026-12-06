@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from sqlalchemy import inspect, text
+from sqlalchemy import func, inspect, select, table, text
 
 from app.core.config import get_database_settings
 from app.database.base import Base
@@ -88,7 +88,8 @@ def _cmd_verify_empty(target_name: str, role: str) -> int:
         non_empty: dict[str, int] = {}
         with engine.connect() as conn:
             for table_name in db_tables:
-                count = conn.execute(text(f'SELECT COUNT(*) FROM public."{table_name}"')).scalar_one()
+                tbl = table(table_name, schema="public")
+                count = conn.execute(select(func.count()).select_from(tbl)).scalar_one()
                 if count != 0:
                     non_empty[table_name] = int(count)
         result = {

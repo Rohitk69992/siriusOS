@@ -7,6 +7,7 @@ Documents all PostgreSQL indexes verified in `public` schema, categorized by acc
 | `activity_records` | `ix_activity_records_occurred_at_desc` | `occurred_at` | BTREE | Dashboard Recent Activity timeline |
 | `attachments` | `ix_attachments_active_updated` | `updated_at` | BTREE WHERE `(deleted_at IS NULL)` | Indexed lookup on `attachments` |
 | `attachments` | `ix_attachments_content_hash` | `content_hash` | BTREE | Indexed lookup on `attachments` |
+| `auth_rate_limit_buckets` | `ix_auth_rate_limit_buckets_updated_at` | `updated_at` | BTREE | Indexed lookup on `auth_rate_limit_buckets` |
 | `calendar_events` | `ix_calendar_events_active_date` | `event_date` | BTREE WHERE `(deleted_at IS NULL)` | Monthly / weekly / today calendar agenda lookups |
 | `collections` | `ix_collections_parent_active` | `parent_id` | BTREE WHERE `(deleted_at IS NULL)` | Indexed lookup on `collections` |
 | `custom_database_properties` | `ix_custom_database_properties_db_order` | `database_id, sort_order` | BTREE | Indexed lookup on `custom_database_properties` |
@@ -35,10 +36,12 @@ Documents all PostgreSQL indexes verified in `public` schema, categorized by acc
 | `learning_topics` | `ix_learning_topics_module_order` | `module_id, sort_order` | BTREE | Indexed lookup on `learning_topics` |
 | `learning_topics` | `ix_learning_topics_next_revision` | `next_revision_date` | BTREE | Spaced-repetition due queue & overdue notifications |
 | `login_attempts` | `ix_login_attempts_attempted_at_desc` | `attempted_at` | BTREE | Indexed lookup on `login_attempts` |
+| `login_attempts` | `ix_login_attempts_ip_attempted_at` | `ip_address, attempted_at` | BTREE | Indexed lookup on `login_attempts` |
 | `note_links` | `ix_note_links_target_note_id` | `target_note_id` | BTREE | Note bi-directional backlinks panel |
 | `note_revisions` | `ix_note_revisions_note_ts_desc` | `note_id, revision_timestamp` | BTREE | Indexed lookup on `note_revisions` |
 | `notes` | `ix_notes_parent_sort` | `parent_id, sort_order` | BTREE WHERE `(deleted_at IS NULL)` | Hierarchical note tree & sidebar ordering |
 | `notes` | `ix_notes_search_vector_gin` | `search_vector` | GIN | Full-text note search (`@@ plainto_tsquery`) |
+| `owner_sessions` | `ix_owner_sessions_expires_at` | `expires_at` | BTREE | Indexed lookup on `owner_sessions` |
 | `owner_sessions` | `ix_owner_sessions_owner_active` | `owner_id` | BTREE WHERE `(revoked_at IS NULL)` | Active unrevoked owner session lookup |
 | `owner_sessions` | `uq_owner_sessions_token_hash` | `token_hash` | BTREE UNIQUE | Indexed lookup on `owner_sessions` |
 | `owners` | `uq_owners_is_singleton` | `is_singleton` | BTREE UNIQUE | Indexed lookup on `owners` |
@@ -53,6 +56,7 @@ Documents all PostgreSQL indexes verified in `public` schema, categorized by acc
 | `resources` | `ix_resources_collection_active` | `collection_id` | BTREE WHERE `(deleted_at IS NULL)` | Knowledge Vault folder filtering |
 | `resources` | `uq_resources_active_normalized_url` | `normalized_url` | BTREE UNIQUE WHERE `(deleted_at IS NULL)` | Active URL deduplication ignoring soft-deleted items |
 | `review_reflections` | `uq_review_reflections_period_key` | `period_key` | BTREE UNIQUE | Indexed lookup on `review_reflections` |
+| `security_events` | `ix_security_events_event_type_ts` | `event_type, occurred_at` | BTREE | Indexed lookup on `security_events` |
 | `security_events` | `ix_security_events_occurred_at_desc` | `occurred_at` | BTREE | Indexed lookup on `security_events` |
 | `tags` | `uq_tags_canonical_name` | `lower(btrim(name))` | BTREE UNIQUE | Case-insensitive trimmed tag lookup & uniqueness |
 | `task_dependencies` | `ix_task_dependencies_depends_on` | `depends_on_task_id` | BTREE | Reverse task blocker lookup |

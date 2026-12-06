@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict obUmjUIaUSZUkMGUt6Ex0ND9Rolc5SCv52woEI7YGk9U7Bog3pmYykwZ2h3s6aV
+\restrict aeuf60zyDr0FNYeHuNLnja38TsP9HhaCA9e3F2EhNTWxmbaNb1Fcmdlv4IozDWe
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4
@@ -318,6 +318,27 @@ CREATE TABLE public.attachments (
     CONSTRAINT ck_attachments_positive_total_pages CHECK (((total_pages IS NULL) OR (total_pages >= 1))),
     CONSTRAINT ck_attachments_valid_file_kind CHECK ((file_kind = ANY (ARRAY['pdf'::text, 'image'::text, 'markdown'::text, 'text'::text, 'doc'::text, 'presentation'::text, 'spreadsheet'::text, 'other'::text]))),
     CONSTRAINT ck_attachments_valid_reading_pct CHECK (((reading_progress_pct IS NULL) OR ((reading_progress_pct >= (0)::numeric) AND (reading_progress_pct <= (100)::numeric))))
+);
+
+
+--
+-- Name: auth_rate_limit_buckets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_rate_limit_buckets (
+    bucket_key text NOT NULL,
+    scope text NOT NULL,
+    window_started_at timestamp with time zone DEFAULT now() NOT NULL,
+    failure_count integer DEFAULT 0 NOT NULL,
+    pending_attempts integer DEFAULT 0 NOT NULL,
+    locked_until timestamp with time zone,
+    total_throttles integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_auth_rate_limit_buckets_bucket_key_nonempty CHECK ((char_length(TRIM(BOTH FROM bucket_key)) > 0)),
+    CONSTRAINT ck_auth_rate_limit_buckets_nonnegative_failures CHECK ((failure_count >= 0)),
+    CONSTRAINT ck_auth_rate_limit_buckets_nonnegative_pending CHECK ((pending_attempts >= 0)),
+    CONSTRAINT ck_auth_rate_limit_buckets_nonnegative_throttles CHECK ((total_throttles >= 0)),
+    CONSTRAINT ck_auth_rate_limit_buckets_valid_scope CHECK ((scope = ANY (ARRAY['ip'::text, 'global'::text])))
 );
 
 
@@ -876,7 +897,12 @@ CREATE TABLE public.owner_sessions (
     expires_at timestamp with time zone NOT NULL,
     revoked_at timestamp with time zone,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    CONSTRAINT ck_owner_sessions_expires_after_created CHECK ((expires_at > created_at))
+    csrf_nonce text NOT NULL,
+    credential_version integer DEFAULT 1 NOT NULL,
+    device_summary text,
+    CONSTRAINT ck_owner_sessions_expires_after_created CHECK ((expires_at > created_at)),
+    CONSTRAINT ck_owner_sessions_nonempty_csrf_nonce CHECK ((char_length(csrf_nonce) >= 32)),
+    CONSTRAINT ck_owner_sessions_positive_credential_version CHECK ((credential_version >= 1))
 );
 
 
@@ -894,6 +920,8 @@ CREATE TABLE public.owners (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    credential_version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT ck_owners_positive_credential_version CHECK ((credential_version >= 1)),
     CONSTRAINT ck_owners_single_owner_only CHECK ((is_singleton = true)),
     CONSTRAINT ck_owners_username_nonempty CHECK ((char_length(TRIM(BOTH FROM username)) > 0))
 );
@@ -1086,7 +1114,11 @@ CREATE TABLE public.security_events (
     event_type text NOT NULL,
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     occurred_at timestamp with time zone DEFAULT now() NOT NULL,
-    id uuid DEFAULT gen_random_uuid() NOT NULL
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    outcome text DEFAULT 'info'::text NOT NULL,
+    client_ip text,
+    request_id text,
+    CONSTRAINT ck_security_events_valid_outcome CHECK ((outcome = ANY (ARRAY['success'::text, 'failure'::text, 'denied'::text, 'info'::text])))
 );
 
 
@@ -1304,6 +1336,14 @@ ALTER TABLE ONLY public.attachment_tags
 
 ALTER TABLE ONLY public.attachments
     ADD CONSTRAINT pk_attachments PRIMARY KEY (id);
+
+
+--
+-- Name: auth_rate_limit_buckets pk_auth_rate_limit_buckets; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_rate_limit_buckets
+    ADD CONSTRAINT pk_auth_rate_limit_buckets PRIMARY KEY (bucket_key);
 
 
 --
@@ -1848,6 +1888,13 @@ CREATE INDEX ix_attachments_content_hash ON public.attachments USING btree (cont
 
 
 --
+-- Name: ix_auth_rate_limit_buckets_updated_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_rate_limit_buckets_updated_at ON public.auth_rate_limit_buckets USING btree (updated_at);
+
+
+--
 -- Name: ix_calendar_events_active_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1981,6 +2028,13 @@ CREATE INDEX ix_login_attempts_attempted_at_desc ON public.login_attempts USING 
 
 
 --
+-- Name: ix_login_attempts_ip_attempted_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_login_attempts_ip_attempted_at ON public.login_attempts USING btree (ip_address, attempted_at DESC);
+
+
+--
 -- Name: ix_note_links_target_note_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2006,6 +2060,13 @@ CREATE INDEX ix_notes_parent_sort ON public.notes USING btree (parent_id, sort_o
 --
 
 CREATE INDEX ix_notes_search_vector_gin ON public.notes USING gin (search_vector);
+
+
+--
+-- Name: ix_owner_sessions_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_owner_sessions_expires_at ON public.owner_sessions USING btree (expires_at);
 
 
 --
@@ -2062,6 +2123,13 @@ CREATE INDEX ix_resources_active_updated_at ON public.resources USING btree (upd
 --
 
 CREATE INDEX ix_resources_collection_active ON public.resources USING btree (collection_id) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: ix_security_events_event_type_ts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_security_events_event_type_ts ON public.security_events USING btree (event_type, occurred_at DESC);
 
 
 --
@@ -2125,6 +2193,13 @@ CREATE UNIQUE INDEX uq_tags_canonical_name ON public.tags USING btree (lower(btr
 --
 
 CREATE TRIGGER trg_attachments_touch BEFORE UPDATE ON public.attachments FOR EACH ROW EXECUTE FUNCTION public.sirius_set_updated_at_and_version();
+
+
+--
+-- Name: auth_rate_limit_buckets trg_auth_rate_limit_buckets_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_auth_rate_limit_buckets_updated_at BEFORE UPDATE ON public.auth_rate_limit_buckets FOR EACH ROW EXECUTE FUNCTION public.sirius_set_updated_at();
 
 
 --
@@ -2890,5 +2965,5 @@ ALTER TABLE ONLY public.workspace_preferences
 -- PostgreSQL database dump complete
 --
 
-\unrestrict obUmjUIaUSZUkMGUt6Ex0ND9Rolc5SCv52woEI7YGk9U7Bog3pmYykwZ2h3s6aV
+\unrestrict aeuf60zyDr0FNYeHuNLnja38TsP9HhaCA9e3F2EhNTWxmbaNb1Fcmdlv4IozDWe
 

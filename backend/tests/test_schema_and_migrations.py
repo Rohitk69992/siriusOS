@@ -12,18 +12,18 @@ from app.database.base import Base
 import app.models  # noqa: F401
 
 
-def test_all_52_tables_and_alembic_revision_exist(migrator_engine: Engine) -> None:
+def test_all_53_tables_and_alembic_revision_exist(migrator_engine: Engine) -> None:
     inspector = inspect(migrator_engine)
     db_tables = set(inspector.get_table_names(schema="public"))
     expected_tables = set(Base.metadata.tables.keys())
 
-    assert len(expected_tables) == 52
+    assert len(expected_tables) == 53
     assert expected_tables.issubset(db_tables)
     assert "alembic_version" in db_tables
 
     with migrator_engine.connect() as conn:
         rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one()
-    assert rev == "0001"
+    assert rev == "0002"
 
 
 def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
@@ -31,7 +31,7 @@ def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_current_head() == "0001"
+    assert script.get_current_head() == "0002"
 
     with migrator_engine.connect() as conn:
         mc = MigrationContext.configure(
@@ -60,6 +60,7 @@ def test_plpgsql_functions_and_triggers_installed(migrator_engine: Engine) -> No
         "trg_notes_touch",
         "trg_tasks_touch",
         "trg_workspace_preferences_touch",
+        "trg_auth_rate_limit_buckets_updated_at",
     }
 
     with migrator_engine.connect() as conn:

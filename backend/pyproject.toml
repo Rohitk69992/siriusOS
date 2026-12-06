@@ -3,9 +3,9 @@ requires = ["setuptools>=69.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "siriusos-database"
-version = "0.1.0"
-description = "SiriusOS Phase 2.1 — Self-managed PostgreSQL relational schema, SQLAlchemy 2.x models, and Alembic migrations."
+name = "siriusos-backend"
+version = "0.2.0"
+description = "SiriusOS Backend — PostgreSQL persistence and single-owner Argon2id authentication & security foundation."
 requires-python = ">=3.11"
 dependencies = [
   "SQLAlchemy>=2.0.35,<3.0",
@@ -14,11 +14,15 @@ dependencies = [
   "pydantic>=2.9.0,<3.0",
   "pydantic-settings>=2.6.0,<3.0",
   "python-dotenv>=1.0.0,<2.0",
+  "fastapi>=0.115.0,<1.0",
+  "uvicorn[standard]>=0.32.0,<1.0",
+  "argon2-cffi>=23.1.0,<26.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=8.3.0,<9.0",
+  "pytest>=9.0.3,<10.0",
+  "httpx>=0.27.0,<1.0",
 ]
 
 [tool.setuptools.packages.find]
