@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.audit import record_security_event
@@ -22,20 +22,24 @@ from app.auth.dependencies import (
 from app.auth.password import Argon2PasswordService
 from app.auth.schemas import (
     AuthenticatedMeResponse,
+    AuthStatusResponse,
     ChangePasswordRequest,
     ChangePasswordResponse,
     CsrfTokenResponse,
     LogoutResponse,
     OwnerIdentitySummary,
+    PasswordPolicySummary,
     ProtectedVerifyResponse,
     SecurityEventItem,
     SecurityEventsResponse,
     SessionListResponse,
     SessionSummaryItem,
+    SetupOwnerRequest,
+    SetupOwnerResponse,
     UnlockRequest,
     UnlockResponse,
 )
-from app.auth.service import change_owner_password, unlock_workspace
+from app.auth.service import change_owner_password, complete_bootstrap_owner_setup, unlock_workspace
 from app.auth.sessions import (
     list_active_owner_sessions,
     revoke_all_owner_sessions,
@@ -45,7 +49,7 @@ from app.core.config import AppSecuritySettings
 from app.core.exceptions import SessionNotFoundError
 from app.core.security import sanitize_user_agent
 from app.database.session import transaction_scope, verify_database_health
-from app.models.owner import SecurityEvent
+from app.models.owner import Owner, SecurityEvent
 
 public_router = APIRouter(tags=["health-and-auth"])
 protected_router = APIRouter(
@@ -92,6 +96,91 @@ def health_check(request: Request, response: Response) -> dict[str, str]:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "degraded"}
     return {"status": "ok"}
+
+
+@public_router.get("/api/v1/auth/status", response_model=AuthStatusResponse)
+def get_auth_status(
+    request: Request,
+    response: Response,
+    ctx: AuthenticatedOwnerContext | None = Depends(try_get_authenticated_owner),
+    client_ip: str = Depends(get_client_ip_dep),
+    settings: AppSecuritySettings = Depends(get_settings_dep),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
+) -> AuthStatusResponse:
+    policy = PasswordPolicySummary(
+        min_length=settings.password_min_length,
+        max_length=settings.password_max_length,
+    )
+    if ctx is not None:
+        return AuthStatusResponse(
+            initialized=True,
+            setup_available=False,
+            authenticated=True,
+            password_policy=policy,
+            owner=OwnerIdentitySummary(
+                id=ctx.owner_id,
+                username=ctx.username,
+                display_name=ctx.display_name,
+                password_updated_at=ctx.password_updated_at,
+            ),
+            current_session_id=ctx.session_id,
+            session_expires_at=ctx.session_expires_at,
+            session_last_seen_at=ctx.session_last_seen_at,
+            idle_timeout_seconds=int(settings.idle_timeout_delta.total_seconds()),
+        )
+
+    if request.cookies.get(settings.resolved_session_cookie_name):
+        _clear_cookie(response, cookie_name=settings.resolved_session_cookie_name, settings=settings)
+
+    with session_factory() as db:
+        owner_exists = (db.scalar(select(func.count()).select_from(Owner)) or 0) > 0
+
+    return AuthStatusResponse(
+        initialized=owner_exists,
+        setup_available=(not owner_exists) and settings.is_bootstrap_client_allowed(client_ip),
+        authenticated=False,
+        password_policy=policy,
+    )
+
+
+@public_router.post(
+    "/api/v1/auth/setup",
+    response_model=SetupOwnerResponse,
+    dependencies=[Depends(require_preauth_unlock_csrf)],
+)
+async def setup_owner_endpoint(
+    payload: SetupOwnerRequest,
+    request: Request,
+    response: Response,
+    client_ip: str = Depends(get_client_ip_dep),
+    settings: AppSecuritySettings = Depends(get_settings_dep),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
+    password_service: Argon2PasswordService = Depends(get_password_service_dep),
+) -> SetupOwnerResponse:
+    user_agent = sanitize_user_agent(request.headers.get("user-agent"))
+    request_id = getattr(request.state, "request_id", None)
+
+    await complete_bootstrap_owner_setup(
+        session_factory,
+        bootstrap_token=payload.bootstrap_token,
+        display_name=payload.display_name,
+        password=payload.password,
+        confirm_password=payload.confirm_password,
+        client_ip=client_ip,
+        user_agent=user_agent,
+        request_id=request_id,
+        password_service=password_service,
+        settings=settings,
+    )
+
+    _clear_cookie(response, cookie_name=settings.resolved_session_cookie_name, settings=settings)
+    _clear_cookie(response, cookie_name=settings.resolved_preauth_cookie_name, settings=settings)
+
+    return SetupOwnerResponse(
+        initialized=True,
+        setup_available=False,
+        redirect_to_login=True,
+    )
 
 
 @public_router.get("/api/v1/auth/csrf", response_model=CsrfTokenResponse)

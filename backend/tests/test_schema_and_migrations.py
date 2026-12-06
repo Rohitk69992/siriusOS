@@ -12,18 +12,18 @@ from app.database.base import Base
 import app.models  # noqa: F401
 
 
-def test_all_53_tables_and_alembic_revision_exist(migrator_engine: Engine) -> None:
+def test_all_54_tables_and_alembic_revision_exist(migrator_engine: Engine) -> None:
     inspector = inspect(migrator_engine)
     db_tables = set(inspector.get_table_names(schema="public"))
     expected_tables = set(Base.metadata.tables.keys())
 
-    assert len(expected_tables) == 53
+    assert len(expected_tables) == 54
     assert expected_tables.issubset(db_tables)
     assert "alembic_version" in db_tables
 
     with migrator_engine.connect() as conn:
         rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one()
-    assert rev == "0002"
+    assert rev == "0003"
 
 
 def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
@@ -31,7 +31,7 @@ def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_current_head() == "0002"
+    assert script.get_current_head() == "0003"
 
     with migrator_engine.connect() as conn:
         mc = MigrationContext.configure(

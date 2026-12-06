@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,11 +12,17 @@ import { DigitalLibraryPage } from '@/features/library/DigitalLibraryPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { HomePage } from '@/features/dashboard/HomePage';
 import { CommandPalette } from '@/components/layout/CommandPalette';
-import { DEMO_ACCESS_PASSCODE } from '@/services/mock/authService';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { resetDbConnectionForTests } from '@/storage/db';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
 
 function renderWithProviders(ui: React.ReactNode, initialRoute = '/') {
   return render(
@@ -29,25 +35,89 @@ function renderWithProviders(ui: React.ReactNode, initialRoute = '/') {
 describe('SiriusOS Component Tests (Clean Empty Initial Workspace)', () => {
   beforeEach(async () => {
     resetDbConnectionForTests();
-    useAuthStore.setState({ unlocked: false, isVerifying: false, error: null });
+    useAuthStore.setState({
+      unlocked: false,
+      statusLoaded: false,
+      isInitializing: false,
+      initialized: false,
+      setupAvailable: false,
+      owner: null,
+      currentSessionId: null,
+      sessionExpiresAt: null,
+      idleTimeoutSeconds: null,
+      csrfToken: null,
+      isVerifying: false,
+      error: null,
+      errorCode: null,
+      retryAfterSeconds: null,
+    });
     useUIStore.setState({ commandPaletteOpen: false, quickCaptureOpen: false, toasts: [] });
     await workspaceService.resetWorkspace();
   });
 
-  it('enforces simulated route guard, shows invalid password error, and unlocks with demo passcode', async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('enforces backend route guard, shows invalid password error, and unlocks with real auth API', async () => {
+    const validPassphrase = 'aurora nebula cosmos zenith 2026!';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/v1/auth/status') {
+        return jsonResponse({
+          initialized: true,
+          setup_available: false,
+          authenticated: false,
+          password_policy: { min_length: 15, max_length: 128 },
+          owner: null,
+          current_session_id: null,
+          session_expires_at: null,
+          session_last_seen_at: null,
+          idle_timeout_seconds: null,
+        });
+      }
+      if (url === '/api/v1/auth/csrf') {
+        return jsonResponse({ csrf_token: 'preauth-csrf-1', authenticated: false });
+      }
+      if (url === '/api/v1/auth/unlock') {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { password?: string };
+        if (parsed.password !== validPassphrase) {
+          return jsonResponse(
+            { detail: 'Invalid credentials or inactive workspace access.', code: 'authentication_failed' },
+            401,
+          );
+        }
+        return jsonResponse({
+          authenticated: true,
+          owner: {
+            id: '00000000-0000-0000-0000-000000000001',
+            username: 'owner',
+            display_name: '',
+            password_updated_at: '2026-12-06T00:00:00Z',
+          },
+          session_id: '00000000-0000-0000-0000-000000000002',
+          expires_at: '2026-12-13T00:00:00Z',
+          idle_timeout_seconds: 3600,
+          csrf_token: 'session-csrf-1',
+        });
+      }
+      throw new Error(`Unexpected fetch URL in route guard test: ${url}`);
+    });
+
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />, '/knowledge/vault');
 
     expect(await screen.findByText('Owner Access')).toBeInTheDocument();
+    expect(screen.queryByText(/sirius-demo/i)).not.toBeInTheDocument();
 
-    const input = screen.getByLabelText('Workspace Passcode');
-    await user.type(input, 'wrong-password');
+    const input = screen.getByLabelText('Workspace Password');
+    await user.type(input, 'wrong-password-entry');
     await user.click(screen.getByRole('button', { name: /unlock workspace/i }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid passcode/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid credentials/i);
 
     await user.clear(input);
-    await user.type(input, DEMO_ACCESS_PASSCODE);
+    await user.type(input, validPassphrase);
     await user.click(screen.getByRole('button', { name: /unlock workspace/i }));
 
     expect(await screen.findByRole('heading', { name: /knowledge vault/i })).toBeInTheDocument();

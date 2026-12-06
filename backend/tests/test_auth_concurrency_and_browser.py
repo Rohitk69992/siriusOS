@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 import socket
 import subprocess
 import tempfile
@@ -9,7 +10,8 @@ import threading
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 import httpx
 import pytest
 from sqlalchemy import Engine, func, select
@@ -17,7 +19,7 @@ import uvicorn
 from websockets.sync.client import connect as ws_connect
 
 from app.auth.password import Argon2PasswordService
-from app.auth.service import change_owner_password, initialize_owner, unlock_workspace
+from app.auth.service import change_owner_password, initialize_owner, issue_bootstrap_setup_token, unlock_workspace
 from app.auth.sessions import create_session_for_owner, revoke_single_session, validate_session_token
 from app.core.config import AppSecuritySettings, DatabaseSettings
 from app.core.exceptions import AuthenticationFailedError
@@ -274,6 +276,7 @@ def test_real_chromium_browser_httponly_cookie_storage_and_csrf_boundary(
                     EDGE_EXE,
                     "--headless=new",
                     "--disable-gpu",
+                    "--window-size=1280,900",
                     "--no-first-run",
                     "--no-default-browser-check",
                     "--no-proxy-server",
@@ -405,3 +408,231 @@ def test_real_chromium_browser_httponly_cookie_storage_and_csrf_boundary(
         srv_evil.should_exit = True
         t_api.join(timeout=5)
         t_evil.join(timeout=5)
+
+
+def test_real_browser_full_spa_setup_login_and_password_rotation(
+    clean_test_db: None,
+    app_engine: Engine,
+    test_settings: DatabaseSettings,
+) -> None:
+    """
+    Drive the compiled React SPA served alongside the real FastAPI auth backend + PostgreSQL 18.4
+    in headless Microsoft Edge across: first-time setup UI with CLI bootstrap token -> unlock with
+    owner-chosen passphrase -> session reload persistence -> Settings Security -> password rotation ->
+    Lock Workspace logout.
+    """
+    dist_dir = Path(__file__).resolve().parents[2] / "dist"
+    index_file = dist_dir / "index.html"
+    assert index_file.exists(), "Run 'npm run build' first so compiled SPA assets exist in dist/."
+
+    port = _find_free_port()
+    cdp_port = _find_free_port()
+    sec = AppSecuritySettings(
+        environment="test",
+        allowed_origins=[f"http://localhost:{port}", f"http://127.0.0.1:{port}"],
+        trusted_hosts=["localhost", "127.0.0.1"],
+    )
+    sf = create_session_factory(app_engine)
+    issued = issue_bootstrap_setup_token(sf, settings=sec)
+
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    if (dist_dir / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=str(dist_dir / "assets")), name="spa-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def _spa_fallback(full_path: str):
+        candidate = (dist_dir / full_path).resolve()
+        if full_path and candidate.is_file() and candidate.is_relative_to(dist_dir.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(index_file)
+
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+
+    chosen_pw = "aurora nebula cosmos zenith 2026! ✨"
+    rotated_pw = "solstice amber meridian horizon 2026!"
+
+    try:
+        with httpx.Client(trust_env=False) as http:
+            for _ in range(40):
+                try:
+                    if http.get(f"http://localhost:{port}/health", timeout=0.5).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.15)
+
+        with tempfile.TemporaryDirectory() as user_data_dir:
+            edge_proc = subprocess.Popen(
+                [
+                    EDGE_EXE,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--window-size=1280,900",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--no-proxy-server",
+                    f"--user-data-dir={user_data_dir}",
+                    f"--remote-debugging-port={cdp_port}",
+                    "--remote-allow-origins=*",
+                    f"http://localhost:{port}/login",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                ws_url: str | None = None
+                with httpx.Client(trust_env=False) as cdp_http:
+                    for _ in range(50):
+                        try:
+                            targets = cdp_http.get(f"http://localhost:{cdp_port}/json/list", timeout=1.0).json()
+                            page = next(
+                                (t for t in targets if t.get("type") == "page" and f":{port}" in t.get("url", "")),
+                                None,
+                            )
+                            if page and page.get("webSocketDebuggerUrl"):
+                                ws_url = page["webSocketDebuggerUrl"].replace("127.0.0.1", "localhost")
+                                break
+                        except Exception:
+                            time.sleep(0.2)
+                assert ws_url is not None, "Failed attaching to Chromium CDP target"
+
+                with ws_connect(ws_url, open_timeout=5, proxy=None) as ws:
+                    msg_id = 0
+
+                    def _cdp(method: str, params: dict | None = None) -> dict:
+                        nonlocal msg_id
+                        msg_id += 1
+                        ws.send(json.dumps({"id": msg_id, "method": method, "params": params or {}}))
+                        while True:
+                            raw = json.loads(ws.recv())
+                            if raw.get("id") == msg_id:
+                                return raw
+
+                    def _eval(expr: str):
+                        res = _cdp(
+                            "Runtime.evaluate",
+                            {"expression": expr, "awaitPromise": True, "returnByValue": True},
+                        )
+                        exc = res.get("result", {}).get("exceptionDetails")
+                        assert not exc, f"Browser JS error: {exc}"
+                        return res.get("result", {}).get("result", {}).get("value")
+
+                    e2e_script = f"""
+                    (async () => {{
+                        const waitFor = async (predicate, label, timeoutMs = 10000) => {{
+                            const start = Date.now();
+                            while (Date.now() - start < timeoutMs) {{
+                                const val = predicate();
+                                if (val) return val;
+                                await new Promise((r) => setTimeout(r, 50));
+                            }}
+                            throw new Error('Timeout waiting for ' + label + ' at ' + location.pathname + ' :: ' + document.body.innerText.slice(0, 300));
+                        }};
+                        const setInput = (el, val) => {{
+                            const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+                            proto.set.call(el, val);
+                            el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        }};
+
+                        // 1. Wait for First-Time Owner Setup screen
+                        await waitFor(() => document.body.innerText.includes('First-Time Owner Setup'), 'setup screen');
+                        if (document.body.innerText.toLowerCase().includes('sirius-demo')) {{
+                            throw new Error('Demo passcode leaked into UI');
+                        }}
+
+                        // 2. Complete First-Time Setup with CLI bootstrap token + owner passphrase
+                        setInput(document.getElementById('sirius-setup-display-name'), 'Explorer');
+                        setInput(document.getElementById('sirius-setup-token'), {json.dumps(issued.raw_token)});
+                        setInput(document.getElementById('sirius-setup-password'), {json.dumps(chosen_pw)});
+                        setInput(document.getElementById('sirius-setup-confirm-password'), {json.dumps(chosen_pw)});
+                        const initBtn = Array.from(document.querySelectorAll('button[type="submit"]'))
+                            .find((b) => b.textContent.includes('Initialize Workspace'));
+                        initBtn.click();
+
+                        // 3. Transitioned cleanly to Owner Access login screen
+                        await waitFor(() => document.body.innerText.includes('Owner Access'), 'login screen after setup');
+                        await waitFor(() => document.getElementById('sirius-owner-password'), 'login password field');
+
+                        // 4. Sign in with chosen passphrase
+                        setInput(document.getElementById('sirius-owner-password'), {json.dumps(chosen_pw)});
+                        document.querySelector('button[type="submit"]').click();
+
+                        // 5. Redirects into unlocked workspace
+                        await waitFor(() => location.pathname !== '/login' && document.querySelector('button[title="Lock Workspace"]'), 'unlocked shell');
+                        const docCookie = document.cookie;
+                        const localDump = JSON.stringify({{ ...window.localStorage }});
+                        const sessionLen = window.sessionStorage.length;
+
+                        return {{ docCookie, localDump, sessionLen, unlockedPath: location.pathname }};
+                    }})()
+                    """
+                    phase1 = _eval(e2e_script)
+                    assert "siriusos_session" not in phase1["docCookie"]
+                    assert chosen_pw not in phase1["localDump"]
+                    assert issued.raw_token not in phase1["localDump"]
+                    assert phase1["sessionLen"] == 0
+
+                    # Reload directly onto /system/settings to verify HttpOnly cookie session persistence across page reload
+                    _cdp("Page.navigate", {"url": f"http://localhost:{port}/system/settings"})
+                    time.sleep(0.7)
+                    settings_script = f"""
+                    (async () => {{
+                        const waitFor = async (predicate, label, timeoutMs = 10000) => {{
+                            const start = Date.now();
+                            while (Date.now() - start < timeoutMs) {{
+                                const val = predicate();
+                                if (val) return val;
+                                await new Promise((r) => setTimeout(r, 50));
+                            }}
+                            throw new Error('Timeout waiting for ' + label + ' at ' + location.pathname + ' :: ' + document.body.innerText.slice(0, 400));
+                        }};
+                        const setInput = (el, val) => {{
+                            const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+                            proto.set.call(el, val);
+                            el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        }};
+
+                        // Open Security tab in SettingsPage (Radix Tabs activates on mousedown/pointerdown)
+                        const secTab = await waitFor(
+                            () => Array.from(document.querySelectorAll('[role="tab"]')).find((t) => t.textContent.includes('Security')),
+                            'security tab'
+                        );
+                        secTab.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, cancelable: true, button: 0 }}));
+                        secTab.dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true, cancelable: true, button: 0 }}));
+                        secTab.dispatchEvent(new MouseEvent('mouseup', {{ bubbles: true, cancelable: true, button: 0 }}));
+                        secTab.click();
+                        await waitFor(() => document.body.innerText.includes('Change Owner Password'), 'security controls');
+                        await waitFor(() => document.body.innerText.includes('Edge on'), 'live active session list');
+
+                        // Rotate password cleanly via real UI
+                        setInput(document.getElementById('settings-current-password'), {json.dumps(chosen_pw)});
+                        setInput(document.getElementById('settings-new-password'), {json.dumps(rotated_pw)});
+                        setInput(document.getElementById('settings-confirm-new-password'), {json.dumps(rotated_pw)});
+                        Array.from(document.querySelectorAll('button')).find((b) => b.textContent.includes('Update Password')).click();
+
+                        // Password change revokes sessions & redirects to /login
+                        await waitFor(() => location.pathname === '/login' && document.getElementById('sirius-owner-password'), 'login redirect after password rotation');
+
+                        // Log in with new rotated password & test Lock Workspace logout
+                        setInput(document.getElementById('sirius-owner-password'), {json.dumps(rotated_pw)});
+                        document.querySelector('button[type="submit"]').click();
+                        await waitFor(() => location.pathname !== '/login' && document.querySelector('button[title="Lock Workspace"]'), 're-unlocked workspace');
+
+                        document.querySelector('button[title="Lock Workspace"]').click();
+                        await waitFor(() => location.pathname === '/login', 'locked workspace after logout');
+
+                        const verifyAfterLock = await fetch('/api/v1/auth/verify', {{ credentials: 'same-origin' }});
+                        return {{ verifyAfterLockStatus: verifyAfterLock.status }};
+                    }})()
+                    """
+                    phase2 = _eval(settings_script)
+                    assert phase2["verifyAfterLockStatus"] == 401
+            finally:
+                edge_proc.terminate()
+                edge_proc.wait(timeout=5)
+    finally:
+        srv.should_exit = True
+        thread.join(timeout=5)

@@ -14,6 +14,44 @@ class CsrfTokenResponse(BaseModel):
     authenticated: bool
 
 
+class PasswordPolicySummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_length: int
+    max_length: int
+
+
+class AuthStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    initialized: bool
+    setup_available: bool
+    authenticated: bool
+    password_policy: PasswordPolicySummary
+    owner: OwnerIdentitySummary | None = None
+    current_session_id: uuid.UUID | None = None
+    session_expires_at: datetime | None = None
+    session_last_seen_at: datetime | None = None
+    idle_timeout_seconds: int | None = None
+
+
+class SetupOwnerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bootstrap_token: str = Field(min_length=1, max_length=256)
+    display_name: str = Field(default="", max_length=100)
+    password: str = Field(min_length=1, max_length=512)
+    confirm_password: str = Field(min_length=1, max_length=512)
+
+
+class SetupOwnerResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    initialized: bool = True
+    setup_available: bool = False
+    redirect_to_login: bool = True
+
+
 class UnlockRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

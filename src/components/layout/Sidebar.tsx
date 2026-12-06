@@ -382,9 +382,9 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         <button
           type="button"
           title="Lock Workspace"
-          onClick={() => {
-            logout();
-            navigate('/login');
+          onClick={async () => {
+            await logout();
+            navigate('/login', { replace: true });
           }}
           className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors ${
             compact ? 'justify-center px-0' : ''

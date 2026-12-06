@@ -1,58 +1,41 @@
-# SiriusOS — Security Testing, Performance & Dependency Audit Report (Phase 2.2)
+# SiriusOS — Security Testing, Browser Verification & Dependency Audit Report (Phase 2.2.1)
 
-All database, authentication, concurrency, and headless browser checks executed against real **PostgreSQL 18.4** (`127.0.0.1:5436`, `siriusos_test`) cleanly isolated from `dev` (`127.0.0.1:5435`, `siriusos`).
+All database, authentication, bootstrap setup, concurrency, and headless Edge browser checks executed against real **PostgreSQL 18.4** (`127.0.0.1:5436`, `siriusos_test`) cleanly isolated from `dev` (`127.0.0.1:5435`, `siriusos`), which remains completely empty (`0` owners, `0` rows across `54` domain tables).
 
 ---
 
 ## 1. Execution & Verification Summary
 
-| Suite / Tool | Command & Scope | Result | Exact Metrics |
+| Suite / Tool | Command & Scope | Result | Exact Verified Metrics |
 |---|---|---|---|
-| **Backend Pytest Suite** | `backend\.venv\Scripts\python.exe -m pytest tests -v` (`Phase 2.1 + Phase 2.2`) | **PASSED** | **35 passed, 0 failed, 0 skipped** (`77.11s`, `pytest 9.2.0`) |
-| **Headless Real Browser Check** | `test_real_chromium_browser_httponly_cookie_storage_and_csrf_boundary` (Microsoft Edge `--headless=new` + live Uvicorn + Postgres) | **PASSED** | Enforced `HttpOnly` (`document.cookie` free of session/preauth tokens), `localStorage.length == 0`, `sessionStorage.length == 0`, CSRF rejection (`403`), cross-origin CORS block, logout clearing (`401`) |
-| **Alembic `0002` Lifecycle** | `alembic -x target=test upgrade head -> check -> downgrade 0001 -> upgrade head -> check` & `alembic -x target=dev upgrade head -> check` | **PASSED** | Revision `0002 (head)`, **0 model drift** |
-| **PostgreSQL Empty & Privilege Checks** | `python -m app.cli.db_admin --target dev health` & `verify-empty` + `test_app_role_cannot_execute_ddl_privileges` | **PASSED** | `53` domain tables checked, `"is_empty": true` (`0` rows); `siriusos_app` denied DDL |
-| **Frontend Regression Suite** | `npm run typecheck; npm test` | **PASSED** | `tsc -b` exit `0`; **11 test files, 40 passed** (`23.00s`) |
-| **Python Dependency CVE Audit** | `uvx pip-audit -r backend_reqs.txt` (`pip-audit 2.10.1`) | **PASSED** | **`No known vulnerabilities found`** (earlier dev-only `pytest 8.4.2` finding `PYSEC-2026-1845` resolved by upgrading to `pytest 9.2.0`) |
-| **Static Security Analysis** | `uvx bandit -r backend/app -q` (`Bandit 1.9.4`, `4,727` lines scanned) & Python AST scan | **PASSED** | **0 Bandit issues**, **0 unsafe cryptographic primitives** |
-| **Repository Secret Scan** | Automated check across `backend/app`, `backend/alembic`, `docs`, `infrastructure`, `src` | **PASSED** | **0 credential leaks** (`$argon2id$` hashes and `.local/siriusos.env` secrets absent) |
+| **Backend Pytest Suite** | `backend\.venv\Scripts\python.exe -m pytest backend/tests -v` (`Phase 2.1 + 2.2 + 2.2.1`) | **PASSED** | **41 passed, 0 failed, 0 skipped** (`133.92s`, `pytest 9.2.0`) |
+| **Headless Edge Full-Stack SPA E2E** | `test_real_browser_full_spa_setup_login_and_password_rotation` (compiled React `dist/` + live Uvicorn FastAPI + PostgreSQL + Microsoft Edge `--headless=new`) | **PASSED** | First-time setup with CLI token -> unlock -> `HttpOnly` cookie session -> reload onto `/system/settings` -> `Security & Access` password rotation -> old session invalidated (`401`) -> rotated unlock -> `Lock Workspace` -> `/api/v1/auth/verify` returns `401`; zero demo passcodes, zero tokens/passwords in Web Storage |
+| **Headless Edge CSRF/Cookie Isolation** | `test_real_chromium_browser_httponly_cookie_storage_and_csrf_boundary` | **PASSED** | Session & preauth cookies hidden from `document.cookie`, `403` missing CSRF, cross-origin fetch blocked by CORS, `401` post-logout |
+| **Frontend Suite & Production Build** | `npm run typecheck; npm test; npm run build` | **PASSED** | `tsc -b` exit `0`; **12 test files, 44 tests passed** (`13.10s`); `vite build` clean (`1.80s`); zero `sirius-demo` / `prototype_unlocked` in `dist/` |
+| **Alembic `0003` Schema Lifecycle** | `alembic -x target=test upgrade head -> check -> downgrade 0002 -> upgrade head -> check` & `alembic -x target=dev upgrade head -> check` | **PASSED** | Revision `0003 (head)`, `54` domain tables + `alembic_version`, `No new upgrade operations detected.` |
+| **Dev PostgreSQL Cleanliness & Privs** | `python -m app.cli.db_admin --target dev health` & `verify-empty` + `test_app_role_cannot_execute_ddl_privileges` | **PASSED** | `54` domain tables verified `"is_empty": true` (`0` rows, `0` owners); `siriusos_app` DDL denied |
+| **Python Dependency CVE Audit** | `uv pip freeze --python backend/.venv/Scripts/python.exe` -> `uvx pip-audit -r ...` | **PASSED** | **`No known vulnerabilities found`** (local editable `siriusos-backend 0.2.0` skipped by PyPI audit) |
+| **Static Security Analysis** | `uvx bandit -r backend/app` | **PASSED** | **`5,356` lines scanned, `No issues identified`** |
 
 ---
 
-## 2. Phase 2.2 Test Suite Coverage (`17` New Auth/Security Tests + `18` DB Tests = `35` Total)
-- **Owner CLI, Policy & Argon2id (`test_auth_passwords_and_owner_cli.py`, 6 tests):**
-  - `test_cli_owner_initialization_and_duplicate_rejection`
-  - `test_cli_confirmation_mismatch_rolls_back_cleanly`
-  - `test_concurrent_owner_initialization_allows_only_one`
-  - `test_password_policy_enforcement_and_unicode_whitespace_rules`
-  - `test_argon2id_hashing_verification_upgrade_and_no_leak`
-  - `test_admin_reset_preserves_workspace_data_and_records_event`
-- **API Endpoints, Cookies, Headers & Sessions (`test_auth_api_and_sessions.py`, 3 broad integration tests):**
-  - `test_route_inventory_and_fail_closed_uninitialized` (strict 12-path inventory; fail-closed uninitialized behavior; zero signup/reset/domain APIs)
-  - `test_unlock_cookies_headers_validation_and_session_lifecycle` (HTTP `405`/`422` sanitized without Pydantic `input`/`413` body cap; cookie flags; SHA-256 digest persistence; backend restart persistence)
-  - `test_session_expiration_limits_revocation_and_password_change` (`max_active_sessions` eviction, individual `DELETE`, idle timeout, capped absolute lifetime, password change & admin reset session invalidation)
-- **Rate Limits, Proxy Trust, CSRF, CORS, Logging & Prod Config (`test_auth_rate_limits_csrf_cors_and_logging.py`, 4 tests):**
-  - `test_persistent_rate_limiting_spoof_resistance_and_cooldown_recovery`
-  - `test_trusted_proxy_xff_resolution`
-  - `test_csrf_cors_and_origin_enforcement`
-  - `test_security_logging_sanitization_cleanup_and_prod_config_validation`
-- **Concurrency Races & Real Headless Browser (`test_auth_concurrency_and_browser.py`, 4 tests):**
-  - `test_concurrent_rate_limit_cannot_bypass_threshold` (`8` simultaneous bad logins when `ip_max_failures=3`: `<=3` hit Argon2id/DB attempts, `>=5` return `429`)
-  - `test_login_racing_password_change_fails_closed_no_stale_rehash`
-  - `test_revoked_session_cannot_be_resurrected_by_last_seen_refresh`
-  - `test_real_chromium_browser_httponly_cookie_storage_and_csrf_boundary`
+## 2. Backend Integration & Security Suites (`41` Tests Total)
+- **First-Time Bootstrap Setup & Network Policy (`test_auth_bootstrap_setup.py`, 5 tests):**
+  - `test_cli_bootstrap_token_lifecycle_and_web_setup_flow` (CLI `generate-setup-token` stores SHA-256 hash only; CSRF + Origin enforcement; confirmation mismatch/weak policy preserves unused valid token without consuming it; atomic owner creation + sibling token revocation; post-setup CLI & web lockouts (`409` / CLI exit `1`); normal password unlock works cleanly)
+  - `test_bootstrap_token_expiry_invalid_token_and_rate_limit` (expired/malformed/unknown tokens return uniform `401 bootstrap_token_invalid`; `"setup:ip:*"` cooldown returns `429 Retry-After`; `cleanup_security_data` prunes stale tokens)
+  - `test_concurrent_setup_requests_enforce_single_owner` (parallel two-token `POST /api/v1/auth/setup` yields strictly `[200, 409]`, `1` owner, `0` active tokens)
+  - `test_bootstrap_blocked_on_untrusted_ip_and_production_defaults` (untrusted proxy IP gets `setup_available=false` & `403 setup_forbidden`; `environment="production"` disables bootstrap setup unless explicitly authorized on private/loopback CIDRs)
+  - `test_initialize_owner_via_cli_or_service_revokes_active_bootstrap_tokens`
+- **Core Auth API, Sessions, Policy, Rate Limits, CSRF & Concurrency (`test_auth_api_and_sessions.py`, `test_auth_passwords_and_owner_cli.py`, `test_auth_rate_limits_csrf_cors_and_logging.py`, `test_auth_concurrency_and_browser.py`, 21 tests):** All Phase 2.2 checks preserved & updated (`14`-route API inventory verified).
+- **Database Architecture, Constraints, Persistence & Migrations (`test_connection.py`, `test_integrity_and_constraints.py`, `test_persistence_and_empty.py`, `test_schema_and_migrations.py`, 15 tests):** Verified all `54` tables, triggers, FTS GIN index, and migration parity.
 
 ---
 
-## 3. Measured Authentication & Database Performance (`bench_auth.py`, Test Host)
-Measured on Windows (`PostgreSQL 18.4` loopback `127.0.0.1:5436`, Argon2id `memory_cost=65536 KiB / 64 MiB`, `time_cost=3`, `parallelism=1`):
-- **Argon2id Password Hash (`n=5`):** `min = 153.0 ms`, `avg = 177.1 ms`, `max = 208.2 ms`
-- **Argon2id Password Verify (`n=5`):** `min = 153.8 ms`, `avg = 168.9 ms`, `max = 188.9 ms`
-- **Persistent Rate-Limit `acquire + release` Roundtrip (`n=5`):** `avg = 10.6 ms`
-- **End-to-End `POST /api/v1/auth/unlock` (`n=1`):** `190.6 ms`
-- **Authenticated `GET /api/v1/auth/verify` (`n=10`):** `min = 4.2 ms`, `avg = 6.0 ms`, `max = 17.1 ms`
-
-**Limitations & Hardware Notes:**
-- Measured under local single-user test concurrency on the workstation (does not substitute for multi-client production load benchmarking under Phase 2.4+ reverse-proxy TLS deployment).
-- Semaphore limit `argon2_max_concurrent_verifications = 4` bounds peak Argon2id memory allocation to `256 MiB` (`4 x 64 MiB`).
-- Headless Edge Chromium verified same-origin `HttpOnly` cookie semantics over local loopback HTTP (`http://127.0.0.1:<port>`); production `__Host-` `Secure=True` cookie delivery over HTTPS awaits Phase 2.4+ reverse-proxy TLS termination.
+## 3. Frontend Test Coverage (`12` Files / `44` Tests)
+- **Authentication & First-Time Setup UI ([authFlows.test.tsx](../../src/features/auth/__tests__/authFlows.test.tsx), 4 tests):**
+  - First-time setup screen with optional display name, show/hide visibility toggles, confirmation mismatch validation, passphrase space/Unicode preservation, `X-CSRF-Token` submission, transition to login confirmation, and zero Web Storage credential leakage.
+  - Fail-closed unavailable backend screen (`Authentication Service Unavailable`) without demo fallback.
+  - Remote / disabled setup restriction screen (`Workspace Not Initialized`).
+  - Settings `Security & Access` tab ([SecuritySettingsSection.tsx](../../src/features/settings/SecuritySettingsSection.tsx)) loading sessions, audit events, and rotating owner password cleanly to `/login`.
+- **Component & Route Guard Tests ([components.test.tsx](../../src/components/__tests__/components.test.tsx), 8 tests):** Updated route-guard unlock test against mocked backend `/api/v1/auth/*` endpoints; preserved all workspace IndexedDB & component tests cleanly.
+- **Preserved Existing Workspace Tests (`10` additional files / `32` tests):** All IndexedDB storage, sanitization, URL, task, dashboard, and 2D/3D graph tests pass cleanly.

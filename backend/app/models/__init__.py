@@ -30,7 +30,14 @@ from app.models.learning import (
 )
 from app.models.library import Attachment, AttachmentTag, FileObject
 from app.models.notes import Note, NoteLink, NoteRevision, NoteTag
-from app.models.owner import AuthRateLimitBucket, LoginAttempt, Owner, OwnerSession, SecurityEvent
+from app.models.owner import (
+    AuthRateLimitBucket,
+    LoginAttempt,
+    Owner,
+    OwnerBootstrapToken,
+    OwnerSession,
+    SecurityEvent,
+)
 from app.models.planning import (
     CalendarEvent,
     FocusSession,
@@ -54,6 +61,7 @@ from app.models.workspace import (
 __all__ = [
     "Owner",
     "OwnerSession",
+    "OwnerBootstrapToken",
     "LoginAttempt",
     "SecurityEvent",
     "AuthRateLimitBucket",

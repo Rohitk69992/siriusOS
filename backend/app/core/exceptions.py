@@ -73,6 +73,18 @@ class OwnerUninitializedError(AppSecurityError):
     detail = "Workspace owner has not been initialized."
 
 
+class BootstrapTokenInvalidError(AppSecurityError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    error_code = "bootstrap_token_invalid"
+    detail = "Invalid, expired, or already used setup authorization token."
+
+
+class SetupForbiddenError(AppSecurityError):
+    status_code = status.HTTP_403_FORBIDDEN
+    error_code = "setup_forbidden"
+    detail = "First-time workspace setup is not permitted from this environment or network."
+
+
 class SessionNotFoundError(AppSecurityError):
     status_code = status.HTTP_404_NOT_FOUND
     error_code = "session_not_found"

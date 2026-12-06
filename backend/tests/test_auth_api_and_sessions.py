@@ -59,6 +59,8 @@ async def test_route_inventory_and_fail_closed_uninitialized(
         [
             "/health",
             "/api/v1/health",
+            "/api/v1/auth/status",
+            "/api/v1/auth/setup",
             "/api/v1/auth/csrf",
             "/api/v1/auth/unlock",
             "/api/v1/auth/me",
@@ -75,7 +77,13 @@ async def test_route_inventory_and_fail_closed_uninitialized(
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
-        # Uninitialized workspace must fail closed on unlock & reject all protected endpoints
+        # Uninitialized workspace exposes setup availability locally while failing closed on unlock/protected routes
+        status_resp = await client.get("/api/v1/auth/status")
+        assert status_resp.status_code == 200
+        assert status_resp.json()["initialized"] is False
+        assert status_resp.json()["setup_available"] is True
+        assert status_resp.json()["authenticated"] is False
+
         unlock_resp, _ = await _unlock_client(client, TEST_PASSPHRASE)
         assert unlock_resp.status_code == 401
         assert sec.resolved_session_cookie_name not in unlock_resp.cookies

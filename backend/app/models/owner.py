@@ -189,3 +189,31 @@ class AuthRateLimitBucket(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class OwnerBootstrapToken(UUIDPrimaryKeyMixin, Base):
+    """Short-lived, single-use CLI-issued token authorizing first-time owner password creation."""
+
+    __tablename__ = "owner_bootstrap_tokens"
+    __table_args__ = (
+        CheckConstraint("char_length(token_hash) = 64", name="valid_token_hash_len"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        CheckConstraint("consumed_at IS NULL OR revoked_at IS NULL", name="not_consumed_and_revoked"),
+        Index(
+            "ix_owner_bootstrap_tokens_active",
+            "expires_at",
+            postgresql_where=text("consumed_at IS NULL AND revoked_at IS NULL"),
+        ),
+    )
+
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    issued_by_host: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consumed_by_ip: Mapped[str | None] = mapped_column(Text, nullable=True)

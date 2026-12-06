@@ -202,9 +202,19 @@ class AppSecuritySettings(BaseSettings):
     rate_limit_window_seconds: int = Field(default=900, ge=5, le=86400)
     rate_limit_ip_max_failures: int = Field(default=5, ge=1, le=100)
     rate_limit_global_max_failures: int = Field(default=15, ge=2, le=500)
+    rate_limit_setup_max_failures: int = Field(default=5, ge=1, le=50)
     rate_limit_base_cooldown_seconds: int = Field(default=30, ge=1, le=3600)
     rate_limit_max_cooldown_seconds: int = Field(default=900, ge=5, le=86400)
     max_auth_request_bytes: int = Field(default=8192, ge=1024, le=65536)
+
+    # First-time owner bootstrap authorization policy
+    bootstrap_setup_enabled: bool | None = Field(default=None)
+    bootstrap_production_explicitly_enabled: bool = Field(default=False)
+    bootstrap_token_ttl_minutes: int = Field(default=15, ge=1, le=120)
+    bootstrap_token_ttl_seconds: int | None = Field(default=None, ge=1, le=7200)
+    bootstrap_allowed_cidrs: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1/32", "::1/128"]
+    )
 
     # Network, Host, Origin, and Proxy trust boundaries
     allowed_origins: list[str] = Field(
@@ -223,7 +233,13 @@ class AppSecuritySettings(BaseSettings):
     revoked_session_retention_days: int = Field(default=30, ge=1, le=3650)
     security_event_retention_days: int = Field(default=180, ge=7, le=3650)
 
-    @field_validator("allowed_origins", "trusted_hosts", "trusted_proxy_cidrs", mode="before")
+    @field_validator(
+        "allowed_origins",
+        "trusted_hosts",
+        "trusted_proxy_cidrs",
+        "bootstrap_allowed_cidrs",
+        mode="before",
+    )
     @classmethod
     def _coerce_lists(cls, value: Any) -> list[str]:
         return _parse_str_list(value)
@@ -251,11 +267,13 @@ class AppSecuritySettings(BaseSettings):
                 raise ValueError("Wildcard trusted hosts are prohibited.")
         return [h.lower() for h in hosts]
 
-    @field_validator("trusted_proxy_cidrs")
+    @field_validator("trusted_proxy_cidrs", "bootstrap_allowed_cidrs")
     @classmethod
     def _validate_proxy_cidrs(cls, cidrs: list[str]) -> list[str]:
         for cidr in cidrs:
-            ipaddress.ip_network(cidr, strict=False)
+            net = ipaddress.ip_network(cidr, strict=False)
+            if net.prefixlen == 0:
+                raise ValueError("Unrestricted 0.0.0.0/0 or ::/0 CIDRs are strictly prohibited.")
         return cidrs
 
     @model_validator(mode="after")
@@ -290,6 +308,18 @@ class AppSecuritySettings(BaseSettings):
 
             if self.session_idle_timeout_seconds is not None and self.session_idle_timeout_seconds < 60:
                 raise ValueError("Production idle timeout must be >= 60 seconds.")
+
+            if self.bootstrap_setup_enabled is True and not self.bootstrap_production_explicitly_enabled:
+                raise ValueError(
+                    "Enabling bootstrap setup in production requires bootstrap_production_explicitly_enabled=true."
+                )
+            if self.resolved_bootstrap_setup_enabled:
+                for cidr in self.bootstrap_allowed_cidrs:
+                    net = ipaddress.ip_network(cidr, strict=False)
+                    if not (net.is_loopback or net.is_private):
+                        raise ValueError(
+                            f"Production bootstrap_allowed_cidrs must restrict access to loopback/private ranges: {cidr}"
+                        )
 
         cookie_name = self.resolved_session_cookie_name
         if cookie_name.startswith("__Host-") and not self.resolved_cookie_secure:
@@ -340,6 +370,31 @@ class AppSecuritySettings(BaseSettings):
     @property
     def parsed_trusted_proxies(self) -> list[ipaddress._BaseNetwork]:
         return [ipaddress.ip_network(c, strict=False) for c in self.trusted_proxy_cidrs]
+
+    @property
+    def resolved_bootstrap_setup_enabled(self) -> bool:
+        if self.bootstrap_setup_enabled is not None:
+            return self.bootstrap_setup_enabled
+        return self.environment != "production"
+
+    @property
+    def bootstrap_token_ttl_delta(self) -> timedelta:
+        if self.bootstrap_token_ttl_seconds is not None:
+            return timedelta(seconds=self.bootstrap_token_ttl_seconds)
+        return timedelta(minutes=self.bootstrap_token_ttl_minutes)
+
+    @property
+    def parsed_bootstrap_allowed_networks(self) -> list[ipaddress._BaseNetwork]:
+        return [ipaddress.ip_network(c, strict=False) for c in self.bootstrap_allowed_cidrs]
+
+    def is_bootstrap_client_allowed(self, client_ip: str) -> bool:
+        if not self.resolved_bootstrap_setup_enabled:
+            return False
+        try:
+            addr = ipaddress.ip_address(client_ip)
+        except ValueError:
+            return False
+        return any(addr in net for net in self.parsed_bootstrap_allowed_networks)
 
 
 @lru_cache(maxsize=1)

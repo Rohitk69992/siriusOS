@@ -6,7 +6,9 @@
   - Resolves PostgreSQL URL dynamically via `DatabaseSettings.resolve_target(use_app_role=False)`
   - Supports `-x target=test` or `SIRIUSOS_USE_TEST_DB=1` to target `siriusos_test` (`5436`), defaulting to `siriusos` (`5435`)
   - Enables `compare_type=True` and `compare_server_default=True` against `POSTGRES_NAMING_CONVENTION`
-- **Initial Baseline Revision:** `0001` (`backend/alembic/versions/20261206_0001_initial_siriusos_schema.py`) creating all 52 tables, partial/GIN/functional indexes, 5 PL/pgSQL functions, and 26 triggers in dependency order, with full symmetrical `downgrade()`.
+- **Initial Baseline Revision (`0001`):** `backend/alembic/versions/20261206_0001_initial_siriusos_schema.py` creating initial 52 tables, partial/GIN/functional indexes, 5 PL/pgSQL functions, and 26 triggers in dependency order, with full symmetrical `downgrade()`.
+- **Phase 2.2 Auth & Rate-Limit Extension (`0002`):** `backend/alembic/versions/20261206_0002_auth_security_columns_and_rate_limits.py` adding `credential_version`, `csrf_nonce`, `device_summary`, `security_events` outcome/correlation columns, and table `auth_rate_limit_buckets` (`53` tables).
+- **Phase 2.2.1 Bootstrap Token Extension (`0003`):** `backend/alembic/versions/20261206_0003_owner_bootstrap_tokens.py` adding `owner_bootstrap_tokens` (`54` domain tables total) with SHA-256 length check, `expires_after_created`, `not_consumed_and_revoked`, and active partial index `ix_owner_bootstrap_tokens_active`, with verified symmetrical `downgrade()`.
 
 ## 2. Standard Commands (Run inside `backend/`)
 

@@ -10,12 +10,13 @@ from sqlalchemy import func, select
 from app.auth.audit import cleanup_security_data, record_security_event
 from app.auth.password import Argon2PasswordService
 from app.auth.rate_limits import clear_rate_limit_buckets
-from app.auth.service import initialize_owner, reset_owner_password_admin
+from app.auth.service import initialize_owner, issue_bootstrap_setup_token, reset_owner_password_admin
 from app.core.config import get_database_settings, get_security_settings
 from app.core.exceptions import (
     OwnerAlreadyExistsError,
     OwnerUninitializedError,
     PasswordPolicyError,
+    SetupForbiddenError,
 )
 from app.database.session import create_postgres_engine, create_session_factory, dispose_engine, transaction_scope
 from app.models.owner import Owner
@@ -151,6 +152,34 @@ def _cmd_cleanup_security_data(args: argparse.Namespace) -> int:
         dispose_engine(engine)
 
 
+def _cmd_generate_setup_token(args: argparse.Namespace) -> int:
+    db_settings = get_database_settings()
+    sec_settings = get_security_settings()
+    engine = create_postgres_engine(db_settings, use_app_role=True, use_test_db=(args.target == "test"))
+    try:
+        session_factory = create_session_factory(engine)
+        res = issue_bootstrap_setup_token(session_factory, settings=sec_settings)
+        print(
+            json.dumps(
+                {
+                    "status": "setup_token_issued",
+                    "token_id": str(res.token_id),
+                    "bootstrap_token": res.raw_token,
+                    "expires_at": res.expires_at.isoformat(),
+                    "ttl_seconds": res.ttl_seconds,
+                    "setup_path": "/login",
+                },
+                indent=2,
+            )
+        )
+        return 0
+    except (OwnerAlreadyExistsError, SetupForbiddenError) as exc:
+        print(f"Error: {exc.detail}", file=sys.stderr)
+        return 1
+    finally:
+        dispose_engine(engine)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SiriusOS Restricted Owner & Security Administration CLI")
     parser.add_argument(
@@ -163,8 +192,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_create = sub.add_parser("create-owner", help="Initialize the sole SiriusOS owner via hidden interactive input")
     p_create.add_argument("--username", default="owner", help="Single-owner identifier (default: owner)")
-    p_create.add_argument("--display-name", default="Owner", help="Optional owner display name")
+    p_create.add_argument("--display-name", default="", help="Optional owner display name")
 
+    sub.add_parser(
+        "generate-setup-token",
+        help="Generate a short-lived single-use bootstrap token for first-time web owner setup",
+    )
     sub.add_parser("reset-owner-password", help="Administratively reset owner password and revoke all sessions")
     sub.add_parser("clear-rate-limits", help="Clear temporary login rate-limit cooldown buckets")
 
@@ -178,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "create-owner":
         return _cmd_create_owner(args)
+    if args.command == "generate-setup-token":
+        return _cmd_generate_setup_token(args)
     if args.command == "reset-owner-password":
         return _cmd_reset_owner_password(args)
     if args.command == "clear-rate-limits":

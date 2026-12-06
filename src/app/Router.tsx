@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { Skeleton } from '@/components/ui/Feedback';
@@ -108,9 +108,24 @@ function RouteLoadingFallback() {
   );
 }
 
+function AuthGateLoading() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-primary)] px-6">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <Skeleton className="h-10 w-10 rounded-xl" />
+        <p className="text-xs text-[var(--text-muted)]">Verifying SiriusOS authentication state…</p>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const unlocked = useAuthStore((s) => s.unlocked);
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
   const location = useLocation();
+  if (!statusLoaded) {
+    return <AuthGateLoading />;
+  }
   if (!unlocked) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
@@ -119,6 +134,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function PublicOnlyLogin() {
   const unlocked = useAuthStore((s) => s.unlocked);
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
+  if (!statusLoaded) {
+    return <AuthGateLoading />;
+  }
   if (unlocked) {
     return <Navigate to="/" replace />;
   }
@@ -141,6 +160,27 @@ function NotFoundPage() {
 }
 
 export function AppRoutes() {
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
+  const unlocked = useAuthStore((s) => s.unlocked);
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
+
+  useEffect(() => {
+    if (!statusLoaded) {
+      void initializeAuth();
+    }
+  }, [statusLoaded, initializeAuth]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void initializeAuth(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [unlocked, initializeAuth]);
+
   return (
     <ErrorBoundary>
       <Suspense fallback={<RouteLoadingFallback />}>

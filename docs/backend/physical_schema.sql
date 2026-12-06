@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aeuf60zyDr0FNYeHuNLnja38TsP9HhaCA9e3F2EhNTWxmbaNb1Fcmdlv4IozDWe
+\restrict CEQViJdTcyjyEeV9GjXRchgP1HLGQXiUJBb10fK1Mbz0BHuzdGJyT6dz8bERTSN
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4
@@ -884,6 +884,25 @@ CREATE TABLE public.notes (
 
 
 --
+-- Name: owner_bootstrap_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.owner_bootstrap_tokens (
+    token_hash text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    issued_by_host text,
+    consumed_by_ip text,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT ck_owner_bootstrap_tokens_expires_after_created CHECK ((expires_at > created_at)),
+    CONSTRAINT ck_owner_bootstrap_tokens_not_consumed_and_revoked CHECK (((consumed_at IS NULL) OR (revoked_at IS NULL))),
+    CONSTRAINT ck_owner_bootstrap_tokens_valid_token_hash_len CHECK ((char_length(token_hash) = 64))
+);
+
+
+--
 -- Name: owner_sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1571,6 +1590,14 @@ ALTER TABLE ONLY public.notes
 
 
 --
+-- Name: owner_bootstrap_tokens pk_owner_bootstrap_tokens; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.owner_bootstrap_tokens
+    ADD CONSTRAINT pk_owner_bootstrap_tokens PRIMARY KEY (id);
+
+
+--
 -- Name: owner_sessions pk_owner_sessions; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1808,6 +1835,14 @@ ALTER TABLE ONLY public.file_objects
 
 ALTER TABLE ONLY public.learning_modules
     ADD CONSTRAINT uq_learning_modules_id_track UNIQUE (id, track_id);
+
+
+--
+-- Name: owner_bootstrap_tokens uq_owner_bootstrap_tokens_token_hash; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.owner_bootstrap_tokens
+    ADD CONSTRAINT uq_owner_bootstrap_tokens_token_hash UNIQUE (token_hash);
 
 
 --
@@ -2060,6 +2095,13 @@ CREATE INDEX ix_notes_parent_sort ON public.notes USING btree (parent_id, sort_o
 --
 
 CREATE INDEX ix_notes_search_vector_gin ON public.notes USING gin (search_vector);
+
+
+--
+-- Name: ix_owner_bootstrap_tokens_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_owner_bootstrap_tokens_active ON public.owner_bootstrap_tokens USING btree (expires_at) WHERE ((consumed_at IS NULL) AND (revoked_at IS NULL));
 
 
 --
@@ -2965,5 +3007,5 @@ ALTER TABLE ONLY public.workspace_preferences
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aeuf60zyDr0FNYeHuNLnja38TsP9HhaCA9e3F2EhNTWxmbaNb1Fcmdlv4IozDWe
+\unrestrict CEQViJdTcyjyEeV9GjXRchgP1HLGQXiUJBb10fK1Mbz0BHuzdGJyT6dz8bERTSN
 

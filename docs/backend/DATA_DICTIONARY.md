@@ -1,7 +1,7 @@
-# SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.1)
+# SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.2.1)
 
-Generated from live PostgreSQL 18.4 catalog introspection (`siriusos` on `127.0.0.1:5435`, Alembic revision `0001`).
-Total physical domain tables: **53** (plus `alembic_version`).
+Generated from live PostgreSQL 18.4 catalog introspection (`siriusos` on `127.0.0.1:5435`, Alembic revision `0003`).
+Total physical domain tables: **54** (plus `alembic_version`).
 
 ## `activity_records`
 
@@ -565,6 +565,24 @@ Total physical domain tables: **53** (plus `alembic_version`).
 | `version` | `INTEGER` | NO | default: `1` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+
+## `owner_bootstrap_tokens`
+
+- **Primary Key:** `(id)`
+- **Unique Constraints:** `(token_hash)`
+- **Check Constraints:** `ck_owner_bootstrap_tokens_expires_after_created`, `ck_owner_bootstrap_tokens_not_consumed_and_revoked`, `ck_owner_bootstrap_tokens_valid_token_hash_len`
+- **Partial Indexes:** `ix_owner_bootstrap_tokens_active` on `(expires_at) WHERE (consumed_at IS NULL AND revoked_at IS NULL)`
+
+| Column | PostgreSQL Type | Nullable | Default / Notes |
+|---|---|---|---|
+| `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
+| `token_hash` | `TEXT` | NO | SHA-256 lowercase hex digest (`char_length = 64`) |
+| `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `expires_at` | `TIMESTAMPTZ` | NO |  |
+| `consumed_at` | `TIMESTAMPTZ` | YES | Mutually exclusive with `revoked_at` |
+| `revoked_at` | `TIMESTAMPTZ` | YES | Mutually exclusive with `consumed_at` |
+| `issued_by_host` | `TEXT` | YES |  |
+| `consumed_by_ip` | `TEXT` | YES |  |
 
 ## `owner_sessions`
 

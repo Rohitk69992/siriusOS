@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Lock, Monitor, Moon, RotateCcw, ShieldAlert, Sun } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
+import { Keyboard, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect } from '@/components/ui/Input';
+import { SecuritySettingsSection } from './SecuritySettingsSection';
 import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
 import { PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
@@ -89,7 +89,7 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="workspace">Workspace Preferences</TabsTrigger>
           <TabsTrigger value="shortcuts">Keyboard Shortcuts</TabsTrigger>
-          <TabsTrigger value="security">Security Preview</TabsTrigger>
+          <TabsTrigger value="security">Security &amp; Access</TabsTrigger>
         </TabsList>
 
         <TabsContent value="appearance" className="pt-6 space-y-6">
@@ -386,55 +386,7 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
         </TabsContent>
 
         <TabsContent value="security" className="pt-6 space-y-6">
-          <div className="rounded-[6px] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3 text-xs space-y-1">
-            <div className="flex items-center gap-1.5 font-medium text-[var(--accent-primary)]">
-              <ShieldAlert className="w-4 h-4" />
-              Design Preview Only — Awaiting Phase 2 FastAPI + Argon2id Backend
-            </div>
-            <p className="text-[var(--text-secondary)]">
-              These owner-only security panels illustrate planned Phase 2 controls. No real passwords or logs exist in Phase 1.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 opacity-85">
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium flex items-center gap-1.5">
-                  <Lock className="w-4 h-4 text-[var(--accent-primary)]" />
-                  Owner Password (Argon2id)
-                </h2>
-                <Badge variant="warning">Backend Pending</Badge>
-              </div>
-              <Input label="Current Passcode" type="password" disabled placeholder="••••••••" />
-              <Input label="New Passcode" type="password" disabled placeholder="••••••••" />
-              <Button size="sm" variant="secondary" disabled>
-                Update Password (Phase 2)
-              </Button>
-            </section>
-
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium">Active Sessions &amp; Devices</h2>
-                <Badge variant="warning">Backend Pending</Badge>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Signed HTTP-only sessions, trusted devices, and login attempt audit trails will appear here in Phase 2.
-              </p>
-              <Button size="sm" variant="secondary" disabled>
-                Revoke Other Sessions (Phase 2)
-              </Button>
-            </section>
-
-            <section className="md:col-span-2 space-y-2 border-t border-[var(--border-subtle)] pt-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium">Login History</h2>
-                <Badge variant="warning">Backend Pending</Badge>
-              </div>
-              <p className="text-xs text-[var(--text-muted)]">
-                No server authentication logs exist in Phase 1. Prototype unlock state is stored transiently in browser sessionStorage.
-              </p>
-            </section>
-          </div>
+          <SecuritySettingsSection />
         </TabsContent>
       </Tabs>
     </div>

@@ -1,6 +1,6 @@
-# SiriusOS — Entity-Relationship Diagrams (Phase 2.1)
+# SiriusOS — Entity-Relationship Diagrams (Phase 2.2.1)
 
-All 52 physical PostgreSQL tables across 9 logical architecture diagrams verified against `alembic revision 0001`.
+All 54 physical PostgreSQL tables across 9 logical architecture diagrams verified against `alembic revision 0003`.
 
 ---
 
@@ -36,6 +36,16 @@ erDiagram
         timestamptz password_updated_at
         timestamptz created_at
         timestamptz updated_at
+    }
+    owner_bootstrap_tokens {
+        uuid id PK
+        text token_hash UK
+        timestamptz created_at
+        timestamptz expires_at
+        timestamptz consumed_at
+        timestamptz revoked_at
+        text issued_by_host
+        text consumed_by_ip
     }
     owner_sessions {
         uuid id PK

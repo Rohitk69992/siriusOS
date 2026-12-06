@@ -1,11 +1,11 @@
-# SiriusOS — Authentication & Security Architecture (Phase 2.2)
+# SiriusOS — Authentication & Security Architecture (Phase 2.2.1)
 
 ## 1. Design Summary
 
-SiriusOS implements single-owner password-only authentication using **FastAPI**, **Argon2id (`argon2-cffi`)**, opaque **PostgreSQL-backed sessions (`owner_sessions`)**, HMAC-SHA256 **synchronizer CSRF tokens**, persistent **atomic PostgreSQL rate limiting (`auth_rate_limit_buckets`)**, and least-privilege DB execution (`siriusos_app` DML-only role).
+SiriusOS implements single-owner password-only authentication using **FastAPI**, **Argon2id (`argon2-cffi`)**, opaque **PostgreSQL-backed sessions (`owner_sessions`)**, HMAC-SHA256 **synchronizer CSRF tokens**, persistent **atomic PostgreSQL rate limiting (`auth_rate_limit_buckets`)**, single-use CLI-issued **bootstrap setup tokens (`owner_bootstrap_tokens`)**, real **React SPA auth wiring (`LoginPage`, `useAuthStore`, `SecuritySettingsSection`)**, and least-privilege DB execution (`siriusos_app` DML-only role).
 
-- **Implemented Scope (Phase 2.2):** Owner initialization/recovery CLIs, Argon2id verification, cookie/session lifecycle, CSRF/CORS/origin protection, security headers, persistent rate limiting, and audit logging.
-- **Deferred Scope (Phase 2.3+):** General workspace CRUD REST APIs, frontend `useAuthStore`/`SettingsPage` backend wiring, reverse-proxy TLS termination (Nginx/Caddy/Cloudflare), object storage ACLs, and optional future MFA (TOTP/WebAuthn/Passkeys).
+- **Implemented Scope (Phase 2.2 + Phase 2.2.1):** CLI bootstrap setup tokens, browser-based first-time owner password creation, owner initialization/recovery CLIs, Argon2id verification, cookie/session lifecycle, CSRF/CORS/origin protection, security headers, persistent login & setup rate limiting, audit logging, and real frontend login/setup/Settings security management.
+- **Deferred Scope (Phase 2.3+):** General workspace CRUD REST APIs (`/resources`, `/notes`, `/tasks`), IndexedDB-to-PostgreSQL data migration, reverse-proxy TLS termination (Nginx/Caddy/Cloudflare), object storage ACLs, and optional future MFA (TOTP/WebAuthn/Passkeys).
 - **Important Security Disclaimers:** Following OWASP and NIST SP 800-63B-4 guidance mitigates common remote attack classes but does **not** claim formal compliance certification. Password-only login is **not phishing-resistant**, and authentication alone cannot protect against a compromised host OS, privileged server administrator, malicious browser extension, or stolen unlocked device.
 
 ---
@@ -25,7 +25,29 @@ flowchart LR
     CLI["Host Admin CLI (python -m app.cli)"] --> Service
 ```
 
-### Diagram B — Authentication Sequence (Unlock)
+### Diagram B — First-Time Bootstrap Owner Setup Sequence
+
+```mermaid
+sequenceDiagram
+    participant Admin as Owner (Host Shell CLI)
+    participant B as Owner Browser
+    participant API as FastAPI Auth Router
+    participant DB as PostgreSQL
+
+    Admin->>DB: python -m app.cli generate-setup-token
+    DB-->>Admin: Store SHA-256(token_hash) + expires_at; print token once
+    B->>API: GET /api/v1/auth/status
+    API-->>B: initialized=false, setup_available=true (if loopback & enabled)
+    B->>API: GET /api/v1/auth/csrf
+    API-->>B: Set-Cookie preauth_csrf (HttpOnly) + header token
+    B->>API: POST /api/v1/auth/setup (bootstrap_token, display_name?, password, confirm)
+    API->>API: Validate Body<=8KiB, Origin, CSRF, is_bootstrap_client_allowed, Setup Rate Limit
+    API->>DB: Verify unconsumed/unexpired token_hash & password policy, hash Argon2id outside lock
+    API->>DB: pg_advisory_xact_lock -> lock token FOR UPDATE -> mark consumed -> create sole Owner -> revoke sibling tokens
+    API-->>B: 200 OK (redirect_to_login=true), clear preauth cookie
+```
+
+### Diagram C — Authentication Sequence (Unlock)
 
 ```mermaid
 sequenceDiagram
@@ -120,7 +142,7 @@ flowchart TB
     MigratorRole -.->|Offline Migrations Only| DBBoundary
 ```
 
-### Diagram F — Authentication Database ER Diagram
+### Diagram G — Authentication Database ER Diagram
 
 ```mermaid
 erDiagram
@@ -135,6 +157,16 @@ erDiagram
         timestamptz password_updated_at
         timestamptz created_at
         timestamptz updated_at
+    }
+    owner_bootstrap_tokens {
+        uuid id PK
+        text token_hash UK
+        timestamptz created_at
+        timestamptz expires_at
+        timestamptz consumed_at
+        timestamptz revoked_at
+        text issued_by_host
+        text consumed_by_ip
     }
     owner_sessions {
         uuid id PK

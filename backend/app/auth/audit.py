@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import AppSecuritySettings
 from app.core.logging import get_security_logger, redact_mapping, sanitize_log_text
 from app.database.session import transaction_scope
-from app.models.owner import AuthRateLimitBucket, LoginAttempt, OwnerSession, SecurityEvent
+from app.models.owner import (
+    AuthRateLimitBucket,
+    LoginAttempt,
+    OwnerBootstrapToken,
+    OwnerSession,
+    SecurityEvent,
+)
 
 _logger = get_security_logger()
 
@@ -120,6 +126,16 @@ def cleanup_security_data(
         )
     ).rowcount or 0
 
+    deleted_bootstrap_tokens = db.execute(
+        delete(OwnerBootstrapToken).where(
+            or_(
+                OwnerBootstrapToken.expires_at < ref_now,
+                OwnerBootstrapToken.consumed_at < revoked_cutoff,
+                OwnerBootstrapToken.revoked_at < revoked_cutoff,
+            )
+        )
+    ).rowcount or 0
+
     deleted_events = 0
     if prune_security_events:
         event_cutoff = ref_now - timedelta(days=settings.security_event_retention_days)
@@ -131,5 +147,6 @@ def cleanup_security_data(
         "deleted_sessions": int(deleted_sessions),
         "deleted_login_attempts": int(deleted_attempts),
         "deleted_rate_limit_buckets": int(deleted_buckets),
+        "deleted_bootstrap_tokens": int(deleted_bootstrap_tokens),
         "deleted_security_events": int(deleted_events),
     }

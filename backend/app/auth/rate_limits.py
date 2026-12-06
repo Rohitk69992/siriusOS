@@ -30,15 +30,26 @@ def ip_bucket_key(client_ip: str) -> str:
     return f"ip:{clean_ip}"
 
 
+def _bucket_keys(namespace: str, client_ip: str) -> list[tuple[str, str]]:
+    clean_ip = sanitize_log_text(client_ip, max_length=64) or "unknown"
+    if namespace == "setup":
+        return sorted(
+            [(f"setup:ip:{clean_ip}", "ip"), ("setup:global", "global")],
+            key=lambda item: item[0],
+        )
+    return sorted(
+        [(ip_bucket_key(clean_ip), "ip"), (GLOBAL_OWNER_BUCKET_KEY, "global")],
+        key=lambda item: item[0],
+    )
+
+
 def _lock_ordered_buckets(
     db: Session,
     *,
     client_ip: str,
+    namespace: str = "login",
 ) -> dict[str, AuthRateLimitBucket]:
-    specs = sorted(
-        [(ip_bucket_key(client_ip), "ip"), (GLOBAL_OWNER_BUCKET_KEY, "global")],
-        key=lambda item: item[0],
-    )
+    specs = _bucket_keys(namespace, client_ip)
     for b_key, b_scope in specs:
         stmt = (
             pg_insert(AuthRateLimitBucket)
@@ -57,7 +68,11 @@ def _lock_ordered_buckets(
     return {row.bucket_key: row for row in rows}
 
 
-def _threshold_for_scope(scope: str, settings: AppSecuritySettings) -> int:
+def _threshold_for_scope(scope: str, settings: AppSecuritySettings, namespace: str = "login") -> int:
+    if namespace == "setup":
+        if scope == "ip":
+            return settings.rate_limit_setup_max_failures
+        return max(settings.rate_limit_setup_max_failures, settings.rate_limit_setup_max_failures * 2)
     if scope == "ip":
         return settings.rate_limit_ip_max_failures
     return settings.rate_limit_global_max_failures
@@ -69,45 +84,43 @@ def acquire_verification_slot(
     client_ip: str,
     request_id: str | None,
     settings: AppSecuritySettings,
+    bucket_namespace: str = "login",
     now: datetime | None = None,
 ) -> RateLimitDecision:
     """
     Atomically verify per-IP and owner-wide authentication rate limits and reserve
-    an in-flight verification slot BEFORE expensive Argon2id verification executes.
+    an in-flight verification slot BEFORE expensive cryptographic work executes.
     Releases row locks on transaction commit immediately prior to Argon2id.
     """
     ref_now = now or datetime.now(timezone.utc)
     window_delta = timedelta(seconds=settings.rate_limit_window_seconds)
+    limit_event = "setup_rate_limited" if bucket_namespace == "setup" else "login_rate_limited"
 
     with transaction_scope(session_factory) as db:
-        buckets = _lock_ordered_buckets(db, client_ip=client_ip)
-        for key, bucket in buckets.items():
-            threshold = _threshold_for_scope(bucket.scope, settings)
+        buckets = _lock_ordered_buckets(db, client_ip=client_ip, namespace=bucket_namespace)
+        for bucket in buckets.values():
+            threshold = _threshold_for_scope(bucket.scope, settings, bucket_namespace)
 
-            # Self-heal any orphaned in-flight slot left by abrupt worker termination
             if bucket.pending_attempts > 0 and (ref_now - bucket.updated_at).total_seconds() > 60:
                 bucket.pending_attempts = 0
 
-            # Clear expired cooldown and restore a clean retry allowance after bounded backoff
             if bucket.locked_until is not None and ref_now >= bucket.locked_until:
                 bucket.locked_until = None
                 bucket.failure_count = max(0, threshold - 1)
                 bucket.window_started_at = ref_now
 
-            # Reset expired sliding window when not currently locked
             if bucket.locked_until is None and (ref_now - bucket.window_started_at) >= window_delta:
                 bucket.failure_count = 0
                 bucket.window_started_at = ref_now
 
-        # Evaluate locks & concurrent capacity after normalizing windows
         for bucket in buckets.values():
-            threshold = _threshold_for_scope(bucket.scope, settings)
+            threshold = _threshold_for_scope(bucket.scope, settings, bucket_namespace)
             if bucket.locked_until is not None and ref_now < bucket.locked_until:
                 retry_after = max(1, math.ceil((bucket.locked_until - ref_now).total_seconds()))
                 bucket.total_throttles += 1
                 record_security_event(
                     db,
-                    event_type="login_rate_limited",
+                    event_type=limit_event,
                     outcome="denied",
                     client_ip=client_ip,
                     request_id=request_id,
@@ -127,7 +140,7 @@ def acquire_verification_slot(
                 )
                 record_security_event(
                     db,
-                    event_type="login_rate_limited",
+                    event_type=limit_event,
                     outcome="denied",
                     client_ip=client_ip,
                     request_id=request_id,
@@ -143,7 +156,6 @@ def acquire_verification_slot(
                     throttled_scope=bucket.scope,
                 )
 
-        # Atomically reserve verification slot across both buckets before Argon2id runs
         for bucket in buckets.values():
             bucket.pending_attempts += 1
 
@@ -160,19 +172,23 @@ def release_verification_slot(
     owner_id: uuid.UUID | None,
     request_id: str | None,
     settings: AppSecuritySettings,
+    bucket_namespace: str = "login",
+    count_failure: bool = True,
+    record_attempt: bool = True,
     now: datetime | None = None,
 ) -> None:
     """
     Commit attempt audit record and update persistent rate-limit state in an isolated transaction.
-    Failed login telemetry is never lost due to main auth transaction aborts.
+    Failed authentication telemetry is never lost due to main auth transaction aborts.
     """
     ref_now = now or datetime.now(timezone.utc)
     clean_ip = sanitize_log_text(client_ip, max_length=64) or "unknown"
     clean_ua = sanitize_log_text(user_agent, max_length=512)
     clean_reason = sanitize_log_text(failure_reason, max_length=128) if not succeeded else None
+    fail_event = "setup_failed" if bucket_namespace == "setup" else "login_failed"
 
     with transaction_scope(session_factory) as db:
-        buckets = _lock_ordered_buckets(db, client_ip=clean_ip)
+        buckets = _lock_ordered_buckets(db, client_ip=clean_ip, namespace=bucket_namespace)
         for bucket in buckets.values():
             bucket.pending_attempts = max(0, bucket.pending_attempts - 1)
             if succeeded:
@@ -180,9 +196,9 @@ def release_verification_slot(
                 bucket.locked_until = None
                 bucket.total_throttles = 0
                 bucket.window_started_at = ref_now
-            else:
+            elif count_failure:
                 bucket.failure_count += 1
-                threshold = _threshold_for_scope(bucket.scope, settings)
+                threshold = _threshold_for_scope(bucket.scope, settings, bucket_namespace)
                 if bucket.failure_count >= threshold:
                     exponent = min(6, max(0, bucket.total_throttles))
                     cooldown_seconds = min(
@@ -192,19 +208,20 @@ def release_verification_slot(
                     bucket.locked_until = ref_now + timedelta(seconds=cooldown_seconds)
                     bucket.total_throttles += 1
 
-        db.add(
-            LoginAttempt(
-                attempted_at=ref_now,
-                ip_address=clean_ip,
-                user_agent=clean_ua,
-                succeeded=succeeded,
-                failure_reason=clean_reason,
+        if record_attempt:
+            db.add(
+                LoginAttempt(
+                    attempted_at=ref_now,
+                    ip_address=clean_ip,
+                    user_agent=clean_ua,
+                    succeeded=succeeded,
+                    failure_reason=clean_reason,
+                )
             )
-        )
-        if not succeeded:
+        if not succeeded and count_failure:
             record_security_event(
                 db,
-                event_type="login_failed",
+                event_type=fail_event,
                 outcome="failure",
                 owner_id=owner_id,
                 client_ip=clean_ip,
