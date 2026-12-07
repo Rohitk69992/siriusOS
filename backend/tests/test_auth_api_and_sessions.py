@@ -55,25 +55,33 @@ async def test_route_inventory_and_fail_closed_uninitialized(
     app, sec = _build_test_app(app_engine, test_settings)
 
     paths = sorted(app.openapi()["paths"].keys())
-    expected_paths = sorted(
-        [
-            "/health",
-            "/api/v1/health",
-            "/api/v1/auth/status",
-            "/api/v1/auth/setup",
-            "/api/v1/auth/csrf",
-            "/api/v1/auth/unlock",
-            "/api/v1/auth/me",
-            "/api/v1/auth/verify",
-            "/api/v1/auth/sessions",
-            "/api/v1/auth/sessions/{session_id}",
-            "/api/v1/auth/logout",
-            "/api/v1/auth/logout-all",
-            "/api/v1/auth/password",
-            "/api/v1/auth/security-events",
-        ]
-    )
-    assert paths == expected_paths
+    required_auth_and_health = {
+        "/health",
+        "/api/v1/health",
+        "/api/v1/auth/status",
+        "/api/v1/auth/setup",
+        "/api/v1/auth/csrf",
+        "/api/v1/auth/unlock",
+        "/api/v1/auth/me",
+        "/api/v1/auth/verify",
+        "/api/v1/auth/sessions",
+        "/api/v1/auth/sessions/{session_id}",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+        "/api/v1/auth/password",
+        "/api/v1/auth/security-events",
+    }
+    assert required_auth_and_health.issubset(set(paths))
+    assert "/api/v1/workspace/reset" not in paths
+
+    public_allowlist = {
+        "/health",
+        "/api/v1/health",
+        "/api/v1/auth/status",
+        "/api/v1/auth/setup",
+        "/api/v1/auth/csrf",
+        "/api/v1/auth/unlock",
+    }
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
@@ -88,9 +96,46 @@ async def test_route_inventory_and_fail_closed_uninitialized(
         assert unlock_resp.status_code == 401
         assert sec.resolved_session_cookie_name not in unlock_resp.cookies
 
-        for protected_path in ("/api/v1/auth/me", "/api/v1/auth/verify", "/api/v1/auth/sessions", "/api/v1/auth/security-events"):
-            r = await client.get(protected_path)
-            assert r.status_code == 401
+        for route_path, path_spec in app.openapi()["paths"].items():
+            if route_path in public_allowlist:
+                continue
+            sample_path = (
+                route_path.replace("{session_id}", str(uuid.uuid4()))
+                .replace("{collection_id}", str(uuid.uuid4()))
+                .replace("{tag_id}", str(uuid.uuid4()))
+                .replace("{resource_id}", str(uuid.uuid4()))
+                .replace("{inbox_id}", str(uuid.uuid4()))
+                .replace("{note_id}", str(uuid.uuid4()))
+                .replace("{revision_id}", str(uuid.uuid4()))
+                .replace("{attachment_id}", str(uuid.uuid4()))
+                .replace("{task_id}", str(uuid.uuid4()))
+                .replace("{project_id}", str(uuid.uuid4()))
+                .replace("{milestone_id}", str(uuid.uuid4()))
+                .replace("{log_id}", str(uuid.uuid4()))
+                .replace("{experiment_id}", str(uuid.uuid4()))
+                .replace("{goal_id}", str(uuid.uuid4()))
+                .replace("{event_id}", str(uuid.uuid4()))
+                .replace("{track_id}", str(uuid.uuid4()))
+                .replace("{module_id}", str(uuid.uuid4()))
+                .replace("{topic_id}", str(uuid.uuid4()))
+                .replace("{activity_id}", str(uuid.uuid4()))
+                .replace("{question_id}", str(uuid.uuid4()))
+                .replace("{database_id}", str(uuid.uuid4()))
+                .replace("{record_id}", str(uuid.uuid4()))
+                .replace("{property_key}", "prop-key")
+                .replace("{view_key}", "v-default")
+                .replace("{view_id}", str(uuid.uuid4()))
+                .replace("{target_type}", "note")
+                .replace("{target_id}", str(uuid.uuid4()))
+                .replace("{entity_type}", "note")
+                .replace("{entity_id}", str(uuid.uuid4()))
+                .replace("{period_type}", "weekly")
+                .replace("{period_key}", "2026-12-W")
+            )
+            for method_name in path_spec:
+                if method_name in {"get", "post", "put", "patch", "delete"}:
+                    r = await client.request(method_name.upper(), sample_path)
+                    assert r.status_code == 401, f"{method_name.upper()} {route_path} did not fail closed with 401 (got {r.status_code})"
 
 
 @pytest.mark.anyio

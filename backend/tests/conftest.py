@@ -97,3 +97,15 @@ def app_session(clean_test_db: None, app_session_factory: sessionmaker[Session])
     finally:
         session.rollback()
         session.close()
+
+
+@pytest.fixture()
+def test_api_app(clean_test_db: None, app_engine: Engine, test_settings: DatabaseSettings):
+    """Build a fresh isolated FastAPI app backed by test PostgreSQL (127.0.0.1:5436)."""
+    from app.core.config import AppSecuritySettings
+    from app.main import create_app
+
+    sec = AppSecuritySettings(environment="test")
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    return app, sec
+

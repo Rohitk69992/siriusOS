@@ -1,7 +1,7 @@
-# SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.2.1)
+# SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.3)
 
-Generated from live PostgreSQL 18.4 catalog introspection (`siriusos` on `127.0.0.1:5435`, Alembic revision `0003`).
-Total physical domain tables: **54** (plus `alembic_version`).
+Generated from PostgreSQL 18.4 catalog introspection (`siriusos` / `siriusos_test`, Alembic revision `0004`).
+Total physical domain tables: **55** (plus `alembic_version`).
 
 ## `activity_records`
 
@@ -16,6 +16,24 @@ Total physical domain tables: **54** (plus `alembic_version`).
 | `entity_title` | `TEXT` | NO |  |
 | `details` | `TEXT` | YES |  |
 | `occurred_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
+
+## `api_idempotency_keys`
+
+- **Primary Key:** `(id)`
+- **Unique Constraints:** `(scope_key, idempotency_key)` (`uq_api_idempotency_scope_key`)
+- **Indexes:** `ix_api_idempotency_keys_expires_at` (`expires_at`)
+- **Check Constraints:** `ck_api_idempotency_keys_expires_after_created`, `ck_api_idempotency_keys_idempotency_key_len`, `ck_api_idempotency_keys_scope_key_nonempty`, `ck_api_idempotency_keys_valid_request_hash_len`, `ck_api_idempotency_keys_valid_response_status`
+
+| Column | PostgreSQL Type | Nullable | Default / Notes |
+|---|---|---|---|
+| `scope_key` | `TEXT` | NO | Endpoint scope (`POST:/api/v1/...`) |
+| `idempotency_key` | `TEXT` | NO | Client key (`1..255` chars) |
+| `request_hash` | `TEXT` | NO | Canonical SHA-256 hex digest (`char_length = 64`) |
+| `response_status` | `INTEGER` | NO | `200..299` |
+| `response_body` | `JSONB` | NO | default: `'{}'::jsonb` |
+| `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
+| `expires_at` | `TIMESTAMPTZ` | NO | TTL expiration (`> created_at`) |
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
 
 ## `attachment_tags`

@@ -289,3 +289,33 @@ class WorkspaceBackupMetadata(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ApiIdempotencyKey(UUIDPrimaryKeyMixin, Base):
+    """Persisted replay-safe API idempotency records scoped by operation and request digest."""
+
+    __tablename__ = "api_idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint("scope_key", "idempotency_key", name="uq_api_idempotency_scope_key"),
+        CheckConstraint("char_length(trim(scope_key)) > 0", name="scope_key_nonempty"),
+        CheckConstraint(
+            "char_length(trim(idempotency_key)) BETWEEN 1 AND 255",
+            name="idempotency_key_len",
+        ),
+        CheckConstraint("char_length(request_hash) = 64", name="valid_request_hash_len"),
+        CheckConstraint("response_status BETWEEN 200 AND 299", name="valid_response_status"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        Index("ix_api_idempotency_keys_expires_at", "expires_at"),
+    )
+
+    scope_key: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    request_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    response_status: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_body: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

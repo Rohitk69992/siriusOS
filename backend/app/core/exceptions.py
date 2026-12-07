@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from http import HTTPStatus
+from typing import Any
+
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -11,11 +14,21 @@ class AppSecurityError(Exception):
     error_code: str = "security_error"
     detail: str = "Request could not be processed."
 
-    def __init__(self, detail: str | None = None, *, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        detail: str | None = None,
+        *,
+        code: str | None = None,
+        headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(detail or self.detail)
         if detail:
             self.detail = detail
+        if code:
+            self.error_code = code
         self.headers = headers or {}
+        self.extra = extra or {}
 
 
 class AuthenticationFailedError(AppSecurityError):
@@ -97,21 +110,89 @@ class PayloadTooLargeError(AppSecurityError):
     detail = "Request payload exceeds maximum permitted size."
 
 
-def _base_error_response(
+class UnsupportedMediaTypeError(AppSecurityError):
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    error_code = "unsupported_media_type"
+    detail = "Unsupported media type. Expected application/json."
+
+
+class EntityNotFoundError(AppSecurityError):
+    status_code = status.HTTP_404_NOT_FOUND
+    error_code = "entity_not_found"
+    detail = "Requested resource does not exist."
+
+
+class DomainValidationError(AppSecurityError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_code = "domain_validation_error"
+    detail = "Request violates domain validation rules."
+
+
+class DomainConflictError(AppSecurityError):
+    status_code = status.HTTP_409_CONFLICT
+    error_code = "domain_conflict"
+    detail = "Operation conflicts with current resource state."
+
+
+class VersionConflictError(AppSecurityError):
+    status_code = status.HTTP_409_CONFLICT
+    error_code = "version_conflict"
+    detail = "Record was modified concurrently. Refresh and retry with the latest version."
+
+    def __init__(
+        self,
+        detail: str | None = None,
+        *,
+        current_version: int | None = None,
+        via_if_match: bool = False,
+    ) -> None:
+        self.status_code = (
+            status.HTTP_412_PRECONDITION_FAILED if via_if_match else status.HTTP_409_CONFLICT
+        )
+        headers = {"ETag": f'"{current_version}"'} if current_version is not None else None
+        extra = {"currentVersion": current_version} if current_version is not None else None
+        super().__init__(detail or self.detail, headers=headers, extra=extra)
+
+
+class DeferredFeatureError(AppSecurityError):
+    status_code = status.HTTP_501_NOT_IMPLEMENTED
+    error_code = "feature_deferred"
+    detail = "This capability requires an upcoming storage or migration phase."
+
+
+def _http_status_title(status_code: int) -> str:
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return "Request Error"
+
+
+def build_error_json_response(
     request: Request,
     *,
     status_code: int,
     code: str,
     detail: str,
     headers: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
     req_id = getattr(request.state, "request_id", None)
-    resp_headers = {"Cache-Control": "no-store"}
+    resp_headers = {"Cache-Control": "no-store", "Pragma": "no-cache"}
     if headers:
         resp_headers.update(headers)
+    content: dict[str, Any] = {
+        "type": f"urn:siriusos:error:{code}",
+        "title": _http_status_title(status_code),
+        "status": status_code,
+        "detail": detail,
+        "code": code,
+        "request_id": req_id,
+    }
+    if extra:
+        content.update(extra)
     return JSONResponse(
         status_code=status_code,
-        content={"detail": detail, "code": code, "request_id": req_id},
+        content=content,
         headers=resp_headers,
     )
 
@@ -119,17 +200,18 @@ def _base_error_response(
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppSecurityError)
     async def handle_app_security_error(request: Request, exc: AppSecurityError) -> JSONResponse:
-        return _base_error_response(
+        return build_error_json_response(
             request,
             status_code=exc.status_code,
             code=exc.error_code,
             detail=exc.detail,
             headers=exc.headers,
+            extra=exc.extra,
         )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # Deliberately omit Pydantic raw 'input' so malformed submitted passwords are never echoed back.
+        # Deliberately omit Pydantic raw 'input' so sensitive payloads/passwords are never echoed back.
         sanitized_errors = [
             {
                 "loc": [str(part) for part in err.get("loc", ())],
@@ -138,21 +220,17 @@ def register_exception_handlers(app: FastAPI) -> None:
             }
             for err in exc.errors()
         ]
-        req_id = getattr(request.state, "request_id", None)
-        return JSONResponse(
+        return build_error_json_response(
+            request,
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            content={
-                "detail": "Request validation failed.",
-                "code": "validation_error",
-                "errors": sanitized_errors,
-                "request_id": req_id,
-            },
-            headers={"Cache-Control": "no-store"},
+            code="validation_error",
+            detail="Request validation failed.",
+            extra={"errors": sanitized_errors},
         )
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-        return _base_error_response(
+        return build_error_json_response(
             request,
             status_code=exc.status_code,
             code="http_error",
@@ -162,7 +240,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
-        return _base_error_response(
+        return build_error_json_response(
             request,
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             code="internal_error",

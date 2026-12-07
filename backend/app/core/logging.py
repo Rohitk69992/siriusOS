@@ -72,3 +72,14 @@ def get_security_logger() -> logging.Logger:
         logger.setLevel(logging.INFO)
         logger.propagate = False
     return logger
+
+
+def get_api_logger() -> logging.Logger:
+    logger = logging.getLogger("siriusos.api")
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(StructuredJsonFormatter())
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+    return logger

@@ -52,7 +52,7 @@ class Note(UUIDPrimaryKeyMixin, SoftLifecycleMixin, Base):
     content_html: Mapped[str] = mapped_column(
         Text, nullable=False, default="<p></p>", server_default=text("'<p></p>'")
     )
-    content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     plain_text: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
     search_vector: Mapped[Any] = mapped_column(
         TSVECTOR,
@@ -95,7 +95,7 @@ class NoteRevision(UUIDPrimaryKeyMixin, Base):
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
     content_html: Mapped[str] = mapped_column(Text, nullable=False)
-    content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

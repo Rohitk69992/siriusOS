@@ -17,6 +17,7 @@ from app.models.owner import (
     OwnerSession,
     SecurityEvent,
 )
+from app.models.workspace import ApiIdempotencyKey
 
 _logger = get_security_logger()
 
@@ -143,10 +144,15 @@ def cleanup_security_data(
             delete(SecurityEvent).where(SecurityEvent.occurred_at < event_cutoff)
         ).rowcount or 0
 
+    deleted_idempotency_keys = db.execute(
+        delete(ApiIdempotencyKey).where(ApiIdempotencyKey.expires_at < ref_now)
+    ).rowcount or 0
+
     return {
         "deleted_sessions": int(deleted_sessions),
         "deleted_login_attempts": int(deleted_attempts),
         "deleted_rate_limit_buckets": int(deleted_buckets),
         "deleted_bootstrap_tokens": int(deleted_bootstrap_tokens),
         "deleted_security_events": int(deleted_events),
+        "deleted_idempotency_keys": int(deleted_idempotency_keys),
     }

@@ -77,7 +77,7 @@ class CustomDatabaseProperty(UUIDPrimaryKeyMixin, Base):
     property_key: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     property_type: Mapped[str] = mapped_column(Text, nullable=False)
-    options_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    options_json: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     relation_target: Mapped[str | None] = mapped_column(Text, nullable=True)
     width_px: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
@@ -167,7 +167,7 @@ class CustomDatabaseRecordValue(UUIDPrimaryKeyMixin, Base):
     value_number: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     value_boolean: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     value_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    value_json: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     value_relation_entity_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     value_relation_entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     value_attachment_id: Mapped[uuid.UUID | None] = mapped_column(

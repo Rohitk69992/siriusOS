@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict CEQViJdTcyjyEeV9GjXRchgP1HLGQXiUJBb10fK1Mbz0BHuzdGJyT6dz8bERTSN
+\restrict NU7QerC9LgedIRGDRsc3G01UjLypD3mCtlgJbH1mqhcoaUA1UhzHNWnXQbZgXRP
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4
@@ -272,6 +272,27 @@ CREATE TABLE public.activity_records (
 
 CREATE TABLE public.alembic_version (
     version_num character varying(32) NOT NULL
+);
+
+
+--
+-- Name: api_idempotency_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.api_idempotency_keys (
+    scope_key text NOT NULL,
+    idempotency_key text NOT NULL,
+    request_hash text NOT NULL,
+    response_status integer NOT NULL,
+    response_body jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT ck_api_idempotency_keys_expires_after_created CHECK ((expires_at > created_at)),
+    CONSTRAINT ck_api_idempotency_keys_idempotency_key_len CHECK (((char_length(TRIM(BOTH FROM idempotency_key)) >= 1) AND (char_length(TRIM(BOTH FROM idempotency_key)) <= 255))),
+    CONSTRAINT ck_api_idempotency_keys_scope_key_nonempty CHECK ((char_length(TRIM(BOTH FROM scope_key)) > 0)),
+    CONSTRAINT ck_api_idempotency_keys_valid_request_hash_len CHECK ((char_length(request_hash) = 64)),
+    CONSTRAINT ck_api_idempotency_keys_valid_response_status CHECK (((response_status >= 200) AND (response_status <= 299)))
 );
 
 
@@ -1342,6 +1363,14 @@ ALTER TABLE ONLY public.activity_records
 
 
 --
+-- Name: api_idempotency_keys pk_api_idempotency_keys; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_idempotency_keys
+    ADD CONSTRAINT pk_api_idempotency_keys PRIMARY KEY (id);
+
+
+--
 -- Name: attachment_tags pk_attachment_tags; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1766,6 +1795,14 @@ ALTER TABLE ONLY public.workspace_preferences
 
 
 --
+-- Name: api_idempotency_keys uq_api_idempotency_scope_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_idempotency_keys
+    ADD CONSTRAINT uq_api_idempotency_scope_key UNIQUE (scope_key, idempotency_key);
+
+
+--
 -- Name: custom_database_record_values uq_db_cell_record_property; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1906,6 +1943,13 @@ ALTER TABLE ONLY public.workspace_preferences
 --
 
 CREATE INDEX ix_activity_records_occurred_at_desc ON public.activity_records USING btree (occurred_at DESC);
+
+
+--
+-- Name: ix_api_idempotency_keys_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_idempotency_keys_expires_at ON public.api_idempotency_keys USING btree (expires_at);
 
 
 --
@@ -3007,5 +3051,5 @@ ALTER TABLE ONLY public.workspace_preferences
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CEQViJdTcyjyEeV9GjXRchgP1HLGQXiUJBb10fK1Mbz0BHuzdGJyT6dz8bERTSN
+\unrestrict NU7QerC9LgedIRGDRsc3G01UjLypD3mCtlgJbH1mqhcoaUA1UhzHNWnXQbZgXRP
 

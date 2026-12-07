@@ -227,7 +227,7 @@ class Task(UUIDPrimaryKeyMixin, SoftLifecycleMixin, Base):
     learning_topic_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("learning_topics.id", ondelete="SET NULL"), nullable=True
     )
-    recurrence_config: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    recurrence_config: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     pinned_today: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )

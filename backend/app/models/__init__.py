@@ -49,6 +49,7 @@ from app.models.planning import (
 from app.models.relations import EntityRelation
 from app.models.workspace import (
     ActivityRecord,
+    ApiIdempotencyKey,
     PinnedItem,
     ReviewReflection,
     SavedCustomView,
@@ -73,6 +74,7 @@ __all__ = [
     "ActivityRecord",
     "WorkspaceImportLog",
     "WorkspaceBackupMetadata",
+    "ApiIdempotencyKey",
     "EntityRelation",
     "Collection",
     "Tag",

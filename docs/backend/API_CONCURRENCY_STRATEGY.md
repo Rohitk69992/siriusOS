@@ -1,0 +1,59 @@
+# SiriusOS — Concurrency, Locking & Idempotency Strategy
+
+## 1. Concurrency Control Model
+
+Because PostgreSQL runs `READ COMMITTED` by default and PL/pgSQL cycle/validation triggers query sibling rows without implicit `FOR SHARE` / `FOR UPDATE`, concurrent requests could experience write skew without explicit serialization. SiriusOS combines three layers inside `transaction_scope` ([shared.py](../../backend/app/domains/shared.py)):
+
+1. **Deterministic Advisory Transaction Locks (`pg_advisory_xact_lock(hashtext(:key))`):**
+   - `resource:urls` — serializes active normalized URL deduplication on resource creation, update, Trash restoration, and bulk imports.
+   - `hierarchy:collections`, `hierarchy:notes`, `hierarchy:goals` — serializes tree cycle detection before trigger execution.
+   - `dag:tasks`, `dag:learning_track_prereqs` — serializes DFS reachability checks before inserting edges.
+   - `recurrence:tasks` — serializes `POST /api/v1/tasks/recurrence-check` so concurrent catch-up checks never generate duplicate task occurrences.
+   - `pinned:items` — serializes `PinnedItem` mutations and underlying `.pinned` flag sync.
+   - `prefs:singleton` — serializes lazy creation/mutation of the singleton `workspace_preferences` row.
+   - `inbox:convert:<inbox_id>` — serializes Inbox conversion so concurrent double-clicks allow at most one conversion (`201` vs `409`).
+   - `idemp:<scope_key>:<idempotency_key>` — serializes idempotent replays before business execution.
+
+2. **Row-Level `SELECT ... FOR UPDATE` Locks:**
+   - Every `PATCH` / `DELETE` / restore / child sub-resource mutation acquires `FOR UPDATE` on the primary entity row first.
+   - All Custom Database property, view, record, and single-cell mutations lock the parent `custom_databases` row `FOR UPDATE`, preventing a concurrent property type change from racing a typed cell insert against the `sirius_validate_custom_db_cell_value()` trigger.
+
+3. **Optimistic Concurrency (`ETag` / `If-Match` / `expectedVersion`):**
+   - Mutable entities (`collections`, `resources`, `inbox_items`, `notes`, `attachments`, `tasks`, `projects`, `goals`, `calendar_events`, `learning_tracks`, `custom_databases`, `workspace_preferences`) increment `version` atomically via `sirius_set_updated_at_and_version()`.
+   - `If-Match` mismatches fail with `412 Precondition Failed`; JSON `expectedVersion` mismatches fail with `409 Conflict`. Both include `ETag: "<current>"` and `currentVersion` for safe refresh-and-retry.
+
+```mermaid
+sequenceDiagram
+    participant C1 as Client Request A
+    participant C2 as Client Request B
+    participant API as FastAPI + Domain Service
+    participant PG as PostgreSQL (READ COMMITTED)
+
+    C1->>API: PATCH /api/v1/notes/{id} (If-Match: "1")
+    C2->>API: PATCH /api/v1/notes/{id} (If-Match: "1")
+    API->>PG: BEGIN + SELECT notes FOR UPDATE (A acquires lock)
+    API->>PG: BEGIN + SELECT notes FOR UPDATE (B waits)
+    Note over API,PG: A verifies version == 1, updates note -> trigger sets version = 2
+    PG-->>C1: 200 OK (ETag: "2") + COMMIT
+    Note over API,PG: B unblocks, reads version == 2 != If-Match "1"
+    PG-->>C2: 412 Precondition Failed (ETag: "2") + ROLLBACK
+```
+
+## 2. Database-Backed Idempotency (`api_idempotency_keys`)
+
+- **TTL & Scope:** Configured for **24 hours** (`idempotency_ttl_hours = 24`), scoped strictly per `(scope_key, idempotency_key)` with a canonical SHA-256 `request_hash`.
+- **Supported Operations:**
+  - `POST /api/v1/resources`
+  - `POST /api/v1/inbox/{id}/convert`
+  - `POST /api/v1/graph/relations`
+  - `POST /api/v1/tasks/recurrence-check`
+  - `POST /api/v1/focus/sessions`
+  - `POST /api/v1/learning/sessions`
+  - `POST /api/v1/revisions/{topicId}/attempts`
+  - `POST /api/v1/scratchpad/convert`
+  - `POST /api/v1/imports/resources`
+  - `POST /api/v1/imports/notes`
+- **Replay & Mismatch Semantics:**
+  - Matching `request_hash` within TTL replays the persisted JSON response (`200`/`201`) with `X-Idempotent-Replay: true` without re-executing mutations.
+  - Conflicting `request_hash` for an active key raises `409 Conflict` (`domain_conflict`).
+  - Expired rows are cleaned automatically by `cleanup_security_data` (`audit.py`) and replaced on reuse.
