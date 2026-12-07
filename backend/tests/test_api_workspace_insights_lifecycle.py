@@ -111,7 +111,7 @@ async def test_workflow_g_and_h_preferences_pins_search_analytics_and_reviews(
         sp_upd = await client.put(
             "/api/v1/scratchpad",
             json={"content": "Check https://example.com/dup-scratch soon"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": f'"{prefs1.json()["version"]}"'},
         )
         assert sp_upd.status_code == 200
 

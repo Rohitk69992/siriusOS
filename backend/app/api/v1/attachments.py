@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
+    PreBodyGuardedRoute,
     PaginationParams,
     format_etag,
     get_if_match_version,
@@ -23,7 +24,7 @@ from app.schemas.notes_library import (
     AttachmentStatsResponse,
 )
 
-router = APIRouter(prefix="/attachments", tags=["attachments"])
+router = APIRouter(prefix="/attachments", tags=["attachments"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=PaginatedResponse[AttachmentRead], response_model_by_alias=True)
@@ -129,7 +130,15 @@ def update_attachment_metadata_endpoint(
 )
 def soft_delete_attachment_endpoint(
     attachment_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> AttachmentRead:
     with transaction_scope(session_factory) as db:
-        return library_service.soft_delete_attachment(db, attachment_id)
+        item = library_service.soft_delete_attachment(
+            db,
+            attachment_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item

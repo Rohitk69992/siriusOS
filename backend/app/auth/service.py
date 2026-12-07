@@ -749,50 +749,75 @@ async def change_owner_password(
     if not is_active:
         raise SessionInvalidError()
 
-    current_ok = await password_service.verify_password_bounded(stored_hash, current_password)
-    if not current_ok:
-        record_security_event_isolated(
-            session_factory,
-            event_type="password_change_failed",
-            outcome="failure",
-            owner_id=owner_id,
-            client_ip=client_ip,
-            request_id=request_id,
-            details={"reason": "invalid_current_password"},
-        )
-        raise AuthenticationFailedError("Current password is incorrect.")
-
-    normalized_new = validate_password_policy(
-        new_password,
-        username=username,
+    decision = acquire_verification_slot(
+        session_factory,
+        client_ip=client_ip,
+        request_id=request_id,
         settings=settings,
+        bucket_namespace="password_change",
     )
-    new_hash = await password_service.hash_password_bounded(normalized_new)
-    now = datetime.now(timezone.utc)
+    if not decision.allowed:
+        raise RateLimitExceededError(retry_after_seconds=decision.retry_after_seconds)
 
-    with transaction_scope(session_factory) as db:
-        owner = db.scalar(select(Owner).where(Owner.id == owner_id).with_for_update())
-        if owner is None or not owner.is_active or owner.credential_version != captured_cv:
-            raise SessionInvalidError("Credentials changed concurrently; please re-authenticate.")
+    succeeded = False
+    failure_reason: str | None = "internal_abort"
+    count_failure = False
+    try:
+        current_ok = await password_service.verify_password_bounded(stored_hash, current_password)
+        if not current_ok:
+            failure_reason = "invalid_current_password"
+            count_failure = True
+            raise AuthenticationFailedError("Current password is incorrect.")
 
-        sess = db.scalar(select(OwnerSession).where(OwnerSession.id == session_id).with_for_update())
-        if sess is None or sess.revoked_at is not None or sess.credential_version != owner.credential_version:
-            raise SessionInvalidError("Current session is no longer valid.")
-
-        owner.password_hash = new_hash
-        owner.password_updated_at = now
-        owner.credential_version += 1
-        revoked_count = revoke_all_owner_sessions(db, owner_id=owner.id, now=now)
-        record_security_event(
-            db,
-            event_type="password_changed",
-            outcome="success",
-            owner_id=owner.id,
-            client_ip=client_ip,
-            request_id=request_id,
-            details={
-                "revoked_sessions": revoked_count,
-                "credential_version": owner.credential_version,
-            },
+        normalized_new = validate_password_policy(
+            new_password,
+            username=username,
+            settings=settings,
         )
-        return PasswordChangeResult(revoked_sessions=revoked_count)
+        new_hash = await password_service.hash_password_bounded(normalized_new)
+        now = datetime.now(timezone.utc)
+
+        with transaction_scope(session_factory) as db:
+            owner = db.scalar(select(Owner).where(Owner.id == owner_id).with_for_update())
+            if owner is None or not owner.is_active or owner.credential_version != captured_cv:
+                failure_reason = "concurrent_credential_change"
+                raise SessionInvalidError("Credentials changed concurrently; please re-authenticate.")
+
+            sess = db.scalar(select(OwnerSession).where(OwnerSession.id == session_id).with_for_update())
+            if sess is None or sess.revoked_at is not None or sess.credential_version != owner.credential_version:
+                failure_reason = "session_invalidated"
+                raise SessionInvalidError("Current session is no longer valid.")
+
+            owner.password_hash = new_hash
+            owner.password_updated_at = now
+            owner.credential_version += 1
+            revoked_count = revoke_all_owner_sessions(db, owner_id=owner.id, now=now)
+            record_security_event(
+                db,
+                event_type="password_changed",
+                outcome="success",
+                owner_id=owner.id,
+                client_ip=client_ip,
+                request_id=request_id,
+                details={
+                    "revoked_sessions": revoked_count,
+                    "credential_version": owner.credential_version,
+                },
+            )
+            succeeded = True
+            failure_reason = None
+            return PasswordChangeResult(revoked_sessions=revoked_count)
+    finally:
+        release_verification_slot(
+            session_factory,
+            client_ip=client_ip,
+            user_agent=None,
+            succeeded=succeeded,
+            failure_reason=failure_reason,
+            owner_id=owner_id,
+            request_id=request_id,
+            settings=settings,
+            bucket_namespace="password_change",
+            count_failure=count_failure,
+            record_attempt=False,
+        )

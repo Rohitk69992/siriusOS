@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 import uuid
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.audit import record_security_event_isolated
@@ -16,6 +19,7 @@ from app.core.exceptions import (
     CsrfValidationError,
     OriginRejectedError,
     SessionInvalidError,
+    UnsupportedMediaTypeError,
 )
 from app.core.security import (
     extract_client_ip,
@@ -98,6 +102,9 @@ def require_authenticated_owner(
     settings: AppSecuritySettings = Depends(get_settings_dep),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> AuthenticatedOwnerContext:
+    cached = getattr(request.state, "authenticated_owner_ctx", None)
+    if cached is not None:
+        return cached
     raw_token = request.cookies.get(settings.resolved_session_cookie_name)
     client_ip = extract_client_ip(request, settings.parsed_trusted_proxies)
     request_id = getattr(request.state, "request_id", None)
@@ -121,7 +128,54 @@ def require_authenticated_owner(
         )
         raise SessionInvalidError("Invalid or expired session.")
 
+    request.state.authenticated_owner_ctx = ctx
     return ctx
+
+
+def validate_mutation_media_type(request: Request) -> None:
+    """Enforce JSON media type whenever a state-changing request carries a payload."""
+    raw_ct = request.headers.get("content-type", "")
+    has_body = (
+        bool(getattr(request, "_body", b""))
+        or request.headers.get("content-length", "0") not in {"", "0"}
+        or "chunked" in request.headers.get("transfer-encoding", "").lower()
+    )
+    if raw_ct:
+        ct = raw_ct.split(";")[0].strip().lower()
+        if ct != "application/json":
+            raise UnsupportedMediaTypeError()
+    elif has_body:
+        raise UnsupportedMediaTypeError()
+
+
+class PreBodyGuardedRoute(APIRoute):
+    """Enforce auth (401), CSRF/Origin (403), and media-type (415) BEFORE FastAPI reads/parses bodies."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original_route_handler = super().get_route_handler()
+
+        async def guarded_handler(request: Request) -> Response:
+            overrides = request.app.dependency_overrides
+            settings = overrides.get(get_settings_dep, get_settings_dep)(request)
+            session_factory = overrides.get(get_session_factory_dep, get_session_factory_dep)(request)
+
+            ctx = require_authenticated_owner(
+                request=request,
+                settings=settings,
+                session_factory=session_factory,
+            )
+            if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                require_csrf_protection(
+                    request=request,
+                    ctx=ctx,
+                    settings=settings,
+                    session_factory=session_factory,
+                )
+                validate_mutation_media_type(request)
+
+            return await original_route_handler(request)
+
+        return guarded_handler
 
 
 def _validate_request_origin(
@@ -170,7 +224,7 @@ def require_csrf_protection(
     ctx: AuthenticatedOwnerContext = Depends(require_authenticated_owner),
     settings: AppSecuritySettings = Depends(get_settings_dep),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
-) -> None:
+) -> AuthenticatedOwnerContext:
     """Enforce origin allowlist and session-bound synchronizer CSRF token on mutations."""
     _validate_request_origin(
         request,
@@ -196,6 +250,53 @@ def require_csrf_protection(
             details={"reason": "invalid_or_missing_csrf_token", "path": str(request.url.path)},
         )
         raise CsrfValidationError("Missing or invalid CSRF token.")
+    return ctx
+
+
+def validate_mutation_media_type(request: Request) -> None:
+    """Enforce JSON media type whenever a state-changing request carries a payload."""
+    raw_ct = request.headers.get("content-type", "")
+    has_body = (
+        bool(getattr(request, "_body", b""))
+        or request.headers.get("content-length", "0") not in {"", "0"}
+        or "chunked" in request.headers.get("transfer-encoding", "").lower()
+    )
+    if raw_ct:
+        ct = raw_ct.split(";")[0].strip().lower()
+        if ct != "application/json":
+            raise UnsupportedMediaTypeError()
+    elif has_body:
+        raise UnsupportedMediaTypeError()
+
+
+class PreBodyGuardedRoute(APIRoute):
+    """Enforce auth (401), CSRF/Origin (403), and media-type (415) BEFORE FastAPI reads/parses bodies."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original_route_handler = super().get_route_handler()
+
+        async def guarded_handler(request: Request) -> Response:
+            overrides = request.app.dependency_overrides
+            settings = overrides.get(get_settings_dep, get_settings_dep)(request)
+            session_factory = overrides.get(get_session_factory_dep, get_session_factory_dep)(request)
+
+            ctx = require_authenticated_owner(
+                request=request,
+                settings=settings,
+                session_factory=session_factory,
+            )
+            if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                require_csrf_protection(
+                    request=request,
+                    ctx=ctx,
+                    settings=settings,
+                    session_factory=session_factory,
+                )
+                validate_mutation_media_type(request)
+
+            return await original_route_handler(request)
+
+        return guarded_handler
 
 
 def require_preauth_unlock_csrf(

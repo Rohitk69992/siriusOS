@@ -44,9 +44,11 @@ export function LoginPage() {
   const error = useAuthStore((s) => s.error);
   const errorCode = useAuthStore((s) => s.errorCode);
   const retryAfterSeconds = useAuthStore((s) => s.retryAfterSeconds);
+  const logoutRevocationPending = useAuthStore((s) => s.logoutRevocationPending);
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
   const completeSetup = useAuthStore((s) => s.completeSetup);
   const unlock = useAuthStore((s) => s.unlock);
+  const retryServerLogout = useAuthStore((s) => s.retryServerLogout);
   const clearError = useAuthStore((s) => s.clearError);
 
   // Login state
@@ -468,6 +470,28 @@ export function LoginPage() {
               </div>
             )}
 
+            {logoutRevocationPending && error && (
+              <div
+                role="alert"
+                className="rounded-[6px] border border-[var(--status-warning)]/45 bg-[var(--status-warning-soft)] p-3 space-y-2.5 text-xs text-[var(--status-warning)]"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{error}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={isVerifying}
+                  onClick={() => void retryServerLogout()}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Confirm Server Lockout
+                </Button>
+              </div>
+            )}
+
             {errorCode === 'session_expired' && activeError && (
               <div
                 role="status"
@@ -497,10 +521,16 @@ export function LoginPage() {
                     if (error) clearError();
                   }}
                   placeholder="Enter your workspace password"
-                  aria-invalid={Boolean(activeError && errorCode !== 'session_expired')}
+                  aria-invalid={Boolean(
+                    activeError &&
+                      errorCode !== 'session_expired' &&
+                      errorCode !== 'logout_revocation_pending',
+                  )}
                   aria-describedby={activeError ? 'login-error' : undefined}
                   className={`h-9.5 w-full rounded-[6px] border bg-[var(--bg-app)] pl-3 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none ${
-                    activeError && errorCode !== 'session_expired'
+                    activeError &&
+                    errorCode !== 'session_expired' &&
+                    errorCode !== 'logout_revocation_pending'
                       ? 'border-[var(--status-error)]'
                       : 'border-[var(--border-primary)]'
                   }`}
@@ -514,12 +544,14 @@ export function LoginPage() {
                   {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              {activeError && errorCode !== 'session_expired' && (
-                <p id="login-error" role="alert" className="text-xs text-[var(--status-error)]">
-                  {activeError}
-                  {retryCountdown > 0 ? ` (Wait ${retryCountdown}s)` : ''}
-                </p>
-              )}
+              {activeError &&
+                errorCode !== 'session_expired' &&
+                errorCode !== 'logout_revocation_pending' && (
+                  <p id="login-error" role="alert" className="text-xs text-[var(--status-error)]">
+                    {activeError}
+                    {retryCountdown > 0 ? ` (Wait ${retryCountdown}s)` : ''}
+                  </p>
+                )}
             </div>
 
             <Button

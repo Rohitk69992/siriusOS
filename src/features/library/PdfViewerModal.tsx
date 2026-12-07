@@ -66,7 +66,14 @@ export function PdfViewerModal({
     setNoExtractableText(false);
 
     blobToArrayBuffer(blob)
-      .then((buf) => pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise)
+      .then((buf) =>
+        pdfjsLib.getDocument({
+          data: new Uint8Array(buf),
+          enableXfa: false,
+          useWorkerFetch: false,
+          maxImageSize: 16 * 1024 * 1024,
+        }).promise,
+      )
       .then(async (doc) => {
         if (cancelled) {
           void doc.destroy();

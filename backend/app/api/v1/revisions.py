@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
+    PreBodyGuardedRoute,
     PaginationParams,
+    format_etag,
     get_idempotency_key,
+    get_if_match_version,
     get_pagination_params,
     get_session_factory_dep,
     get_settings_dep,
@@ -26,8 +29,8 @@ from app.schemas.learning_databases import (
     SkillsSummaryResponse,
 )
 
-router = APIRouter(prefix="/revisions", tags=["revisions"])
-skills_router = APIRouter(prefix="/skills", tags=["skills"])
+router = APIRouter(prefix="/revisions", tags=["revisions"], route_class=PreBodyGuardedRoute)
+skills_router = APIRouter(prefix="/skills", tags=["skills"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("/queue", response_model=RevisionQueueResponse, response_model_by_alias=True)
@@ -58,6 +61,7 @@ def record_revision_attempt_endpoint(
     topic_id: uuid.UUID,
     payload: RevisionAttemptCreate,
     idempotency_key: str | None = Depends(get_idempotency_key),
+    if_match_version: int | None = Depends(get_if_match_version),
     settings: AppSecuritySettings = Depends(get_settings_dep),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> JSONResponse:
@@ -67,12 +71,17 @@ def record_revision_attempt_endpoint(
             topic_id,
             payload,
             idempotency_key=idempotency_key,
+            if_match_version=if_match_version,
             settings=settings,
         )
+    resp_headers = {"X-Idempotent-Replay": "true" if replayed else "false"}
+    topic_ver = (body.get("topic") or {}).get("version")
+    if isinstance(topic_ver, int):
+        resp_headers["ETag"] = format_etag(topic_ver)
     return JSONResponse(
         content=body,
         status_code=status_code,
-        headers={"X-Idempotent-Replay": "true" if replayed else "false"},
+        headers=resp_headers,
     )
 
 
@@ -85,10 +94,19 @@ def record_revision_attempt_endpoint(
 def update_revision_schedule_endpoint(
     topic_id: uuid.UUID,
     payload: RevisionScheduleUpdate,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningTopicRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.update_revision_schedule(db, topic_id, payload)
+        item = learning_service.update_revision_schedule(
+            db,
+            topic_id,
+            payload,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @skills_router.get("/summary", response_model=SkillsSummaryResponse, response_model_by_alias=True)

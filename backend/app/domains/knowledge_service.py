@@ -30,6 +30,7 @@ from app.domains.shared import (
     check_version_precondition,
     dedupe_uuids,
     detect_platform_and_type,
+    ensure_version_bumped,
     extract_urls_from_text,
     map_integrity_error,
     parse_date_only,
@@ -234,6 +235,7 @@ def update_collection(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
@@ -258,20 +260,29 @@ def update_collection(
         row.archived_at = payload.archived_at
 
     try:
-        db.flush()
+        ensure_version_bumped(db, row, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(row)
     return _to_collection_read(row)
 
 
-def soft_delete_collection(db: Session, collection_id: uuid.UUID) -> CollectionRead:
+def soft_delete_collection(
+    db: Session,
+    collection_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> CollectionRead:
     acquire_domain_lock(db, "hierarchy:collections")
     row = db.scalar(
         select(Collection).where(Collection.id == collection_id, Collection.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Collection not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     now = datetime.now(timezone.utc)
     row.deleted_at = now
     children = list(
@@ -728,6 +739,7 @@ def update_resource(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "url" in fields and payload.url is not None and payload.url.strip() != row.url:
@@ -807,17 +819,26 @@ def update_resource(
         sync_entity_relations(db, source_id=row.id, source_type="resource", target_ids=payload.attachment_ids, target_type="attachment", relation_kind="attached_file")
 
     record_activity(db, action="Updated resource", entity_type="resource", entity_id=row.id, entity_title=row.title)
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_resources(db, [row])[0]
 
 
-def soft_delete_resource(db: Session, resource_id: uuid.UUID) -> ResourceRead:
+def soft_delete_resource(
+    db: Session,
+    resource_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> ResourceRead:
     row = db.scalar(
         select(Resource).where(Resource.id == resource_id, Resource.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Resource not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved resource to Trash", entity_type="resource", entity_id=row.id, entity_title=row.title)
     db.flush()
@@ -998,6 +1019,7 @@ def update_inbox_item(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
     fields = payload.model_fields_set
     if "kind" in fields and payload.kind is not None:
         row.kind = payload.kind
@@ -1019,17 +1041,26 @@ def update_inbox_item(
         row.status = payload.status
     if "archived_at" in fields:
         row.archived_at = payload.archived_at
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _to_inbox_read(row)
 
 
-def soft_delete_inbox_item(db: Session, inbox_id: uuid.UUID) -> InboxRead:
+def soft_delete_inbox_item(
+    db: Session,
+    inbox_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> InboxRead:
     row = db.scalar(
         select(InboxItem).where(InboxItem.id == inbox_id, InboxItem.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Inbox item not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     db.flush()
     db.refresh(row)

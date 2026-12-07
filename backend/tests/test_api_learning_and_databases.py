@@ -88,7 +88,7 @@ async def test_workflow_d_learning_os_revisions_and_skills(
         r_pcycle = await client.patch(
             f"/api/v1/learning/tracks/{tr_a['id']}",
             json={"prerequisiteTrackIds": [tr_b["id"]]},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": f'"{tr_a["version"]}"'},
         )
         assert r_pcycle.status_code == 422
 
@@ -119,7 +119,7 @@ async def test_workflow_d_learning_os_revisions_and_skills(
                         }
                     ]
                 },
-                headers=hdrs,
+                headers={**hdrs, "If-Match": f'"{tr_a["version"]}"'},
             )
         ).json()
         wal_after_patch = next(t for t in patched_tr["modules"][0]["topics"] if t["id"] == top_wal["id"])
@@ -143,7 +143,7 @@ async def test_workflow_d_learning_os_revisions_and_skills(
             await client.patch(
                 f"/api/v1/revisions/{top_wal['id']}/schedule",
                 json={"nextRevisionDate": None},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": f'"{att_2.json()["topic"]["version"]}"'},
             )
         ).json()
         assert sched_clr["nextRevisionDate"] is None
@@ -257,7 +257,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
             r_bad_cell = await client.put(
                 f"/api/v1/databases/{db_id}/records/{rec_id}/cells/{bad_prop}",
                 json={"value": bad_val},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": '"1"'},
             )
             assert r_bad_cell.status_code == 422
 
@@ -265,9 +265,10 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
         clr_url = await client.put(
             f"/api/v1/databases/{db_id}/records/{rec_id}/cells/p-url",
             json={"value": ""},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": '"1"'},
         )
         assert clr_url.status_code == 200 and clr_url.json()["values"]["p-url"] is None
+        rec_ver_after_clr = clr_url.json()["version"]
 
         # Strict schema type change conflict on incompatible cells (text 'DB-1' -> number -> 409)
         strict_fail = await client.patch(
@@ -298,7 +299,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
             client.put(
                 f"/api/v1/databases/{db_id}/records/{rec_id}/cells/p-num",
                 json={"value": "99"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": f'"{rec_ver_after_clr}"'},
             ),
             client.patch(
                 f"/api/v1/databases/{db_id}/properties/p-num",

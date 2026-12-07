@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     get_idempotency_key,
     get_pagination_params,
     get_session_factory_dep,
@@ -35,11 +36,11 @@ from app.schemas.workspace_lifecycle import (
     WorkspaceMetaResponse,
 )
 
-trash_router = APIRouter(prefix="/trash", tags=["trash"])
-imports_router = APIRouter(prefix="/imports", tags=["imports"])
-exports_router = APIRouter(prefix="/exports", tags=["exports"])
-workspace_router = APIRouter(prefix="/workspace", tags=["workspace"])
-deferred_router = APIRouter(tags=["deferred"])
+trash_router = APIRouter(prefix="/trash", tags=["trash"], route_class=PreBodyGuardedRoute)
+imports_router = APIRouter(prefix="/imports", tags=["imports"], route_class=PreBodyGuardedRoute)
+exports_router = APIRouter(prefix="/exports", tags=["exports"], route_class=PreBodyGuardedRoute)
+workspace_router = APIRouter(prefix="/workspace", tags=["workspace"], route_class=PreBodyGuardedRoute)
+deferred_router = APIRouter(tags=["deferred"], route_class=PreBodyGuardedRoute)
 
 
 @trash_router.get("", response_model=PaginatedResponse[TrashEntryRead], response_model_by_alias=True)

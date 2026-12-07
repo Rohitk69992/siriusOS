@@ -7,7 +7,9 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { resetDbConnectionForTests } from '@/storage/db';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { useAuthStore, broadcastAuthEvent } from '@/stores/useAuthStore';
+import { useFocusStore } from '@/stores/useFocusStore';
+import { AppRoutes } from '@/app/Router';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -17,6 +19,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 
 function resetStore() {
+  useFocusStore.getState().reset();
   useAuthStore.setState({
     unlocked: false,
     statusLoaded: false,
@@ -30,6 +33,7 @@ function resetStore() {
     idleTimeoutSeconds: null,
     csrfToken: null,
     isVerifying: false,
+    logoutRevocationPending: false,
     error: null,
     errorCode: null,
     retryAfterSeconds: null,
@@ -265,5 +269,148 @@ describe('Phase 2.2.1 Authentication & First-Time Setup UI Flows', () => {
     expect(passwordChanged).toBe(true);
     expect(useAuthStore.getState().unlocked).toBe(false);
     expect(useAuthStore.getState().csrfToken).toBeNull();
+  });
+
+  it('locks locally on failed server logout, clears runtime timer, blocks silent re-unlock, and confirms retry', async () => {
+    let serverSessionStillAlive = true;
+    let logoutAttempts = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/v1/auth/logout') {
+        logoutAttempts += 1;
+        if (logoutAttempts === 1) {
+          return jsonResponse(
+            {
+              detail: 'Temporary upstream timeout',
+              code: 'service_unavailable',
+              status: 503,
+            },
+            503,
+          );
+        }
+        serverSessionStillAlive = false;
+        return jsonResponse({ authenticated: false, revoked_sessions: 1 });
+      }
+      if (url === '/api/v1/auth/csrf') {
+        return jsonResponse({ csrf_token: 'retry-csrf', authenticated: serverSessionStillAlive });
+      }
+      if (url === '/api/v1/auth/status') {
+        return jsonResponse({
+          initialized: true,
+          setup_available: false,
+          authenticated: serverSessionStillAlive,
+          password_policy: { min_length: 15, max_length: 128 },
+          owner: null,
+          current_session_id: null,
+          session_expires_at: null,
+          session_last_seen_at: null,
+          idle_timeout_seconds: 3600,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    useFocusStore.getState().start();
+    expect(useFocusStore.getState().active).toBe(true);
+
+    useAuthStore.setState({
+      unlocked: true,
+      statusLoaded: true,
+      initialized: true,
+      setupAvailable: false,
+      owner: {
+        id: 'owner-1',
+        username: 'owner',
+        display_name: 'Explorer',
+        password_updated_at: null,
+      },
+      currentSessionId: 'sess-live',
+      csrfToken: 'live-csrf',
+    });
+
+    const ok = await useAuthStore.getState().logout();
+    expect(ok).toBe(false);
+    expect(useAuthStore.getState().unlocked).toBe(false);
+    expect(useAuthStore.getState().logoutRevocationPending).toBe(true);
+    expect(useAuthStore.getState().errorCode).toBe('logout_revocation_pending');
+    expect(useFocusStore.getState().active).toBe(false);
+
+    // Even if server cookie still returns authenticated=true, store MUST NOT silently re-unlock!
+    await useAuthStore.getState().initializeAuth(true);
+    expect(useAuthStore.getState().unlocked).toBe(false);
+    expect(useAuthStore.getState().logoutRevocationPending).toBe(true);
+
+    const user = userEvent.setup();
+    render(
+      <Providers>
+        <MemoryRouter initialEntries={['/login']}>
+          <LoginPage />
+        </MemoryRouter>
+      </Providers>,
+    );
+
+    const retryBtn = await screen.findByRole('button', { name: /Confirm Server Lockout/i });
+    await user.click(retryBtn);
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().logoutRevocationPending).toBe(false);
+    });
+    expect(useAuthStore.getState().errorCode).toBeNull();
+    expect(logoutAttempts).toBe(2);
+  });
+
+  it('coordinates cross-tab lock events without transmitting secrets via BroadcastChannel', async () => {
+    const sentMessages: unknown[] = [];
+    const listeners = new Set<(ev: MessageEvent) => void>();
+
+    class MockBroadcastChannel {
+      name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      postMessage(data: unknown) {
+        sentMessages.push(data);
+        for (const fn of listeners) {
+          fn(new MessageEvent('message', { data }));
+        }
+      }
+      addEventListener(_type: string, fn: (ev: MessageEvent) => void) {
+        listeners.add(fn);
+      }
+      removeEventListener(_type: string, fn: (ev: MessageEvent) => void) {
+        listeners.delete(fn);
+      }
+      close() {}
+    }
+
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel);
+
+    useAuthStore.setState({
+      unlocked: true,
+      statusLoaded: true,
+      initialized: true,
+      setupAvailable: false,
+      csrfToken: 'super-secret-csrf-never-broadcast',
+      sessionExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    useFocusStore.getState().start();
+
+    render(
+      <Providers>
+        <MemoryRouter initialEntries={['/login']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </Providers>,
+    );
+
+    broadcastAuthEvent({ type: 'locked', reason: 'session_expired', message: 'Locked elsewhere' });
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().unlocked).toBe(false);
+    });
+    expect(useAuthStore.getState().errorCode).toBe('session_expired');
+    expect(useFocusStore.getState().active).toBe(false);
+    expect(JSON.stringify(sentMessages)).not.toContain('super-secret-csrf-never-broadcast');
   });
 });

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_if_match_version,
     get_pagination_params,
@@ -26,7 +27,7 @@ from app.schemas.notes_library import (
     NoteUpdate,
 )
 
-router = APIRouter(prefix="/notes", tags=["notes"])
+router = APIRouter(prefix="/notes", tags=["notes"], route_class=PreBodyGuardedRoute)
 
 
 class NoteRestoreBody(CamelModel):
@@ -156,10 +157,18 @@ def duplicate_note_endpoint(
 )
 def soft_delete_note_endpoint(
     note_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> NoteRead:
     with transaction_scope(session_factory) as db:
-        return notes_service.soft_delete_note(db, note_id)
+        item = notes_service.soft_delete_note(
+            db,
+            note_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.get(

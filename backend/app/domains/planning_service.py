@@ -20,6 +20,7 @@ from app.domains.shared import (
     check_version_precondition,
     clamp_pct,
     dedupe_uuids,
+    ensure_version_bumped,
     format_hhmm_time,
     get_today_date_key,
     map_integrity_error,
@@ -311,6 +312,7 @@ def update_goal(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     now = datetime.now(timezone.utc)
@@ -376,18 +378,27 @@ def update_goal(
             db.add(GoalLearningTrack(goal_id=row.id, track_id=tid))
 
     try:
-        db.flush()
+        ensure_version_bumped(db, row, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(row)
     return _hydrate_goals(db, [row])[0]
 
 
-def soft_delete_goal(db: Session, goal_id: uuid.UUID) -> GoalRead:
+def soft_delete_goal(
+    db: Session,
+    goal_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> GoalRead:
     acquire_domain_lock(db, "hierarchy:goals")
     row = db.scalar(select(Goal).where(Goal.id == goal_id, Goal.deleted_at.is_(None)).with_for_update())
     if row is None:
         raise EntityNotFoundError("Goal not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     for child in db.scalars(select(Goal).where(Goal.parent_goal_id == row.id).with_for_update()).all():
         child.parent_goal_id = None
@@ -530,6 +541,7 @@ def update_calendar_event(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
     fields = payload.model_fields_set
     if "title" in fields and payload.title is not None:
         clean_title = payload.title.strip()
@@ -568,19 +580,28 @@ def update_calendar_event(
         row.archived_at = payload.archived_at
 
     try:
-        db.flush()
+        ensure_version_bumped(db, row, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(row)
     return _to_calendar_read(row)
 
 
-def soft_delete_calendar_event(db: Session, event_id: uuid.UUID) -> CalendarEventRead:
+def soft_delete_calendar_event(
+    db: Session,
+    event_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> CalendarEventRead:
     row = db.scalar(
         select(CalendarEvent).where(CalendarEvent.id == event_id, CalendarEvent.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Calendar event not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     db.flush()
     db.refresh(row)

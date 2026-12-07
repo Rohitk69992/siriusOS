@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_idempotency_key,
     get_if_match_version,
@@ -30,7 +31,7 @@ from app.schemas.knowledge import (
     ResourceUpdate,
 )
 
-router = APIRouter(prefix="/resources", tags=["resources"])
+router = APIRouter(prefix="/resources", tags=["resources"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=PaginatedResponse[ResourceRead], response_model_by_alias=True)
@@ -180,7 +181,15 @@ def update_resource_endpoint(
 )
 def soft_delete_resource_endpoint(
     resource_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ResourceRead:
     with transaction_scope(session_factory) as db:
-        return knowledge_service.soft_delete_resource(db, resource_id)
+        item = knowledge_service.soft_delete_resource(
+            db,
+            resource_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item

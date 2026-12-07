@@ -6,13 +6,15 @@ from fastapi import Depends, Header, Query, Request
 
 from app.auth.dependencies import (
     AuthenticatedOwnerContext,
+    PreBodyGuardedRoute,
     get_session_factory_dep,
     get_settings_dep,
     require_authenticated_owner,
     require_csrf_protection,
+    validate_mutation_media_type,
 )
 from app.core.config import AppSecuritySettings
-from app.core.exceptions import DomainValidationError, UnsupportedMediaTypeError
+from app.core.exceptions import DomainValidationError
 
 require_api_owner = require_authenticated_owner
 
@@ -25,14 +27,7 @@ def require_api_mutation(
     Enforce authenticated owner session, valid Origin/Sec-Fetch-Site, valid session-bound CSRF token,
     and JSON media type on state-changing API requests.
     """
-    raw_ct = request.headers.get("content-type", "")
-    has_body = bool(getattr(request, "_body", b"")) or request.headers.get("content-length", "0") not in {"", "0"}
-    if raw_ct:
-        ct = raw_ct.split(";")[0].strip().lower()
-        if ct != "application/json":
-            raise UnsupportedMediaTypeError()
-    elif has_body:
-        raise UnsupportedMediaTypeError()
+    validate_mutation_media_type(request)
     return ctx
 
 
@@ -90,6 +85,7 @@ def format_etag(version: int) -> str:
 __all__ = [
     "AuthenticatedOwnerContext",
     "PaginationParams",
+    "PreBodyGuardedRoute",
     "format_etag",
     "get_idempotency_key",
     "get_if_match_version",

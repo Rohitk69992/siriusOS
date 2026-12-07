@@ -33,3 +33,8 @@
 2. Pair every schema change with a reversible `downgrade()` block (dropping new triggers/functions before dependent columns or tables).
 3. Verify `alembic -x target=test check` reports `"No new upgrade operations detected."` and execute `pytest tests` against `siriusos_test` before upgrading `dev`.
 4. Never commit `.env` or embed database URLs into `alembic.ini`.
+
+## Phase 2.3.1 Additive Revision `0005`
+
+- **`20261207_0005_record_concurrency_versions.py` (`0004` -> `0005`):** Adds non-null `version INTEGER DEFAULT 1` columns, positive-version check constraints, and `BEFORE UPDATE` `trg_*_touch` triggers (`sirius_set_updated_at_and_version()`) on `custom_database_records`, `learning_modules`, and `learning_topics`.
+- **Cluster status:** Applied and verified on `siriusos_test` (port `5436`; `alembic -x target=test check` -> `No new upgrade operations detected.`). Development cluster (`dev`, port `5435`) remains untouched at `0004` until explicit upgrade via `alembic -x target=dev upgrade head`.

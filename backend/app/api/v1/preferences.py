@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_idempotency_key,
     get_if_match_version,
@@ -37,11 +38,11 @@ from app.schemas.workspace_lifecycle import (
     WorkspacePreferencesUpdate,
 )
 
-preferences_router = APIRouter(prefix="/preferences", tags=["preferences"])
-scratchpad_router = APIRouter(prefix="/scratchpad", tags=["scratchpad"])
-pinned_router = APIRouter(prefix="/pinned-items", tags=["pinned-items"])
-saved_views_router = APIRouter(prefix="/saved-views", tags=["saved-views"])
-activity_router = APIRouter(prefix="/activity", tags=["activity"])
+preferences_router = APIRouter(prefix="/preferences", tags=["preferences"], route_class=PreBodyGuardedRoute)
+scratchpad_router = APIRouter(prefix="/scratchpad", tags=["scratchpad"], route_class=PreBodyGuardedRoute)
+pinned_router = APIRouter(prefix="/pinned-items", tags=["pinned-items"], route_class=PreBodyGuardedRoute)
+saved_views_router = APIRouter(prefix="/saved-views", tags=["saved-views"], route_class=PreBodyGuardedRoute)
+activity_router = APIRouter(prefix="/activity", tags=["activity"], route_class=PreBodyGuardedRoute)
 
 
 @preferences_router.get("", response_model=WorkspacePreferencesRead, response_model_by_alias=True)

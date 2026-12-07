@@ -5,13 +5,13 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.v1.deps import get_session_factory_dep, require_api_mutation
+from app.api.v1.deps import PreBodyGuardedRoute, get_session_factory_dep, require_api_mutation
 from app.database.session import transaction_scope
 from app.domains import knowledge_service
 from app.schemas.common import HardDeleteResponse
 from app.schemas.knowledge import TagCreate, TagRead, TagUpdate
 
-router = APIRouter(prefix="/tags", tags=["tags"])
+router = APIRouter(prefix="/tags", tags=["tags"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=list[TagRead], response_model_by_alias=True)

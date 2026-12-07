@@ -80,6 +80,24 @@ def verify_database_health(engine: Engine) -> dict[str, object]:
         }
 
 
+def verify_database_role_privileges(engine: Engine) -> dict[str, bool | str]:
+    """Inspect active PostgreSQL role flags to enforce least-privilege runtime boundaries."""
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT current_user, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb "
+                "FROM pg_roles r WHERE r.rolname = current_user"
+            )
+        ).one()
+        return {
+            "user": str(row[0]),
+            "rolsuper": bool(row[1]),
+            "rolbypassrls": bool(row[2]),
+            "rolcreaterole": bool(row[3]),
+            "rolcreatedb": bool(row[4]),
+        }
+
+
 def dispose_engine(engine: Engine | None) -> None:
     if engine is not None:
         engine.dispose()

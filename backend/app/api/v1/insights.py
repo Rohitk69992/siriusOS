@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.v1.deps import get_session_factory_dep, require_api_mutation
+from app.api.v1.deps import PreBodyGuardedRoute, get_session_factory_dep, require_api_mutation
 from app.database.session import transaction_scope
 from app.domains import insights_service
 from app.schemas.workspace_lifecycle import (
@@ -15,11 +15,11 @@ from app.schemas.workspace_lifecycle import (
     ReviewUpsertRequest,
 )
 
-dashboard_router = APIRouter(prefix="/dashboard", tags=["dashboard"])
-favorites_router = APIRouter(prefix="/favorites", tags=["favorites"])
-search_router = APIRouter(prefix="/search", tags=["search"])
-analytics_router = APIRouter(prefix="/analytics", tags=["analytics"])
-reviews_router = APIRouter(prefix="/reviews", tags=["reviews"])
+dashboard_router = APIRouter(prefix="/dashboard", tags=["dashboard"], route_class=PreBodyGuardedRoute)
+favorites_router = APIRouter(prefix="/favorites", tags=["favorites"], route_class=PreBodyGuardedRoute)
+search_router = APIRouter(prefix="/search", tags=["search"], route_class=PreBodyGuardedRoute)
+analytics_router = APIRouter(prefix="/analytics", tags=["analytics"], route_class=PreBodyGuardedRoute)
+reviews_router = APIRouter(prefix="/reviews", tags=["reviews"], route_class=PreBodyGuardedRoute)
 
 
 @dashboard_router.get("/summary", response_model=DashboardSummaryResponse, response_model_by_alias=True)

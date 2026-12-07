@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
+    PreBodyGuardedRoute,
     get_idempotency_key,
     get_session_factory_dep,
     get_settings_dep,
@@ -24,7 +25,7 @@ from app.schemas.notes_library import (
     RelationRead,
 )
 
-router = APIRouter(prefix="/graph", tags=["graph"])
+router = APIRouter(prefix="/graph", tags=["graph"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=KnowledgeGraphResponse, response_model_by_alias=True)

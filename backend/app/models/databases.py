@@ -115,6 +115,7 @@ class CustomDatabaseRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "custom_database_records"
     __table_args__ = (
         UniqueConstraint("id", "database_id", name="uq_db_record_id_db"),
+        CheckConstraint("version >= 1", name="valid_version"),
         Index("ix_custom_database_records_db_order", "database_id", "sort_order"),
     )
 
@@ -122,6 +123,7 @@ class CustomDatabaseRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("custom_databases.id", ondelete="CASCADE"), nullable=False
     )
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
 
 
 class CustomDatabaseRecordValue(UUIDPrimaryKeyMixin, Base):

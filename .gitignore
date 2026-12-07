@@ -17,13 +17,74 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+htmlcov/
 
-# Environment & Local PostgreSQL runtime data (never commit credentials or data dirs)
+# Environment & Secret files (preserve sanitized *.example templates only)
 .env
 .env.*
+*.env
+*.env.*
+.envrc
+.pgpass
+pgpass.conf
+secrets/
+credentials/
+*.secrets.*
 !.env.example
+!.env.production.example
+!infrastructure/env.example
+
+# Local infrastructure, PostgreSQL runtime data & database dumps (keep migrations & physical_schema.sql)
 .local/
 infrastructure/*.local
 infrastructure/postgres/data/
+*pgdata*/
 *.dump
+*.bak
+*.sqlite
+*.sqlite3
+*.db
 *.sql.local
+
+# Private runtime storage (reserved for Phase 2.4+ attachments, exports, backups & quarantine)
+/storage/
+/uploads/
+/attachments/
+/quarantine/
+/backups/
+/exports/
+/tmp_restore/
+backend/storage/
+backend/uploads/
+backend/quarantine/
+backend/backups/
+backend/exports/
+backend/tmp_restore/
+
+# Cryptographic key material & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+id_rsa*
+id_ed25519*
+
+# Logs, browser auth state, crash dumps & secret scan outputs
+logs/
+backend/logs/
+*.log
+*.crash
+*.stackdump
+*.tmp
+*.swp
+.auth/
+playwright/.auth/
+auth-state.json
+*storageState*.json
+.gitleaks-report*

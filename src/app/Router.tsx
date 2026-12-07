@@ -4,7 +4,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Skeleton } from '@/components/ui/Feedback';
 import { MinimalEmptyState } from '@/components/ui/WorkspacePrimitives';
 import { LoginPage } from '@/features/auth/LoginPage';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { subscribeAuthBroadcast, useAuthStore } from '@/stores/useAuthStore';
 import { ErrorBoundary } from './ErrorBoundary';
 
 const HomePage = lazy(() =>
@@ -162,13 +162,29 @@ function NotFoundPage() {
 export function AppRoutes() {
   const statusLoaded = useAuthStore((s) => s.statusLoaded);
   const unlocked = useAuthStore((s) => s.unlocked);
+  const sessionExpiresAt = useAuthStore((s) => s.sessionExpiresAt);
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
+  const handleSessionExpired = useAuthStore((s) => s.handleSessionExpired);
+  const applyExternalLock = useAuthStore((s) => s.applyExternalLock);
 
   useEffect(() => {
     if (!statusLoaded) {
       void initializeAuth();
     }
   }, [statusLoaded, initializeAuth]);
+
+  useEffect(() => {
+    return subscribeAuthBroadcast((ev) => {
+      if (ev.type === 'locked') {
+        applyExternalLock(ev.reason, ev.message);
+      } else if (ev.type === 'unlocked') {
+        const state = useAuthStore.getState();
+        if (!state.unlocked && !state.logoutRevocationPending) {
+          void initializeAuth(true);
+        }
+      }
+    });
+  }, [applyExternalLock, initializeAuth]);
 
   useEffect(() => {
     if (!unlocked) return;
@@ -180,6 +196,21 @@ export function AppRoutes() {
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [unlocked, initializeAuth]);
+
+  useEffect(() => {
+    if (!unlocked || !sessionExpiresAt) return;
+    const expiresMs = Date.parse(sessionExpiresAt);
+    if (!Number.isFinite(expiresMs)) return;
+    const remainingMs = expiresMs - Date.now();
+    if (remainingMs <= 0) {
+      handleSessionExpired('Your authentication session expired. Unlock SiriusOS again.');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void initializeAuth(true);
+    }, Math.min(remainingMs + 250, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [unlocked, sessionExpiresAt, handleSessionExpired, initializeAuth]);
 
   return (
     <ErrorBoundary>

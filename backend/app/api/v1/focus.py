@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     get_idempotency_key,
     get_pagination_params,
     get_session_factory_dep,
@@ -20,7 +21,7 @@ from app.domains import planning_service
 from app.schemas.common import PaginatedResponse
 from app.schemas.planning import FocusSessionCreate, FocusSessionRead, FocusSummaryResponse
 
-router = APIRouter(prefix="/focus", tags=["focus"])
+router = APIRouter(prefix="/focus", tags=["focus"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("/summary", response_model=FocusSummaryResponse, response_model_by_alias=True)

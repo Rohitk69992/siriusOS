@@ -17,6 +17,7 @@ from app.domains.relationships import ensure_target_exists_and_active, validate_
 from app.domains.shared import (
     acquire_domain_lock,
     check_version_precondition,
+    ensure_version_bumped,
     extract_urls_from_text,
     map_integrity_error,
     record_activity,
@@ -184,6 +185,7 @@ def update_preferences(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "owner_name" in fields and payload.owner_name is not None:
@@ -269,10 +271,9 @@ def update_preferences(
                 existing_r.updated_at = now
 
     try:
-        db.flush()
+        ensure_version_bumped(db, row, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(row)
     return _hydrate_preferences(db, row)
 
 
@@ -300,6 +301,7 @@ def update_scratchpad(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
     row.quick_scratchpad = payload.content
     row.quick_scratchpad_updated_at = datetime.now(timezone.utc)
     db.flush()

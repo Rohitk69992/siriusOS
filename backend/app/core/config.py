@@ -203,11 +203,16 @@ class AppSecuritySettings(BaseSettings):
     rate_limit_ip_max_failures: int = Field(default=5, ge=1, le=100)
     rate_limit_global_max_failures: int = Field(default=15, ge=2, le=500)
     rate_limit_setup_max_failures: int = Field(default=5, ge=1, le=50)
+    rate_limit_password_change_max_failures: int = Field(default=5, ge=1, le=50)
     rate_limit_base_cooldown_seconds: int = Field(default=30, ge=1, le=3600)
     rate_limit_max_cooldown_seconds: int = Field(default=900, ge=5, le=86400)
     max_auth_request_bytes: int = Field(default=8192, ge=1024, le=65536)
     max_api_request_bytes: int = Field(default=2 * 1024 * 1024, ge=65536, le=16 * 1024 * 1024)
     max_import_request_bytes: int = Field(default=10 * 1024 * 1024, ge=65536, le=32 * 1024 * 1024)
+    max_upload_request_bytes: int = Field(
+        default=50 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
+    )
+    max_json_nesting_depth: int = Field(default=32, ge=8, le=128)
     idempotency_ttl_hours: int = Field(default=24, ge=1, le=168)
     api_default_page_size: int = Field(default=50, ge=10, le=100)
     api_max_page_size: int = Field(default=200, ge=50, le=500)
@@ -294,6 +299,10 @@ class AppSecuritySettings(BaseSettings):
             raw_secret = self.csrf_secret_key.get_secret_value().strip()
             if len(raw_secret) < 32:
                 raise ValueError("SIRIUSOS_CSRF_SECRET_KEY must be at least 32 characters in production.")
+            if len(set(raw_secret)) < 10:
+                raise ValueError(
+                    "SIRIUSOS_CSRF_SECRET_KEY lacks sufficient entropy/character diversity in production."
+                )
             lowered = raw_secret.lower()
             if any(pat in lowered for pat in _PLACEHOLDER_PATTERNS):
                 raise ValueError("SIRIUSOS_CSRF_SECRET_KEY contains a disallowed placeholder string.")
@@ -306,9 +315,12 @@ class AppSecuritySettings(BaseSettings):
             for origin in self.allowed_origins:
                 if not origin.startswith("https://"):
                     raise ValueError(f"Production allowed_origins must use HTTPS: {origin}")
+                parsed_origin = urlparse(origin)
+                if parsed_origin.hostname in {"0.0.0.0", None}:
+                    raise ValueError(f"Unsafe production origin hostname: {origin}")
 
             for host in self.trusted_hosts:
-                if host in {"testserver"}:
+                if host in {"testserver", "0.0.0.0"}:
                     raise ValueError(f"Development/test host {host!r} is prohibited in production trusted_hosts.")
 
             if self.session_idle_timeout_seconds is not None and self.session_idle_timeout_seconds < 60:

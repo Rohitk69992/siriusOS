@@ -1,0 +1,87 @@
+# SiriusOS Root Docker Build-Context Exclusions
+# Prevents secrets, PostgreSQL volumes, private uploads, backups, and runtime artifacts
+# from entering container images while preserving application source and sanitized templates.
+
+.git/
+.gitignore
+.dockerignore
+.gitleaks*
+
+# Environment & credentials
+.env
+.env.*
+*.env
+*.env.*
+.envrc
+.pgpass
+pgpass.conf
+secrets/
+credentials/
+*.secrets.*
+!.env.example
+!.env.production.example
+!infrastructure/env.example
+
+# Local DBs & private runtime storage
+.local/
+infrastructure/postgres/data/
+*pgdata*/
+/storage/
+/uploads/
+/attachments/
+/quarantine/
+/backups/
+/exports/
+/tmp_restore/
+backend/storage/
+backend/uploads/
+backend/quarantine/
+backend/backups/
+backend/exports/
+backend/tmp_restore/
+*.dump
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+*.sql.local
+
+# Cryptographic material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+id_rsa*
+id_ed25519*
+
+# Dev caches, browser auth states, logs & test outputs
+.venv/
+backend/.venv/
+node_modules/
+dist/
+dist-ssr/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+.auth/
+playwright/.auth/
+auth-state.json
+*storageState*.json
+logs/
+backend/logs/
+*.log
+*.tmp
+*.crash
+*.stackdump
+docs/assets/

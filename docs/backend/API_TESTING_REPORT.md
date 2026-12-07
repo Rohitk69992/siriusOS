@@ -39,3 +39,29 @@ Measured post-final edit by `test_api_representative_latency_benchmark` via ASGI
 | `GET /api/v1/search?q=PostgreSQL` | **23.09 ms** | 72.10 ms | `72.1, 27.0, 25.3, 21.7, 23.1, 20.8, 20.3` |
 | `GET /api/v1/analytics/overview?window=weekly` | **21.65 ms** | 32.50 ms | `32.5, 21.8, 21.4, 21.6, 20.5, 22.2, 20.8` |
 | `GET /api/v1/workspace/snapshot?maxPerCollection=50` | **70.28 ms** | 100.92 ms | `100.9, 62.8, 67.5, 71.5, 70.3, 68.8, 76.1` |
+
+## Phase 2.3.1 Post-Hardening Verification & Multi-Dataset Benchmarks
+
+Executed after all final code edits against isolated PostgreSQL (`siriusos_test`, port `5436`, Alembic revision `0005`):
+
+- **Backend Unified Pytest Suite (`pytest backend/tests -v -s`):** **65 passed in 151.34s (0:02:31)** (`0` failed, `0` skipped), including **7/7** in [test_phase231_hardening.py](file:///C:/SiriusOS/backend/tests/test_phase231_hardening.py) (rate-limited `password_change`, prod config/role guards, `PreBodyGuardedRoute` pre-body `401`/`403`/`415`, pure-ASGI streaming `413`, `<details>`/`<img>`/MathML XSS verified via headless Edge CDP, strict `428`/`422`/`412`/`409` + child `ensure_version_bumped`, atomic mid-transaction rollback, `options=[]`, Trash `409 already_restored`) and `test_persistence_across_real_postgres_stop_and_start`.
+- **Frontend Suite & Build:** `tsc -b` **0** errors; Vitest **12 test files / 46 tests passed** in **9.74s**; `vite build` completed in **1.40s**.
+- **Repository & Static Security Scans:** `verify_repo_security.ps1` exited `0`; `alembic -x target=test check` reported `No new upgrade operations detected.`; `pip-audit` (**40** `.venv` packages) found **0** vulnerabilities; `detect-secrets` found **0** hits in `backend/app/`; `bandit` reported **0** High/Low and **2** false-positive Medium `B104` hits on `"0.0.0.0"` rejection checks in `config.py`; `npm audit` reported **2** documented breaking-major advisories (`pdfjs-dist`, `katex`).
+
+### Multi-Dataset In-Process ASGI Latency & Concurrency Benchmark (1 Warmup + 9 Samples)
+
+| Endpoint | Small (`50r/30n/50t/30db`) Median / p95 | Medium (`250r/100n/250t/200db`) Median / p95 | Errors |
+|---|---|---|---|
+| `GET /api/v1/auth/me` | `4.30 ms` / `5.16 ms` | `4.40 ms` / `6.14 ms` | `0` |
+| `GET /api/v1/dashboard/summary` | `18.79 ms` / `20.58 ms` | `24.07 ms` / `48.74 ms` | `0` |
+| `GET /api/v1/resources?limit=50` | `11.87 ms` / `13.08 ms` | `12.57 ms` / `14.25 ms` | `0` |
+| `GET /api/v1/tasks?limit=50` | `14.02 ms` / `15.12 ms` | `13.95 ms` / `15.21 ms` | `0` |
+| `GET /api/v1/search?q=PostgreSQL` | `18.94 ms` / `26.14 ms` | `21.02 ms` / `32.21 ms` | `0` |
+| `GET /api/v1/databases/{id}/records?limit=50` | `10.73 ms` / `11.20 ms` | `24.38 ms` / `27.51 ms` | `0` |
+| `GET /api/v1/analytics/overview` | `15.93 ms` / `18.40 ms` | `23.80 ms` / `173.00 ms` | `0` |
+| `GET /api/v1/workspace/snapshot?maxPerCollection=50` | `47.10 ms` / `217.16 ms` | `72.63 ms` / `206.40 ms` | `0` |
+| `POST /api/v1/resources` | `15.21 ms` / `16.65 ms` | `16.46 ms` / `29.41 ms` | `0` |
+| `PATCH /api/v1/notes/{id}` | `12.07 ms` / `13.07 ms` | `13.75 ms` / `22.21 ms` | `0` |
+| `10x Concurrent GET /api/v1/dashboard/summary` (wall) | `294.17 ms` | `245.56 ms` | `0` |
+
+_Baseline representative benchmark (`test_api_representative_latency_benchmark`, `50r/30n/50t/10p`, 7 samples) on the hardened build: `/dashboard/summary` median `19.27 ms`, `/resources?limit=50` `11.79 ms`, `/tasks?limit=50` `13.37 ms`, `/search?q=PostgreSQL` `18.58 ms`, `/analytics/overview` `15.12 ms`, `/workspace/snapshot?maxPerCollection=50` `46.95 ms`._

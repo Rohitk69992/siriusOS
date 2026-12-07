@@ -57,3 +57,9 @@ sequenceDiagram
   - Matching `request_hash` within TTL replays the persisted JSON response (`200`/`201`) with `X-Idempotent-Replay: true` without re-executing mutations.
   - Conflicting `request_hash` for an active key raises `409 Conflict` (`domain_conflict`).
   - Expired rows are cleaned automatically by `cleanup_security_data` (`audit.py`) and replaced on reuse.
+
+## Phase 2.3.1 Concurrency Hardening Additions
+
+- **Fail-Closed Preconditions (`428` / `422` / `412` / `409`):** Versioned mutations require an optimistic concurrency validator via `check_version_precondition(..., required=True)` (`shared.py`): missing preconditions return HTTP `428` (`PreconditionRequiredError`), mismatched `If-Match` vs. `expectedVersion` returns `422`, stale `If-Match` returns `412`, and stale `expectedVersion` returns `409` (`create_note_revision` intentionally keeps `required=False` when optional).
+- **Conditional `DELETE` & Record-Level Coverage:** `CustomDatabaseRecord`, `LearningModule`, `LearningTopic` (backed by Alembic `0005` `version` columns and `trg_*_touch` triggers), and `RevisionSchedule` now participate in optimistic concurrency + `ETag` emission, alongside conditional `DELETE` `If-Match` checks across entity and child resource endpoints.
+- **Child-Only Atomic Bumps & Trash Races:** `ensure_version_bumped(db, row, baseline_version=...)` performs `flush + refresh` so child/tag/relation updates still guarantee an exact `+1` parent version increment. Trash restore returns `409 already_restored` when already active and detaches references to still-trashed parents on `attachment`/`inbox`/`task` restores.

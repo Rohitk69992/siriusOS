@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_idempotency_key,
     get_if_match_version,
@@ -29,7 +30,7 @@ from app.schemas.execution import (
     TaskUpdate,
 )
 
-router = APIRouter(prefix="/tasks", tags=["tasks"])
+router = APIRouter(prefix="/tasks", tags=["tasks"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=PaginatedResponse[TaskRead], response_model_by_alias=True)
@@ -175,7 +176,15 @@ def update_task_endpoint(
 )
 def soft_delete_task_endpoint(
     task_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> TaskRead:
     with transaction_scope(session_factory) as db:
-        return execution_service.soft_delete_task(db, task_id)
+        item = execution_service.soft_delete_task(
+            db,
+            task_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item

@@ -23,6 +23,7 @@ from app.domains.shared import (
     check_version_precondition,
     clamp_pct,
     dedupe_uuids,
+    ensure_version_bumped,
     get_today_date_key,
     map_integrity_error,
     parse_date_only,
@@ -391,6 +392,7 @@ def update_task(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     prev_status = row.status
@@ -484,15 +486,24 @@ def update_task(
     if row.status == "done" and prev_status != "done":
         record_activity(db, action="Completed task", entity_type="task", entity_id=row.id, entity_title=row.title)
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return hydrate_tasks(db, [row])[0]
 
 
-def soft_delete_task(db: Session, task_id: uuid.UUID) -> TaskRead:
+def soft_delete_task(
+    db: Session,
+    task_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> TaskRead:
     row = db.scalar(select(Task).where(Task.id == task_id, Task.deleted_at.is_(None)).with_for_update())
     if row is None:
         raise EntityNotFoundError("Task not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved task to Trash", entity_type="task", entity_id=row.id, entity_title=row.title)
     db.flush()
@@ -780,6 +791,7 @@ def update_project(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     now = datetime.now(timezone.utc)
@@ -875,15 +887,24 @@ def update_project(
     if "attachment_ids" in fields and payload.attachment_ids is not None:
         sync_entity_relations(db, source_id=row.id, source_type="project", target_ids=payload.attachment_ids, target_type="attachment", relation_kind="attached_file")
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_projects(db, [row])[0]
 
 
-def soft_delete_project(db: Session, project_id: uuid.UUID) -> ProjectRead:
+def soft_delete_project(
+    db: Session,
+    project_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> ProjectRead:
     row = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if row is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved project to Trash", entity_type="project", entity_id=row.id, entity_title=row.name)
     db.flush()
@@ -891,10 +912,22 @@ def soft_delete_project(db: Session, project_id: uuid.UUID) -> ProjectRead:
     return _hydrate_projects(db, [row])[0]
 
 
-def add_project_milestone(db: Session, project_id: uuid.UUID, payload: MilestoneInput) -> ProjectRead:
+def add_project_milestone(
+    db: Session,
+    project_id: uuid.UUID,
+    payload: MilestoneInput,
+    *,
+    if_match_version: int | None = None,
+) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     max_ord = db.scalar(
         select(func.coalesce(func.max(ProjectMilestone.sort_order), -1)).where(ProjectMilestone.project_id == project_id)
     )
@@ -919,17 +952,27 @@ def add_project_milestone(db: Session, project_id: uuid.UUID, payload: Milestone
             entity_id=proj.id,
             entity_title=payload.title.strip(),
         )
-    db.flush()
-    db.refresh(proj)
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def update_project_milestone(
-    db: Session, project_id: uuid.UUID, milestone_id: uuid.UUID, payload: MilestoneUpdate
+    db: Session,
+    project_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    payload: MilestoneUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     ms = db.scalar(
         select(ProjectMilestone)
         .where(ProjectMilestone.id == milestone_id, ProjectMilestone.project_id == project_id)
@@ -956,14 +999,26 @@ def update_project_milestone(
                 entity_id=proj.id,
                 entity_title=ms.title,
             )
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
-def add_project_log(db: Session, project_id: uuid.UUID, payload: ProjectLogCreate) -> ProjectRead:
+def add_project_log(
+    db: Session,
+    project_id: uuid.UUID,
+    payload: ProjectLogCreate,
+    *,
+    if_match_version: int | None = None,
+) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     db.add(
         ProjectLog(
             id=payload.id or uuid.uuid4(),
@@ -973,16 +1028,26 @@ def add_project_log(db: Session, project_id: uuid.UUID, payload: ProjectLogCreat
             content=payload.content,
         )
     )
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def add_project_experiment(
-    db: Session, project_id: uuid.UUID, payload: ProjectExperimentCreate
+    db: Session,
+    project_id: uuid.UUID,
+    payload: ProjectExperimentCreate,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     db.add(
         ProjectExperiment(
             id=payload.id or uuid.uuid4(),
@@ -993,16 +1058,27 @@ def add_project_experiment(
             status=payload.status,
         )
     )
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def update_project_experiment(
-    db: Session, project_id: uuid.UUID, exp_id: uuid.UUID, payload: ProjectExperimentUpdate
+    db: Session,
+    project_id: uuid.UUID,
+    exp_id: uuid.UUID,
+    payload: ProjectExperimentUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     ex = db.scalar(
         select(ProjectExperiment)
         .where(ProjectExperiment.id == exp_id, ProjectExperiment.project_id == project_id)
@@ -1019,16 +1095,26 @@ def update_project_experiment(
         ex.outcome = payload.outcome
     if "status" in fields and payload.status is not None:
         ex.status = payload.status
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def delete_project_milestone(
-    db: Session, project_id: uuid.UUID, milestone_id: uuid.UUID
+    db: Session,
+    project_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     ms = db.scalar(
         select(ProjectMilestone)
         .where(ProjectMilestone.id == milestone_id, ProjectMilestone.project_id == project_id)
@@ -1037,16 +1123,26 @@ def delete_project_milestone(
     if ms is None:
         raise EntityNotFoundError("Project milestone not found.")
     db.delete(ms)
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def delete_project_log(
-    db: Session, project_id: uuid.UUID, log_id: uuid.UUID
+    db: Session,
+    project_id: uuid.UUID,
+    log_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     lg = db.scalar(
         select(ProjectLog)
         .where(ProjectLog.id == log_id, ProjectLog.project_id == project_id)
@@ -1055,16 +1151,26 @@ def delete_project_log(
     if lg is None:
         raise EntityNotFoundError("Project log entry not found.")
     db.delete(lg)
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 
 
 def delete_project_experiment(
-    db: Session, project_id: uuid.UUID, exp_id: uuid.UUID
+    db: Session,
+    project_id: uuid.UUID,
+    exp_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
 ) -> ProjectRead:
     proj = db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)).with_for_update())
     if proj is None:
         raise EntityNotFoundError("Project not found.")
+    check_version_precondition(
+        current_version=proj.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    proj_baseline = proj.version
     ex = db.scalar(
         select(ProjectExperiment)
         .where(ProjectExperiment.id == exp_id, ProjectExperiment.project_id == project_id)
@@ -1073,6 +1179,6 @@ def delete_project_experiment(
     if ex is None:
         raise EntityNotFoundError("Project experiment not found.")
     db.delete(ex)
-    db.flush()
+    ensure_version_bumped(db, proj, baseline_version=proj_baseline)
     return _hydrate_projects(db, [proj])[0]
 

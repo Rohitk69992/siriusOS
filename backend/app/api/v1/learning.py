@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_idempotency_key,
     get_if_match_version,
@@ -40,7 +41,7 @@ from app.schemas.learning_databases import (
     PracticeQuestionUpdate,
 )
 
-router = APIRouter(prefix="/learning", tags=["learning"])
+router = APIRouter(prefix="/learning", tags=["learning"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("/tracks", response_model=PaginatedResponse[LearningTrackRead], response_model_by_alias=True)
@@ -131,10 +132,18 @@ def update_learning_track_endpoint(
 )
 def soft_delete_learning_track_endpoint(
     track_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningTrackRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.soft_delete_learning_track(db, track_id)
+        item = learning_service.soft_delete_learning_track(
+            db,
+            track_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.post(
@@ -147,10 +156,19 @@ def soft_delete_learning_track_endpoint(
 def add_learning_module_endpoint(
     track_id: uuid.UUID,
     payload: LearningModuleInput,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningModuleRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.add_learning_module(db, track_id, payload)
+        item = learning_service.add_learning_module(
+            db,
+            track_id,
+            payload,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.patch(
@@ -163,10 +181,20 @@ def update_learning_module_endpoint(
     track_id: uuid.UUID,
     module_id: uuid.UUID,
     payload: LearningModuleUpdate,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningModuleRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.update_learning_module(db, track_id, module_id, payload)
+        item = learning_service.update_learning_module(
+            db,
+            track_id,
+            module_id,
+            payload,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.delete(
@@ -178,10 +206,16 @@ def update_learning_module_endpoint(
 def delete_learning_module_endpoint(
     track_id: uuid.UUID,
     module_id: uuid.UUID,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> HardDeleteResponse:
     with transaction_scope(session_factory) as db:
-        deleted_id = learning_service.delete_learning_module(db, track_id, module_id)
+        deleted_id = learning_service.delete_learning_module(
+            db,
+            track_id,
+            module_id,
+            if_match_version=if_match_version,
+        )
     return HardDeleteResponse(id=deleted_id, deleted=True)
 
 
@@ -196,19 +230,25 @@ def add_learning_topic_endpoint(
     track_id: uuid.UUID,
     module_id: uuid.UUID,
     payload: LearningTopicInput,
+    response: Response,
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningTopicRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.add_learning_topic(db, track_id, module_id, payload)
+        item = learning_service.add_learning_topic(db, track_id, module_id, payload)
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.get("/topics/{topic_id}", response_model=LearningTopicRead, response_model_by_alias=True)
 def get_learning_topic_endpoint(
     topic_id: uuid.UUID,
+    response: Response,
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningTopicRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.get_learning_topic(db, topic_id)
+        item = learning_service.get_learning_topic(db, topic_id)
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.patch(
@@ -220,10 +260,19 @@ def get_learning_topic_endpoint(
 def update_learning_topic_endpoint(
     topic_id: uuid.UUID,
     payload: LearningTopicUpdate,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningTopicRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.update_learning_topic(db, topic_id, payload)
+        item = learning_service.update_learning_topic(
+            db,
+            topic_id,
+            payload,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.delete(
@@ -234,10 +283,15 @@ def update_learning_topic_endpoint(
 )
 def delete_learning_topic_endpoint(
     topic_id: uuid.UUID,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> HardDeleteResponse:
     with transaction_scope(session_factory) as db:
-        deleted_id = learning_service.delete_learning_topic(db, topic_id)
+        deleted_id = learning_service.delete_learning_topic(
+            db,
+            topic_id,
+            if_match_version=if_match_version,
+        )
     return HardDeleteResponse(id=deleted_id, deleted=True)
 
 
@@ -251,10 +305,16 @@ def delete_learning_topic_endpoint(
 def add_learning_activity_endpoint(
     topic_id: uuid.UUID,
     payload: LearningActivityInput,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningActivityRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.add_learning_activity(db, topic_id, payload)
+        return learning_service.add_learning_activity(
+            db,
+            topic_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.patch(
@@ -267,10 +327,17 @@ def update_learning_activity_endpoint(
     topic_id: uuid.UUID,
     activity_id: uuid.UUID,
     payload: LearningActivityUpdate,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> LearningActivityRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.update_learning_activity(db, topic_id, activity_id, payload)
+        return learning_service.update_learning_activity(
+            db,
+            topic_id,
+            activity_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.delete(
@@ -282,10 +349,16 @@ def update_learning_activity_endpoint(
 def delete_learning_activity_endpoint(
     topic_id: uuid.UUID,
     activity_id: uuid.UUID,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> HardDeleteResponse:
     with transaction_scope(session_factory) as db:
-        deleted_id = learning_service.delete_learning_activity(db, topic_id, activity_id)
+        deleted_id = learning_service.delete_learning_activity(
+            db,
+            topic_id,
+            activity_id,
+            if_match_version=if_match_version,
+        )
     return HardDeleteResponse(id=deleted_id, deleted=True)
 
 
@@ -299,10 +372,16 @@ def delete_learning_activity_endpoint(
 def add_practice_question_endpoint(
     topic_id: uuid.UUID,
     payload: PracticeQuestionInput,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> PracticeQuestionRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.add_practice_question(db, topic_id, payload)
+        return learning_service.add_practice_question(
+            db,
+            topic_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.patch(
@@ -315,10 +394,17 @@ def update_practice_question_endpoint(
     topic_id: uuid.UUID,
     question_id: uuid.UUID,
     payload: PracticeQuestionUpdate,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> PracticeQuestionRead:
     with transaction_scope(session_factory) as db:
-        return learning_service.update_practice_question(db, topic_id, question_id, payload)
+        return learning_service.update_practice_question(
+            db,
+            topic_id,
+            question_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.delete(
@@ -330,10 +416,16 @@ def update_practice_question_endpoint(
 def delete_practice_question_endpoint(
     topic_id: uuid.UUID,
     question_id: uuid.UUID,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> HardDeleteResponse:
     with transaction_scope(session_factory) as db:
-        deleted_id = learning_service.delete_practice_question(db, topic_id, question_id)
+        deleted_id = learning_service.delete_practice_question(
+            db,
+            topic_id,
+            question_id,
+            if_match_version=if_match_version,
+        )
     return HardDeleteResponse(id=deleted_id, deleted=True)
 
 

@@ -72,6 +72,7 @@ class LearningModule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("id", "track_id", name="uq_learning_modules_id_track"),
         CheckConstraint("char_length(trim(title)) > 0", name="title_nonempty"),
+        CheckConstraint("version >= 1", name="valid_version"),
         Index("ix_learning_modules_track_order", "track_id", "sort_order"),
     )
 
@@ -81,6 +82,7 @@ class LearningModule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
 
 
 class LearningTopic(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -111,6 +113,7 @@ class LearningTopic(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "recall_confidence IS NULL OR recall_confidence BETWEEN 1 AND 5",
             name="valid_recall_confidence",
         ),
+        CheckConstraint("version >= 1", name="valid_version"),
         Index("ix_learning_topics_next_revision", "next_revision_date"),
         Index("ix_learning_topics_module_order", "module_id", "sort_order"),
     )
@@ -131,6 +134,7 @@ class LearningTopic(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_revised_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     recall_confidence: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
 
 
 class LearningActivity(UUIDPrimaryKeyMixin, Base):

@@ -1,0 +1,36 @@
+# SiriusOS Backend Docker Build-Context Exclusions
+# Preserves backend/app/, backend/alembic/, backend/pyproject.toml, backend/alembic.ini.
+
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+tests/
+storage/
+uploads/
+quarantine/
+backups/
+exports/
+tmp_restore/
+logs/
+*.log
+.env
+.env.*
+*.env
+*.env.*
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.sqlite
+*.sqlite3
+*.db
+*.tmp

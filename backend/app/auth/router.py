@@ -10,6 +10,7 @@ from app.auth.audit import record_security_event
 from app.auth.csrf import build_preauth_csrf_pair, compute_session_csrf_token
 from app.auth.dependencies import (
     AuthenticatedOwnerContext,
+    PreBodyGuardedRoute,
     get_client_ip_dep,
     get_password_service_dep,
     get_session_factory_dep,
@@ -55,6 +56,7 @@ public_router = APIRouter(tags=["health-and-auth"])
 protected_router = APIRouter(
     prefix="/api/v1/auth",
     tags=["auth-protected"],
+    route_class=PreBodyGuardedRoute,
     dependencies=[Depends(require_authenticated_owner)],
 )
 

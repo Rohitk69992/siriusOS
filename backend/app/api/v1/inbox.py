@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
+    PreBodyGuardedRoute,
     PaginationParams,
     format_etag,
     get_idempotency_key,
@@ -30,7 +31,7 @@ from app.schemas.knowledge import (
     ResourceBulkResponse,
 )
 
-router = APIRouter(prefix="/inbox", tags=["inbox"])
+router = APIRouter(prefix="/inbox", tags=["inbox"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=PaginatedResponse[InboxRead], response_model_by_alias=True)
@@ -167,7 +168,15 @@ def convert_inbox_endpoint(
 )
 def soft_delete_inbox_endpoint(
     inbox_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> InboxRead:
     with transaction_scope(session_factory) as db:
-        return knowledge_service.soft_delete_inbox_item(db, inbox_id)
+        item = knowledge_service.soft_delete_inbox_item(
+            db,
+            inbox_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item

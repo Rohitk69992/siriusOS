@@ -21,6 +21,7 @@ from app.domains.shared import (
     check_version_precondition,
     clamp_pct,
     dedupe_uuids,
+    ensure_version_bumped,
     get_today_date_key,
     map_integrity_error,
     parse_date_only,
@@ -201,6 +202,7 @@ def _hydrate_topics(db: Session, topic_rows: list[LearningTopic]) -> list[Learni
                 practice_questions=q_map.get(t.id, []),
                 revision_history=rev_map.get(t.id, []),
                 sort_order=t.sort_order,
+                version=t.version,
             )
         )
     return out
@@ -252,6 +254,7 @@ def _hydrate_tracks(db: Session, tracks: list[LearningTrack]) -> list[LearningTr
                 title=m.title,
                 description=m.description,
                 sort_order=m.sort_order,
+                version=m.version,
                 topics=topics_by_module.get(m.id, []),
             )
         )
@@ -610,6 +613,7 @@ def update_learning_track(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
@@ -664,18 +668,27 @@ def update_learning_track(
             relation_kind="documented_by",
         )
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_tracks(db, [row])[0]
 
 
-def soft_delete_learning_track(db: Session, track_id: uuid.UUID) -> LearningTrackRead:
+def soft_delete_learning_track(
+    db: Session,
+    track_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> LearningTrackRead:
     acquire_domain_lock(db, "dag:learning_track_prereqs")
     row = db.scalar(
         select(LearningTrack).where(LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Learning track not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(
         db,
@@ -692,12 +705,24 @@ def soft_delete_learning_track(db: Session, track_id: uuid.UUID) -> LearningTrac
 # ---------------------------------------------------------------------------
 # Granular Modules, Topics, Activities & Practice Questions
 # ---------------------------------------------------------------------------
-def add_learning_module(db: Session, track_id: uuid.UUID, payload: LearningModuleInput) -> LearningModuleRead:
+def add_learning_module(
+    db: Session,
+    track_id: uuid.UUID,
+    payload: LearningModuleInput,
+    *,
+    if_match_version: int | None = None,
+) -> LearningModuleRead:
     track = db.scalar(
         select(LearningTrack).where(LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)).with_for_update()
     )
     if track is None:
         raise EntityNotFoundError("Learning track not found.")
+    check_version_precondition(
+        current_version=track.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    track_baseline = track.version
     clean_title = payload.title.strip()
     if not clean_title:
         raise DomainValidationError("Learning module title cannot be empty.")
@@ -738,12 +763,14 @@ def add_learning_module(db: Session, track_id: uuid.UUID, payload: LearningModul
         db.flush()
         _insert_topic_children(db, topic_id=top_id, inp=top_in)
         topics_created.append(tp)
-    db.flush()
+    ensure_version_bumped(db, track, baseline_version=track_baseline)
+    db.refresh(mod)
     return LearningModuleRead(
         id=mod.id,
         title=mod.title,
         description=mod.description,
         sort_order=mod.sort_order,
+        version=mod.version,
         topics=_hydrate_topics(db, topics_created),
     )
 
@@ -753,17 +780,26 @@ def update_learning_module(
     track_id: uuid.UUID,
     module_id: uuid.UUID,
     payload: LearningModuleUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> LearningModuleRead:
     track = db.scalar(
         select(LearningTrack).where(LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)).with_for_update()
     )
     if track is None:
         raise EntityNotFoundError("Learning track not found.")
+    track_baseline = track.version
     mod = db.scalar(
         select(LearningModule).where(LearningModule.id == module_id, LearningModule.track_id == track_id).with_for_update()
     )
     if mod is None:
         raise EntityNotFoundError("Learning module not found.")
+    check_version_precondition(
+        current_version=mod.version,
+        expected_version=payload.expected_version,
+        if_match_version=if_match_version,
+    )
+    mod_baseline = mod.version
     fields = payload.model_fields_set
     if "title" in fields and payload.title is not None:
         clean_title = payload.title.strip()
@@ -774,7 +810,8 @@ def update_learning_module(
         mod.description = payload.description
     if "sort_order" in fields and payload.sort_order is not None:
         mod.sort_order = payload.sort_order
-    db.flush()
+    ensure_version_bumped(db, mod, baseline_version=mod_baseline)
+    ensure_version_bumped(db, track, baseline_version=track_baseline)
     topics = list(
         db.scalars(
             select(LearningTopic)
@@ -787,21 +824,34 @@ def update_learning_module(
         title=mod.title,
         description=mod.description,
         sort_order=mod.sort_order,
+        version=mod.version,
         topics=_hydrate_topics(db, topics),
     )
 
 
-def delete_learning_module(db: Session, track_id: uuid.UUID, module_id: uuid.UUID) -> uuid.UUID:
+def delete_learning_module(
+    db: Session,
+    track_id: uuid.UUID,
+    module_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> uuid.UUID:
     track = db.scalar(
         select(LearningTrack).where(LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)).with_for_update()
     )
     if track is None:
         raise EntityNotFoundError("Learning track not found.")
+    track_baseline = track.version
     mod = db.scalar(
         select(LearningModule).where(LearningModule.id == module_id, LearningModule.track_id == track_id).with_for_update()
     )
     if mod is None:
         raise EntityNotFoundError("Learning module not found.")
+    check_version_precondition(
+        current_version=mod.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     topic_ids = list(
         db.scalars(
             select(LearningTopic.id).where(LearningTopic.module_id == module_id, LearningTopic.track_id == track_id)
@@ -810,7 +860,7 @@ def delete_learning_module(db: Session, track_id: uuid.UUID, module_id: uuid.UUI
     for tid in topic_ids:
         purge_workspace_entity(db, entity_type="learning_topic", entity_id=tid)
     db.delete(mod)
-    db.flush()
+    ensure_version_bumped(db, track, baseline_version=track_baseline)
     return module_id
 
 
@@ -825,11 +875,13 @@ def add_learning_topic(
     )
     if track is None:
         raise EntityNotFoundError("Learning track not found.")
+    track_baseline = track.version
     mod = db.scalar(
-        select(LearningModule).where(LearningModule.id == module_id, LearningModule.track_id == track_id)
+        select(LearningModule).where(LearningModule.id == module_id, LearningModule.track_id == track_id).with_for_update()
     )
     if mod is None:
         raise EntityNotFoundError("Learning module not found in specified track.")
+    mod_baseline = mod.version
     clean_title = payload.title.strip()
     if not clean_title:
         raise DomainValidationError("Learning topic title cannot be empty.")
@@ -854,7 +906,8 @@ def add_learning_topic(
     db.add(row)
     db.flush()
     _insert_topic_children(db, topic_id=row.id, inp=payload)
-    db.flush()
+    ensure_version_bumped(db, mod, baseline_version=mod_baseline)
+    ensure_version_bumped(db, track, baseline_version=track_baseline)
     db.refresh(row)
     return _hydrate_topics(db, [row])[0]
 
@@ -870,7 +923,13 @@ def get_learning_topic(db: Session, topic_id: uuid.UUID) -> LearningTopicRead:
     return _hydrate_topics(db, [row])[0]
 
 
-def update_learning_topic(db: Session, topic_id: uuid.UUID, payload: LearningTopicUpdate) -> LearningTopicRead:
+def update_learning_topic(
+    db: Session,
+    topic_id: uuid.UUID,
+    payload: LearningTopicUpdate,
+    *,
+    if_match_version: int | None = None,
+) -> LearningTopicRead:
     row = db.scalar(
         select(LearningTopic)
         .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
@@ -879,6 +938,12 @@ def update_learning_topic(db: Session, topic_id: uuid.UUID, payload: LearningTop
     )
     if row is None:
         raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=row.version,
+        expected_version=payload.expected_version,
+        if_match_version=if_match_version,
+    )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "module_id" in fields and payload.module_id is not None and payload.module_id != row.module_id:
@@ -941,12 +1006,16 @@ def update_learning_topic(db: Session, topic_id: uuid.UUID, payload: LearningTop
             entity_title=row.title,
         )
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_topics(db, [row])[0]
 
 
-def delete_learning_topic(db: Session, topic_id: uuid.UUID) -> uuid.UUID:
+def delete_learning_topic(
+    db: Session,
+    topic_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> uuid.UUID:
     row = db.scalar(
         select(LearningTopic)
         .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
@@ -955,13 +1024,22 @@ def delete_learning_topic(db: Session, topic_id: uuid.UUID) -> uuid.UUID:
     )
     if row is None:
         raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     purge_workspace_entity(db, entity_type="learning_topic", entity_id=topic_id)
     db.flush()
     return topic_id
 
 
 def add_learning_activity(
-    db: Session, topic_id: uuid.UUID, payload: LearningActivityInput
+    db: Session,
+    topic_id: uuid.UUID,
+    payload: LearningActivityInput,
+    *,
+    if_match_version: int | None = None,
 ) -> LearningActivityRead:
     topic = db.scalar(
         select(LearningTopic)
@@ -971,6 +1049,12 @@ def add_learning_activity(
     )
     if topic is None:
         raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     _validate_activity_refs(db, payload.resource_id, payload.note_id)
     max_ord = db.scalar(
         select(func.coalesce(func.max(LearningActivity.sort_order), -1)).where(LearningActivity.topic_id == topic_id)
@@ -987,7 +1071,7 @@ def add_learning_activity(
         sort_order=int(max_ord or -1) + 1,
     )
     db.add(act)
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return LearningActivityRead(
         id=act.id,
         title=act.title,
@@ -1001,8 +1085,27 @@ def add_learning_activity(
 
 
 def update_learning_activity(
-    db: Session, topic_id: uuid.UUID, activity_id: uuid.UUID, payload: LearningActivityUpdate
+    db: Session,
+    topic_id: uuid.UUID,
+    activity_id: uuid.UUID,
+    payload: LearningActivityUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> LearningActivityRead:
+    topic = db.scalar(
+        select(LearningTopic)
+        .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+        .where(LearningTopic.id == topic_id, LearningTrack.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if topic is None:
+        raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     act = db.scalar(
         select(LearningActivity)
         .where(LearningActivity.id == activity_id, LearningActivity.topic_id == topic_id)
@@ -1032,7 +1135,7 @@ def update_learning_activity(
         act.estimated_minutes = payload.estimated_minutes
     if "sort_order" in fields and payload.sort_order is not None:
         act.sort_order = payload.sort_order
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return LearningActivityRead(
         id=act.id,
         title=act.title,
@@ -1045,7 +1148,27 @@ def update_learning_activity(
     )
 
 
-def delete_learning_activity(db: Session, topic_id: uuid.UUID, activity_id: uuid.UUID) -> uuid.UUID:
+def delete_learning_activity(
+    db: Session,
+    topic_id: uuid.UUID,
+    activity_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> uuid.UUID:
+    topic = db.scalar(
+        select(LearningTopic)
+        .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+        .where(LearningTopic.id == topic_id, LearningTrack.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if topic is None:
+        raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     act = db.scalar(
         select(LearningActivity)
         .where(LearningActivity.id == activity_id, LearningActivity.topic_id == topic_id)
@@ -1054,12 +1177,16 @@ def delete_learning_activity(db: Session, topic_id: uuid.UUID, activity_id: uuid
     if act is None:
         raise EntityNotFoundError("Learning activity not found.")
     db.delete(act)
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return activity_id
 
 
 def add_practice_question(
-    db: Session, topic_id: uuid.UUID, payload: PracticeQuestionInput
+    db: Session,
+    topic_id: uuid.UUID,
+    payload: PracticeQuestionInput,
+    *,
+    if_match_version: int | None = None,
 ) -> PracticeQuestionRead:
     topic = db.scalar(
         select(LearningTopic)
@@ -1069,6 +1196,12 @@ def add_practice_question(
     )
     if topic is None:
         raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     clean_prompt = payload.prompt.strip()
     if not clean_prompt:
         raise DomainValidationError("Practice question prompt cannot be empty.")
@@ -1086,7 +1219,7 @@ def add_practice_question(
         sort_order=int(max_ord or -1) + 1,
     )
     db.add(q)
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return PracticeQuestionRead(
         id=q.id,
         prompt=q.prompt,
@@ -1097,8 +1230,27 @@ def add_practice_question(
 
 
 def update_practice_question(
-    db: Session, topic_id: uuid.UUID, question_id: uuid.UUID, payload: PracticeQuestionUpdate
+    db: Session,
+    topic_id: uuid.UUID,
+    question_id: uuid.UUID,
+    payload: PracticeQuestionUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> PracticeQuestionRead:
+    topic = db.scalar(
+        select(LearningTopic)
+        .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+        .where(LearningTopic.id == topic_id, LearningTrack.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if topic is None:
+        raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     q = db.scalar(
         select(LearningPracticeQuestion)
         .where(LearningPracticeQuestion.id == question_id, LearningPracticeQuestion.topic_id == topic_id)
@@ -1118,7 +1270,7 @@ def update_practice_question(
         q.difficulty = payload.difficulty
     if "sort_order" in fields and payload.sort_order is not None:
         q.sort_order = payload.sort_order
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return PracticeQuestionRead(
         id=q.id,
         prompt=q.prompt,
@@ -1128,7 +1280,27 @@ def update_practice_question(
     )
 
 
-def delete_practice_question(db: Session, topic_id: uuid.UUID, question_id: uuid.UUID) -> uuid.UUID:
+def delete_practice_question(
+    db: Session,
+    topic_id: uuid.UUID,
+    question_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> uuid.UUID:
+    topic = db.scalar(
+        select(LearningTopic)
+        .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+        .where(LearningTopic.id == topic_id, LearningTrack.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if topic is None:
+        raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    topic_baseline = topic.version
     q = db.scalar(
         select(LearningPracticeQuestion)
         .where(LearningPracticeQuestion.id == question_id, LearningPracticeQuestion.topic_id == topic_id)
@@ -1137,7 +1309,7 @@ def delete_practice_question(db: Session, topic_id: uuid.UUID, question_id: uuid
     if q is None:
         raise EntityNotFoundError("Practice question not found.")
     db.delete(q)
-    db.flush()
+    ensure_version_bumped(db, topic, baseline_version=topic_baseline)
     return question_id
 
 
@@ -1360,6 +1532,7 @@ def record_revision_attempt(
     payload: RevisionAttemptCreate,
     *,
     idempotency_key: str | None = None,
+    if_match_version: int | None = None,
     settings: AppSecuritySettings,
 ) -> tuple[dict[str, Any], int, bool]:
     def _work(tx: Session) -> tuple[dict[str, Any], int]:
@@ -1375,6 +1548,11 @@ def record_revision_attempt(
         )
         if topic is None:
             raise EntityNotFoundError("Active learning topic not found.")
+        check_version_precondition(
+            current_version=topic.version,
+            if_match_version=if_match_version,
+            required=False,
+        )
 
         tz, intervals = _get_revision_prefs(tx)
         today_key = get_today_date_key(tz)
@@ -1444,7 +1622,11 @@ def record_revision_attempt(
 
 
 def update_revision_schedule(
-    db: Session, topic_id: uuid.UUID, payload: RevisionScheduleUpdate
+    db: Session,
+    topic_id: uuid.UUID,
+    payload: RevisionScheduleUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> LearningTopicRead:
     topic = db.scalar(
         select(LearningTopic)
@@ -1454,13 +1636,18 @@ def update_revision_schedule(
     )
     if topic is None:
         raise EntityNotFoundError("Learning topic not found.")
+    check_version_precondition(
+        current_version=topic.version,
+        expected_version=payload.expected_version,
+        if_match_version=if_match_version,
+    )
+    baseline_version = topic.version
     fields = payload.model_fields_set
     if "next_revision_date" in fields:
         topic.next_revision_date = parse_date_only(payload.next_revision_date)
     if "revision_interval_days" in fields:
         topic.revision_interval_days = payload.revision_interval_days
-    db.flush()
-    db.refresh(topic)
+    ensure_version_bumped(db, topic, baseline_version=baseline_version)
     return _hydrate_topics(db, [topic])[0]
 
 

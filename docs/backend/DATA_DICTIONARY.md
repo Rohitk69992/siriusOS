@@ -1,6 +1,6 @@
 # SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.3)
 
-Generated from PostgreSQL 18.4 catalog introspection (`siriusos` / `siriusos_test`, Alembic revision `0004`).
+Generated from PostgreSQL 18.4 catalog introspection (`siriusos` at revision `0004`; updated to Alembic revision `0005` on `siriusos_test`, ready for `dev` upgrade).
 Total physical domain tables: **55** (plus `alembic_version`).
 
 ## `activity_records`
@@ -184,12 +184,14 @@ Total physical domain tables: **55** (plus `alembic_version`).
 
 - **Primary Key:** `(id)`
 - **Unique Constraints:** `(id, database_id)`
-- **Triggers:** `trg_custom_database_records_updated_at` (UPDATE)
+- **Check Constraints:** `ck_custom_database_records_ck_custom_database_records_v_c6e1` (`version >= 1`, Alembic `0005`)
+- **Triggers:** `trg_custom_database_records_touch` (UPDATE — maintains `updated_at` and increments `version`)
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
 |---|---|---|---|
 | `database_id` | `UUID` | NO | FK -> `custom_databases(id)` (CASCADE) |
 | `sort_order` | `INTEGER` | NO | default: `0` |
+| `version` | `INTEGER` | NO | default: `1`; optimistic concurrency counter (Alembic `0005`) |
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
@@ -390,8 +392,8 @@ Total physical domain tables: **55** (plus `alembic_version`).
 
 - **Primary Key:** `(id)`
 - **Unique Constraints:** `(id, track_id)`
-- **Check Constraints:** `ck_learning_modules_title_nonempty`
-- **Triggers:** `trg_learning_modules_updated_at` (UPDATE)
+- **Check Constraints:** `ck_learning_modules_title_nonempty`, `ck_learning_modules_ck_learning_modules_valid_version` (`version >= 1`, Alembic `0005`)
+- **Triggers:** `trg_learning_modules_touch` (UPDATE — maintains `updated_at` and increments `version`)
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
 |---|---|---|---|
@@ -399,6 +401,7 @@ Total physical domain tables: **55** (plus `alembic_version`).
 | `title` | `TEXT` | NO |  |
 | `description` | `TEXT` | NO | default: `''::text` |
 | `sort_order` | `INTEGER` | NO | default: `0` |
+| `version` | `INTEGER` | NO | default: `1`; optimistic concurrency counter (Alembic `0005`) |
 | `id` | `UUID` | NO | PK; default: `gen_random_uuid()` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |
@@ -456,8 +459,8 @@ Total physical domain tables: **55** (plus `alembic_version`).
 ## `learning_topics`
 
 - **Primary Key:** `(id)`
-- **Check Constraints:** `ck_learning_topics_fixed_entity_type`, `ck_learning_topics_positive_revision_interval`, `ck_learning_topics_title_nonempty`, `ck_learning_topics_valid_competency_level`, `ck_learning_topics_valid_recall_confidence`
-- **Triggers:** `trg_learning_topics_updated_at` (UPDATE)
+- **Check Constraints:** `ck_learning_topics_fixed_entity_type`, `ck_learning_topics_positive_revision_interval`, `ck_learning_topics_title_nonempty`, `ck_learning_topics_valid_competency_level`, `ck_learning_topics_valid_recall_confidence`, `ck_learning_topics_ck_learning_topics_valid_version` (`version >= 1`, Alembic `0005`)
+- **Triggers:** `trg_learning_topics_touch` (UPDATE — maintains `updated_at` and increments `version`)
 
 | Column | PostgreSQL Type | Nullable | Default / Notes |
 |---|---|---|---|
@@ -473,6 +476,7 @@ Total physical domain tables: **55** (plus `alembic_version`).
 | `last_revised_at` | `TIMESTAMPTZ` | YES |  |
 | `recall_confidence` | `SMALLINT` | YES |  |
 | `sort_order` | `INTEGER` | NO | default: `0` |
+| `version` | `INTEGER` | NO | default: `1`; optimistic concurrency counter (Alembic `0005`) |
 | `id` | `UUID` | NO | PK; FK -> `workspace_entities(id, entity_type)` (CASCADE); default: `gen_random_uuid()` |
 | `created_at` | `TIMESTAMPTZ` | NO | default: `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NO | default: `now()` |

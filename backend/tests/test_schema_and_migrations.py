@@ -23,7 +23,7 @@ def test_all_54_tables_and_alembic_revision_exist(migrator_engine: Engine) -> No
 
     with migrator_engine.connect() as conn:
         rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one()
-    assert rev == "0004"
+    assert rev == "0005"
 
 
 def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
@@ -31,7 +31,7 @@ def test_zero_alembic_model_drift(migrator_engine: Engine) -> None:
     alembic_cfg = Config(str(backend_dir / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_current_head() == "0004"
+    assert script.get_current_head() == "0005"
 
     with migrator_engine.connect() as conn:
         mc = MigrationContext.configure(

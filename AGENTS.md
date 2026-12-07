@@ -1,0 +1,27 @@
+# SiriusOS Engineering & Security Guardrails
+
+This file defines mandatory repository hygiene and engineering verification standards for SiriusOS across all active and future development phases.
+
+## 1. Repository & Secret Hygiene (Permanent Policy)
+- The GitHub repository (`Rohitk69992/siriusOS`) must be treated as **publicly readable** across all tracked files, branches, tags, and historical commits.
+- **Never track or print:** real passwords, Argon2id owner hashes, PostgreSQL credentials, `.env` / `.local/` secrets, session tokens, bootstrap tokens, CSRF secrets, SSH/TLS private keys, PostgreSQL data volumes, workspace backups, uploaded PDFs, or real user workspace exports/notes/logs.
+- **Mandatory check before any phase review or manual Git push:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File C:\SiriusOS\scripts\verify_repo_security.ps1
+  ```
+
+## 2. Database & Personal Data Isolation
+- Never run test suites against the development database (`dev`, port `5435`). All automated backend tests must target the isolated test PostgreSQL cluster (`SIRIUSOS_USE_TEST_DB=1`, port `5436`) or throwaway databases.
+- Never reset or overwrite the owner's `dev` database or IndexedDB workspace state.
+- Runtime FastAPI services connect strictly via least-privilege DML role `siriusos_app`; schema DDL runs strictly via `siriusos_migrator` in Alembic migrations.
+
+## 3. API & Concurrency Invariants
+- Every private `/api/v1/*` route must depend on `require_api_owner` (fail closed with `401`).
+- Every state-changing route (`POST`, `PUT`, `PATCH`, `DELETE`) must enforce origin validation and session-bound HMAC `X-CSRF-Token`.
+- Versioned mutations must enforce atomic optimistic concurrency preconditions (`If-Match` -> `412`, `expectedVersion` -> `409`, missing precondition -> `428`, contradictory preconditions -> `422`).
+- Request-body size enforcement must stream incrementally and must not buffer arbitrarily large payloads in middleware before authentication or media-type verification.
+- Future Phase 2.4 file upload/download endpoints must enforce authentication, CSRF, streaming bounds, magic-byte validation, and quarantine isolation without enabling unauthenticated or full-memory buffering paths.
+
+## 4. Approval & Git Boundaries
+- Do not proceed into subsequent roadmap phases (2.4 Persistent File Storage, 2.5 IndexedDB Migration, 2.6 Performance/Indexing, 2.7 Backup/Restore, 2.8 Integration, 3.0 Production) without explicit Product Owner approval.
+- Do not auto-commit, force-push, rewrite Git history, or modify `main` without explicit authorization.

@@ -120,6 +120,7 @@ class LearningTopicUpdate(CamelModel):
     revision_interval_days: int | None = Field(default=None, ge=1, le=3650)
     recall_confidence: int | None = Field(default=None, ge=1, le=5)
     sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class LearningTopicRead(CamelResponseModel):
@@ -140,6 +141,7 @@ class LearningTopicRead(CamelResponseModel):
     practice_questions: list[PracticeQuestionRead]
     revision_history: list[RevisionAttemptRead]
     sort_order: int = 0
+    version: int = 1
 
 
 class LearningModuleInput(CamelModel):
@@ -154,6 +156,7 @@ class LearningModuleUpdate(CamelModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
     description: str | None = Field(default=None, max_length=20_000)
     sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class LearningModuleRead(CamelResponseModel):
@@ -161,6 +164,7 @@ class LearningModuleRead(CamelResponseModel):
     title: str
     description: str
     sort_order: int
+    version: int = 1
     topics: list[LearningTopicRead]
 
 
@@ -250,6 +254,7 @@ class RevisionAttemptCreate(CamelModel):
 class RevisionScheduleUpdate(CamelModel):
     next_revision_date: str | None = None
     revision_interval_days: int | None = Field(default=None, ge=1, le=3650)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class RevisionQueueItemRead(CamelResponseModel):
@@ -393,16 +398,19 @@ class DatabaseRecordCreate(CamelModel):
 class DatabaseRecordUpdate(CamelModel):
     values: dict[str, Any] = Field(default_factory=dict)
     sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class DatabaseCellUpdate(CamelModel):
     value: Any = None
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class DatabaseRecordRead(CamelResponseModel):
     id: uuid.UUID
     values: dict[str, Any]
     sort_order: int = 0
+    version: int = 1
     created_at: datetime
     updated_at: datetime
 

@@ -121,11 +121,16 @@ def restore_entity(db: Session, *, entity_type: str, entity_id: uuid.UUID) -> Re
 
     row = db.scalar(
         select(model_cls)
-        .where(model_cls.id == entity_id, model_cls.deleted_at.is_not(None))
+        .where(model_cls.id == entity_id)
         .with_for_update()
     )
     if row is None:
         raise EntityNotFoundError(f"Trashed {entity_type.replace('_', ' ')} not found.")
+    if row.deleted_at is None:
+        raise DomainConflictError(
+            f'{entity_type.replace("_", " ").title()} is already active.',
+            code="already_restored",
+        )
 
     adjusted: list[str] = []
 
@@ -150,6 +155,14 @@ def restore_entity(db: Session, *, entity_type: str, entity_id: uuid.UUID) -> Re
             if col_active is None:
                 row.collection_id = None
                 adjusted.append("collectionId")
+
+    elif entity_type in {"attachment", "inbox"} and row.collection_id is not None:
+        col_active = db.scalar(
+            select(Collection.id).where(Collection.id == row.collection_id, Collection.deleted_at.is_(None))
+        )
+        if col_active is None:
+            row.collection_id = None
+            adjusted.append("collectionId")
 
     elif entity_type == "collection" and row.parent_id is not None:
         parent_active = db.scalar(
@@ -180,6 +193,31 @@ def restore_entity(db: Session, *, entity_type: str, entity_id: uuid.UUID) -> Re
         if parent_active is None:
             row.parent_goal_id = None
             adjusted.append("parentGoalId")
+
+    elif entity_type == "task":
+        if row.project_id is not None:
+            proj_active = db.scalar(
+                select(Project.id).where(Project.id == row.project_id, Project.deleted_at.is_(None))
+            )
+            if proj_active is None:
+                row.project_id = None
+                adjusted.append("projectId")
+        if row.goal_id is not None:
+            goal_active = db.scalar(
+                select(Goal.id).where(Goal.id == row.goal_id, Goal.deleted_at.is_(None))
+            )
+            if goal_active is None:
+                row.goal_id = None
+                adjusted.append("goalId")
+        if row.learning_topic_id is not None:
+            topic_active = db.scalar(
+                select(LearningTopic.id)
+                .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+                .where(LearningTopic.id == row.learning_topic_id, LearningTrack.deleted_at.is_(None))
+            )
+            if topic_active is None:
+                row.learning_topic_id = None
+                adjusted.append("learningTopicId")
 
     row.deleted_at = None
     title_val = str(getattr(row, title_attr, entity_type))

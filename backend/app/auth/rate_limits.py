@@ -37,6 +37,11 @@ def _bucket_keys(namespace: str, client_ip: str) -> list[tuple[str, str]]:
             [(f"setup:ip:{clean_ip}", "ip"), ("setup:global", "global")],
             key=lambda item: item[0],
         )
+    if namespace == "password_change":
+        return sorted(
+            [(f"pw_change:ip:{clean_ip}", "ip"), ("pw_change:global", "global")],
+            key=lambda item: item[0],
+        )
     return sorted(
         [(ip_bucket_key(clean_ip), "ip"), (GLOBAL_OWNER_BUCKET_KEY, "global")],
         key=lambda item: item[0],
@@ -73,9 +78,24 @@ def _threshold_for_scope(scope: str, settings: AppSecuritySettings, namespace: s
         if scope == "ip":
             return settings.rate_limit_setup_max_failures
         return max(settings.rate_limit_setup_max_failures, settings.rate_limit_setup_max_failures * 2)
+    if namespace == "password_change":
+        if scope == "ip":
+            return settings.rate_limit_password_change_max_failures
+        return max(
+            settings.rate_limit_password_change_max_failures,
+            settings.rate_limit_password_change_max_failures * 2,
+        )
     if scope == "ip":
         return settings.rate_limit_ip_max_failures
     return settings.rate_limit_global_max_failures
+
+
+def _event_names(bucket_namespace: str) -> tuple[str, str]:
+    if bucket_namespace == "setup":
+        return "setup_rate_limited", "setup_failed"
+    if bucket_namespace == "password_change":
+        return "password_change_rate_limited", "password_change_failed"
+    return "login_rate_limited", "login_failed"
 
 
 def acquire_verification_slot(
@@ -94,7 +114,7 @@ def acquire_verification_slot(
     """
     ref_now = now or datetime.now(timezone.utc)
     window_delta = timedelta(seconds=settings.rate_limit_window_seconds)
-    limit_event = "setup_rate_limited" if bucket_namespace == "setup" else "login_rate_limited"
+    limit_event, _ = _event_names(bucket_namespace)
 
     with transaction_scope(session_factory) as db:
         buckets = _lock_ordered_buckets(db, client_ip=client_ip, namespace=bucket_namespace)
@@ -185,7 +205,7 @@ def release_verification_slot(
     clean_ip = sanitize_log_text(client_ip, max_length=64) or "unknown"
     clean_ua = sanitize_log_text(user_agent, max_length=512)
     clean_reason = sanitize_log_text(failure_reason, max_length=128) if not succeeded else None
-    fail_event = "setup_failed" if bucket_namespace == "setup" else "login_failed"
+    _, fail_event = _event_names(bucket_namespace)
 
     with transaction_scope(session_factory) as db:
         buckets = _lock_ordered_buckets(db, client_ip=clean_ip, namespace=bucket_namespace)

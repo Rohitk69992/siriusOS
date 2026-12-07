@@ -16,6 +16,50 @@ import {
   DEFAULT_PASSWORD_POLICY,
   type PasswordPolicyConstraints,
 } from '@/services/auth/passwordPolicy';
+import { useFocusStore } from '@/stores/useFocusStore';
+
+export type AuthBroadcastEvent =
+  | { type: 'locked'; reason?: 'logout' | 'logout_all' | 'password_changed' | 'session_expired'; message?: string }
+  | { type: 'unlocked' };
+
+const AUTH_CHANNEL_NAME = 'siriusos.auth';
+
+export function broadcastAuthEvent(event: AuthBroadcastEvent): void {
+  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') {
+    return;
+  }
+  try {
+    const channel = new window.BroadcastChannel(AUTH_CHANNEL_NAME);
+    // Broadcast only coarse non-secret coordination signals; never send tokens or credentials.
+    channel.postMessage(event);
+    channel.close();
+  } catch {
+    // Ignore channel errors in restricted frames or environments
+  }
+}
+
+export function subscribeAuthBroadcast(onEvent: (event: AuthBroadcastEvent) => void): () => void {
+  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') {
+    return () => {};
+  }
+  try {
+    const channel = new window.BroadcastChannel(AUTH_CHANNEL_NAME);
+    const handler = (ev: MessageEvent<unknown>) => {
+      const data = ev.data as Partial<AuthBroadcastEvent> | null;
+      if (!data || (data.type !== 'locked' && data.type !== 'unlocked')) {
+        return;
+      }
+      onEvent(data as AuthBroadcastEvent);
+    };
+    channel.addEventListener('message', handler);
+    return () => {
+      channel.removeEventListener('message', handler);
+      channel.close();
+    };
+  } catch {
+    return () => {};
+  }
+}
 
 export interface AuthState {
   unlocked: boolean;
@@ -30,17 +74,20 @@ export interface AuthState {
   idleTimeoutSeconds: number | null;
   csrfToken: string | null;
   isVerifying: boolean;
+  logoutRevocationPending: boolean;
   error: string | null;
   errorCode: string | null;
   retryAfterSeconds: number | null;
   initializeAuth: (force?: boolean) => Promise<void>;
   completeSetup: (payload: SetupOwnerPayload) => Promise<boolean>;
   unlock: (password: string) => Promise<boolean>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
+  retryServerLogout: () => Promise<boolean>;
   logoutAll: () => Promise<number>;
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>;
   setCsrfToken: (token: string | null) => void;
   handleSessionExpired: (message?: string) => void;
+  applyExternalLock: (reason?: string, message?: string) => void;
   clearError: () => void;
 }
 
@@ -49,20 +96,28 @@ let inFlightInitPromise: Promise<void> | null = null;
 function extractErrorFields(err: unknown): {
   message: string;
   code: string;
+  status: number | null;
   retryAfterSeconds: number | null;
 } {
   if (err instanceof AuthApiError) {
     return {
       message: err.message,
       code: err.code,
+      status: err.status,
       retryAfterSeconds: err.retryAfterSeconds,
     };
   }
   return {
     message: err instanceof Error ? err.message : 'Authentication request failed.',
     code: 'unexpected_auth_error',
+    status: null,
     retryAfterSeconds: null,
   };
+}
+
+function isAlreadySignedOutError(err: unknown): boolean {
+  if (!(err instanceof AuthApiError)) return false;
+  return err.status === 401 || err.code === 'session_expired' || err.code === 'session_invalid';
 }
 
 export const useAuthStore = create<AuthState>()((set, get) => ({
@@ -78,6 +133,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   idleTimeoutSeconds: null,
   csrfToken: null,
   isVerifying: false,
+  logoutRevocationPending: false,
   error: null,
   errorCode: null,
   retryAfterSeconds: null,
@@ -91,6 +147,36 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       set({ isInitializing: true });
       try {
         const status = await getAuthStatus();
+        const revocationPending = get().logoutRevocationPending;
+
+        // If a prior logout could not be confirmed with the server, do NOT silently re-unlock
+        // the UI on a stale session cookie; remain locked and preserve the retry warning.
+        if (revocationPending && status.authenticated) {
+          set({
+            unlocked: false,
+            statusLoaded: true,
+            isInitializing: false,
+            initialized: status.initialized,
+            setupAvailable: status.setup_available,
+            passwordPolicy: {
+              minLength: status.password_policy.min_length,
+              maxLength: status.password_policy.max_length,
+            },
+            owner: null,
+            currentSessionId: null,
+            sessionExpiresAt: null,
+            idleTimeoutSeconds: status.idle_timeout_seconds,
+            csrfToken: null,
+            logoutRevocationPending: true,
+            error:
+              get().error ??
+              'Workspace locked locally, but the server session is still active. Retry server lockout.',
+            errorCode: 'logout_revocation_pending',
+            retryAfterSeconds: null,
+          });
+          return;
+        }
+
         let nextCsrfToken: string | null = get().csrfToken;
         if (status.authenticated && !nextCsrfToken) {
           try {
@@ -107,7 +193,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
         const currentErrorCode = get().errorCode;
         const shouldClearAvailabilityError =
-          currentErrorCode === 'backend_unavailable' || currentErrorCode === 'database_unavailable';
+          currentErrorCode === 'backend_unavailable' ||
+          currentErrorCode === 'database_unavailable' ||
+          (revocationPending && !status.authenticated);
 
         set({
           unlocked: status.authenticated,
@@ -124,6 +212,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
           sessionExpiresAt: status.session_expires_at,
           idleTimeoutSeconds: status.idle_timeout_seconds,
           csrfToken: nextCsrfToken,
+          logoutRevocationPending: false,
           ...(shouldClearAvailabilityError
             ? { error: null, errorCode: null, retryAfterSeconds: null }
             : {}),
@@ -164,6 +253,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         setupAvailable: res.setup_available,
         unlocked: false,
         csrfToken: null,
+        logoutRevocationPending: false,
         error: null,
         errorCode: null,
         retryAfterSeconds: null,
@@ -185,7 +275,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   unlock: async (password: string) => {
-    set({ isVerifying: true, error: null, errorCode: null, retryAfterSeconds: null });
+    set({
+      isVerifying: true,
+      logoutRevocationPending: false,
+      error: null,
+      errorCode: null,
+      retryAfterSeconds: null,
+    });
     try {
       const res = await unlockOwnerSession(password);
       set({
@@ -199,10 +295,12 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         idleTimeoutSeconds: res.idle_timeout_seconds,
         csrfToken: res.csrf_token,
         isVerifying: false,
+        logoutRevocationPending: false,
         error: null,
         errorCode: null,
         retryAfterSeconds: null,
       });
+      broadcastAuthEvent({ type: 'unlocked' });
       return true;
     } catch (err) {
       const info = extractErrorFields(err);
@@ -218,28 +316,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: async () => {
-    const token = get().csrfToken;
-    try {
-      await logoutOwnerSession(token);
-    } catch {
-      // Clear local authenticated UI state even if session already expired on server.
-    } finally {
-      set({
-        unlocked: false,
-        owner: null,
-        currentSessionId: null,
-        sessionExpiresAt: null,
-        csrfToken: null,
-        error: null,
-        errorCode: null,
-        retryAfterSeconds: null,
-      });
-    }
-  },
-
-  logoutAll: async () => {
-    const token = get().csrfToken;
-    const res = await logoutAllOwnerSessions(token);
+    let token = get().csrfToken;
+    // Always lock local workspace UI and clear runtime focus timer state immediately.
+    useFocusStore.getState().reset();
     set({
       unlocked: false,
       owner: null,
@@ -250,13 +329,79 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       errorCode: null,
       retryAfterSeconds: null,
     });
-    return res.revoked_sessions;
+
+    const attemptLogout = async (csrf: string | null): Promise<void> => {
+      try {
+        await logoutOwnerSession(csrf);
+      } catch (firstErr) {
+        if (
+          firstErr instanceof AuthApiError &&
+          (firstErr.code === 'csrf_invalid' || firstErr.code === 'csrf_missing')
+        ) {
+          const fresh = await getCsrfToken();
+          if (fresh.authenticated && fresh.csrf_token) {
+            await logoutOwnerSession(fresh.csrf_token);
+            return;
+          }
+          if (!fresh.authenticated) {
+            return;
+          }
+        }
+        throw firstErr;
+      }
+    };
+
+    try {
+      await attemptLogout(token);
+      set({
+        logoutRevocationPending: false,
+        error: null,
+        errorCode: null,
+        retryAfterSeconds: null,
+      });
+      broadcastAuthEvent({ type: 'locked', reason: 'logout' });
+      return true;
+    } catch (err) {
+      if (isAlreadySignedOutError(err)) {
+        set({
+          logoutRevocationPending: false,
+          error: null,
+          errorCode: null,
+          retryAfterSeconds: null,
+        });
+        broadcastAuthEvent({ type: 'locked', reason: 'session_expired' });
+        return true;
+      }
+      const info = extractErrorFields(err);
+      set({
+        logoutRevocationPending: true,
+        error:
+          `Workspace locked locally, but server session revocation could not be confirmed (${info.message}). Retry server lockout before leaving this machine.`,
+        errorCode: 'logout_revocation_pending',
+        retryAfterSeconds: info.retryAfterSeconds,
+      });
+      broadcastAuthEvent({ type: 'locked', reason: 'logout' });
+      return false;
+    }
   },
 
-  changePassword: async (payload: ChangePasswordPayload) => {
-    set({ isVerifying: true, error: null, errorCode: null, retryAfterSeconds: null });
+  retryServerLogout: async () => {
+    set({ isVerifying: true, retryAfterSeconds: null });
     try {
-      await changeOwnerPassword(payload, get().csrfToken);
+      const csrf = await getCsrfToken();
+      if (!csrf.authenticated) {
+        set({
+          isVerifying: false,
+          unlocked: false,
+          logoutRevocationPending: false,
+          csrfToken: null,
+          error: null,
+          errorCode: null,
+          retryAfterSeconds: null,
+        });
+        return true;
+      }
+      await logoutOwnerSession(csrf.csrf_token);
       set({
         isVerifying: false,
         unlocked: false,
@@ -264,14 +409,80 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         currentSessionId: null,
         sessionExpiresAt: null,
         csrfToken: null,
+        logoutRevocationPending: false,
         error: null,
         errorCode: null,
         retryAfterSeconds: null,
       });
+      broadcastAuthEvent({ type: 'locked', reason: 'logout' });
+      return true;
+    } catch (err) {
+      if (isAlreadySignedOutError(err)) {
+        set({
+          isVerifying: false,
+          unlocked: false,
+          logoutRevocationPending: false,
+          csrfToken: null,
+          error: null,
+          errorCode: null,
+          retryAfterSeconds: null,
+        });
+        return true;
+      }
+      const info = extractErrorFields(err);
+      set({
+        isVerifying: false,
+        logoutRevocationPending: true,
+        error: `Server session revocation still unconfirmed (${info.message}). Check backend connectivity and retry.`,
+        errorCode: 'logout_revocation_pending',
+        retryAfterSeconds: info.retryAfterSeconds,
+      });
+      return false;
+    }
+  },
+
+  logoutAll: async () => {
+    const token = get().csrfToken;
+    const res = await logoutAllOwnerSessions(token);
+    useFocusStore.getState().reset();
+    set({
+      unlocked: false,
+      owner: null,
+      currentSessionId: null,
+      sessionExpiresAt: null,
+      csrfToken: null,
+      logoutRevocationPending: false,
+      error: null,
+      errorCode: null,
+      retryAfterSeconds: null,
+    });
+    broadcastAuthEvent({ type: 'locked', reason: 'logout_all' });
+    return res.revoked_sessions;
+  },
+
+  changePassword: async (payload: ChangePasswordPayload) => {
+    set({ isVerifying: true, error: null, errorCode: null, retryAfterSeconds: null });
+    try {
+      await changeOwnerPassword(payload, get().csrfToken);
+      useFocusStore.getState().reset();
+      set({
+        isVerifying: false,
+        unlocked: false,
+        owner: null,
+        currentSessionId: null,
+        sessionExpiresAt: null,
+        csrfToken: null,
+        logoutRevocationPending: false,
+        error: null,
+        errorCode: null,
+        retryAfterSeconds: null,
+      });
+      broadcastAuthEvent({ type: 'locked', reason: 'password_changed' });
       return true;
     } catch (err) {
       const info = extractErrorFields(err);
       if (info.code === 'session_expired') {
+        useFocusStore.getState().reset();
         set({
           isVerifying: false,
           unlocked: false,
@@ -279,10 +490,12 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
           currentSessionId: null,
           sessionExpiresAt: null,
           csrfToken: null,
+          logoutRevocationPending: false,
           error: info.message,
           errorCode: info.code,
           retryAfterSeconds: null,
         });
+        broadcastAuthEvent({ type: 'locked', reason: 'session_expired', message: info.message });
       } else {
         set({
           isVerifying: false,
@@ -297,17 +510,36 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   setCsrfToken: (token) => set({ csrfToken: token }),
 
-  handleSessionExpired: (message) =>
+  handleSessionExpired: (message) => {
+    const msg = message ?? 'Your authentication session expired. Unlock SiriusOS again.';
+    useFocusStore.getState().reset();
     set({
       unlocked: false,
       owner: null,
       currentSessionId: null,
       sessionExpiresAt: null,
       csrfToken: null,
-      error: message ?? 'Your authentication session expired. Unlock SiriusOS again.',
+      logoutRevocationPending: false,
+      error: msg,
       errorCode: 'session_expired',
       retryAfterSeconds: null,
-    }),
+    });
+    broadcastAuthEvent({ type: 'locked', reason: 'session_expired', message: msg });
+  },
+
+  applyExternalLock: (reason, message) => {
+    useFocusStore.getState().reset();
+    set({
+      unlocked: false,
+      owner: null,
+      currentSessionId: null,
+      sessionExpiresAt: null,
+      csrfToken: null,
+      error: reason === 'session_expired' ? (message ?? 'Session locked in another tab.') : null,
+      errorCode: reason === 'session_expired' ? 'session_expired' : null,
+      retryAfterSeconds: null,
+    });
+  },
 
   clearError: () => set({ error: null, errorCode: null, retryAfterSeconds: null }),
 }));

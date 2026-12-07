@@ -27,6 +27,7 @@ from app.domains.shared import (
     acquire_domain_lock,
     check_version_precondition,
     dedupe_uuids,
+    ensure_version_bumped,
     map_integrity_error,
     record_activity,
     register_workspace_entity,
@@ -302,6 +303,7 @@ def update_note(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     if payload.record_revision:
         db.add(
@@ -372,16 +374,25 @@ def update_note(
     if payload.record_revision:
         record_activity(db, action="Updated note", entity_type="note", entity_id=row.id, entity_title=row.title)
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_notes(db, [row])[0]
 
 
-def soft_delete_note(db: Session, note_id: uuid.UUID) -> NoteRead:
+def soft_delete_note(
+    db: Session,
+    note_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> NoteRead:
     acquire_domain_lock(db, "hierarchy:notes")
     row = db.scalar(select(Note).where(Note.id == note_id, Note.deleted_at.is_(None)).with_for_update())
     if row is None:
         raise EntityNotFoundError("Note not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     for child in db.scalars(select(Note).where(Note.parent_id == row.id).with_for_update()).all():
         child.parent_id = None
@@ -449,6 +460,7 @@ def create_note_revision(
         current_version=row.version,
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
+        required=False,
     )
     rev = NoteRevision(
         note_id=row.id,
@@ -480,6 +492,7 @@ def restore_note_revision(
         expected_version=expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
     rev = db.scalar(
         select(NoteRevision).where(NoteRevision.id == revision_id, NoteRevision.note_id == note_id)
     )
@@ -507,6 +520,5 @@ def restore_note_revision(
     sync_note_links(db, source_note_id=row.id, target_note_ids=[*existing_links, *html_links])
 
     record_activity(db, action="Restored note revision", entity_type="note", entity_id=row.id, entity_title=row.title)
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_notes(db, [row])[0]

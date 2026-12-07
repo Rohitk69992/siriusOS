@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainValidationError, EntityNotFoundError
 from app.domains.relationships import fetch_tag_ids_map, sync_tag_links, validate_collection_active
-from app.domains.shared import check_version_precondition, map_integrity_error, record_activity
+from app.domains.shared import (
+    check_version_precondition,
+    ensure_version_bumped,
+    map_integrity_error,
+    record_activity,
+)
 from app.models.library import Attachment, AttachmentTag
 from app.schemas.notes_library import (
     AttachmentMetadataUpdate,
@@ -122,6 +127,7 @@ def update_attachment_metadata(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
@@ -170,17 +176,26 @@ def update_attachment_metadata(
             tag_ids=payload.tag_ids,
         )
 
-    db.flush()
-    db.refresh(row)
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
     return _hydrate_attachments(db, [row])[0]
 
 
-def soft_delete_attachment(db: Session, attachment_id: uuid.UUID) -> AttachmentRead:
+def soft_delete_attachment(
+    db: Session,
+    attachment_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> AttachmentRead:
     row = db.scalar(
         select(Attachment).where(Attachment.id == attachment_id, Attachment.deleted_at.is_(None)).with_for_update()
     )
     if row is None:
         raise EntityNotFoundError("Attachment metadata record not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved file to Trash", entity_type="attachment", entity_id=row.id, entity_title=row.name)
     db.flush()

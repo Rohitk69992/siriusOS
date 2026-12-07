@@ -20,6 +20,7 @@ from app.core.exceptions import (
     DomainConflictError,
     DomainValidationError,
     EntityNotFoundError,
+    PreconditionRequiredError,
     VersionConflictError,
 )
 from app.models.workspace import ActivityRecord, ApiIdempotencyKey, VALID_ENTITY_TYPES, WorkspaceEntity
@@ -334,7 +335,18 @@ def check_version_precondition(
     current_version: int,
     expected_version: int | None = None,
     if_match_version: int | None = None,
-) -> None:
+    required: bool = True,
+) -> int:
+    if (
+        if_match_version is not None
+        and expected_version is not None
+        and if_match_version != expected_version
+    ):
+        raise DomainValidationError(
+            "Conflicting optimistic concurrency preconditions: If-Match header and expectedVersion do not match."
+        )
+    if required and if_match_version is None and expected_version is None:
+        raise PreconditionRequiredError(current_version=current_version)
     if if_match_version is not None and current_version != if_match_version:
         raise VersionConflictError(
             f"If-Match precondition failed: expected version {if_match_version}, current version is {current_version}.",
@@ -347,6 +359,20 @@ def check_version_precondition(
             current_version=current_version,
             via_if_match=False,
         )
+    return current_version
+
+
+def ensure_version_bumped(db: Session, row: Any, *, baseline_version: int) -> None:
+    """
+    Ensure PostgreSQL's BEFORE UPDATE trigger increments row.version and updated_at once
+    when only child tables/relations changed in the active transaction.
+    """
+    db.flush()
+    db.refresh(row)
+    if getattr(row, "version", baseline_version) <= baseline_version:
+        row.updated_at = datetime.now(timezone.utc)
+        db.flush()
+        db.refresh(row)
 
 
 def record_activity(

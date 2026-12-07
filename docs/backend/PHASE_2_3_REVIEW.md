@@ -51,3 +51,5 @@ Phase 2.3 designs, implements, integrates internally, and verifies the complete 
 ---
 
 **SIRIUSOS PHASE 2.3 — COMPLETE REST API ENGINEERING VERIFIED — AWAITING PRODUCT OWNER APPROVAL**
+
+> **Phase 2.3.1 Hardening Addendum:** Security, concurrency, sanitization, repository exclusion, and regression verification deltas are documented in [PHASE_2_3_1_REVIEW.md](file:///C:/SiriusOS/docs/backend/PHASE_2_3_1_REVIEW.md) and [REPOSITORY_SECURITY.md](file:///C:/SiriusOS/docs/backend/REPOSITORY_SECURITY.md).

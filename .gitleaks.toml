@@ -1,0 +1,26 @@
+title = "SiriusOS Repository Secret-Scanning Policy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exclude intentionally gitignored local runtime secret/PG storage and third-party dependency directories during working-tree dir scans"
+paths = [
+  '''(?:^|/)\.venv/''',
+  '''(?:^|/)backend/\.venv/''',
+  '''(?:^|/)node_modules/''',
+  '''(?:^|/)dist/''',
+  '''(?:^|/)\.local/''',
+  '''(?:^|/)playwright-report/''',
+  '''(?:^|/)test-results/''',
+]
+
+[[allowlists]]
+description = "Narrowly allowlist documented synthetic test credentials in backend rate-limit & prod-config validator tests"
+paths = [
+  '''(?:^|/)backend/tests/test_auth_rate_limits_csrf_cors_and_logging\.py$''',
+]
+regexes = [
+  '''distributed-wrong-guess-2026''',
+  '''placeholder-secret-0123456789abcdef012345''',
+]

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
     PaginationParams,
+    PreBodyGuardedRoute,
     format_etag,
     get_if_match_version,
     get_pagination_params,
@@ -27,7 +28,7 @@ from app.schemas.execution import (
     ProjectUpdate,
 )
 
-router = APIRouter(prefix="/projects", tags=["projects"])
+router = APIRouter(prefix="/projects", tags=["projects"], route_class=PreBodyGuardedRoute)
 
 
 @router.get("", response_model=PaginatedResponse[ProjectRead], response_model_by_alias=True)
@@ -122,10 +123,18 @@ def update_project_endpoint(
 )
 def soft_delete_project_endpoint(
     project_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        return execution_service.soft_delete_project(db, project_id)
+        item = execution_service.soft_delete_project(
+            db,
+            project_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.post(
@@ -139,10 +148,16 @@ def add_project_milestone_endpoint(
     project_id: uuid.UUID,
     payload: MilestoneInput,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.add_project_milestone(db, project_id, payload)
+        item = execution_service.add_project_milestone(
+            db,
+            project_id,
+            payload,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -158,10 +173,17 @@ def update_project_milestone_endpoint(
     milestone_id: uuid.UUID,
     payload: MilestoneUpdate,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.update_project_milestone(db, project_id, milestone_id, payload)
+        item = execution_service.update_project_milestone(
+            db,
+            project_id,
+            milestone_id,
+            payload,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -176,10 +198,16 @@ def delete_project_milestone_endpoint(
     project_id: uuid.UUID,
     milestone_id: uuid.UUID,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.delete_project_milestone(db, project_id, milestone_id)
+        item = execution_service.delete_project_milestone(
+            db,
+            project_id,
+            milestone_id,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -195,10 +223,16 @@ def add_project_log_endpoint(
     project_id: uuid.UUID,
     payload: ProjectLogCreate,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.add_project_log(db, project_id, payload)
+        item = execution_service.add_project_log(
+            db,
+            project_id,
+            payload,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -213,10 +247,16 @@ def delete_project_log_endpoint(
     project_id: uuid.UUID,
     log_id: uuid.UUID,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.delete_project_log(db, project_id, log_id)
+        item = execution_service.delete_project_log(
+            db,
+            project_id,
+            log_id,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -232,10 +272,16 @@ def add_project_experiment_endpoint(
     project_id: uuid.UUID,
     payload: ProjectExperimentCreate,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.add_project_experiment(db, project_id, payload)
+        item = execution_service.add_project_experiment(
+            db,
+            project_id,
+            payload,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -251,10 +297,17 @@ def update_project_experiment_endpoint(
     experiment_id: uuid.UUID,
     payload: ProjectExperimentUpdate,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.update_project_experiment(db, project_id, experiment_id, payload)
+        item = execution_service.update_project_experiment(
+            db,
+            project_id,
+            experiment_id,
+            payload,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item
 
@@ -269,9 +322,15 @@ def delete_project_experiment_endpoint(
     project_id: uuid.UUID,
     experiment_id: uuid.UUID,
     response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> ProjectRead:
     with transaction_scope(session_factory) as db:
-        item = execution_service.delete_project_experiment(db, project_id, experiment_id)
+        item = execution_service.delete_project_experiment(
+            db,
+            project_id,
+            experiment_id,
+            if_match_version=if_match_version,
+        )
     response.headers["ETag"] = format_etag(item.version)
     return item

@@ -40,3 +40,10 @@ npm run dev
 ```
 
 _Credentials remain externalized inside `siriusos.env` (untracked) and `AppSecuritySettings` environment variables; never place database credentials or bootstrap tokens into source files or command history._
+
+## Phase 2.3.1 Frontend Integration & Client Hardening
+
+- **Precondition Protocol (`428` / `412` / `409` / `422`):** Versioned `PATCH`, `PUT`, `DELETE`, and restore endpoints return `ETag` headers and require either `If-Match: "<version>"` or `expectedVersion` (not contradictory values); omitting both yields HTTP `428` (`PreconditionRequiredError`).
+- **Fail-Safe Logout & Cross-Tab Sync ([useAuthStore.ts](file:///C:/SiriusOS/src/stores/useAuthStore.ts), [Router.tsx](file:///C:/SiriusOS/src/app/Router.tsx), [LoginPage.tsx](file:///C:/SiriusOS/src/features/auth/LoginPage.tsx)):** `logout()` locks local state immediately, invokes `useFocusStore.getState().reset()`, retries CSRF fetch once on revocation failure, sets `logoutRevocationPending` with background `retryServerLogout()` recovery, clears expiry timers cleanly, and synchronizes session/lock transitions via `BroadcastChannel('siriusos.auth')` without broadcasting secrets.
+- **PDF Viewer Hardening ([PdfViewerModal.tsx](file:///C:/SiriusOS/src/features/library/PdfViewerModal.tsx)):** Sets `enableXfa: false`, `useWorkerFetch: false`, and `maxImageSize: 16 * 1024 * 1024` alongside strict local `ArrayBuffer` loading while preserving client-side rendering (`pdfjs-dist@5.7.284`, where `isEvalSupported` was removed upstream).
+- **Rich Text & Custom DB Semantics:** `<details open><summary>`, constrained `<img>` tags, and safe MathML subtrees round-trip consistently through backend [html_sanitizer.py](file:///C:/SiriusOS/backend/app/domains/html_sanitizer.py) and frontend [sanitize.ts](file:///C:/SiriusOS/src/utils/sanitize.ts); `CustomDatabaseProperty` updates preserve intentionally cleared `options: []` via `options is not None`.

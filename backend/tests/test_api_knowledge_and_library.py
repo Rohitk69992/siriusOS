@@ -71,7 +71,7 @@ async def test_workflow_a_vault_collections_tags_and_inbox(
         r_cycle = await client.patch(
             f"/api/v1/collections/{col_root['id']}",
             json={"parentId": col_child["id"]},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": f'"{col_root["version"]}"'},
         )
         assert r_cycle.status_code == 422
 
@@ -285,7 +285,7 @@ async def test_workflow_b_notes_graph_revisions_and_library_metadata(
         att_patch = await client.patch(
             f"/api/v1/attachments/{att_id}",
             json={"lastReadPage": 12, "totalPages": 40, "favorite": True},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": '"1"'},
         )
         assert att_patch.status_code == 200
         assert att_patch.json()["readingProgressPct"] == 30.0
@@ -327,8 +327,16 @@ async def test_knowledge_concurrency_races(
         c_a = (await client.post("/api/v1/collections", json={"name": "Col A"}, headers=hdrs)).json()
         c_b = (await client.post("/api/v1/collections", json={"name": "Col B"}, headers=hdrs)).json()
         c1, c2 = await asyncio.gather(
-            client.patch(f"/api/v1/collections/{c_a['id']}", json={"parentId": c_b["id"]}, headers=hdrs),
-            client.patch(f"/api/v1/collections/{c_b['id']}", json={"parentId": c_a["id"]}, headers=hdrs),
+            client.patch(
+                f"/api/v1/collections/{c_a['id']}",
+                json={"parentId": c_b["id"]},
+                headers={**hdrs, "If-Match": f'"{c_a["version"]}"'},
+            ),
+            client.patch(
+                f"/api/v1/collections/{c_b['id']}",
+                json={"parentId": c_a["id"]},
+                headers={**hdrs, "If-Match": f'"{c_b["version"]}"'},
+            ),
         )
         assert sorted([c1.status_code, c2.status_code]) == [200, 422]
 

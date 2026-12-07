@@ -138,7 +138,7 @@ async def test_workflow_c_tasks_recurrence_and_projects(
             await client.patch(
                 f"/api/v1/projects/{proj['id']}",
                 json={"progressMode": "milestones"},
-                headers={**hdrs, "If-Match": '"1"'},
+                headers={**hdrs, "If-Match": f'"{exp_added["version"]}"'},
             )
         ).json()
         assert switched["progressPct"] == 100
@@ -177,8 +177,16 @@ async def test_workflow_c_tasks_recurrence_and_projects(
         ta = (await client.post("/api/v1/tasks", json={"title": "Task A"}, headers=hdrs)).json()
         tb = (await client.post("/api/v1/tasks", json={"title": "Task B"}, headers=hdrs)).json()
         r_da, r_db = await asyncio.gather(
-            client.patch(f"/api/v1/tasks/{ta['id']}", json={"dependencyIds": [tb["id"]]}, headers=hdrs),
-            client.patch(f"/api/v1/tasks/{tb['id']}", json={"dependencyIds": [ta["id"]]}, headers=hdrs),
+            client.patch(
+                f"/api/v1/tasks/{ta['id']}",
+                json={"dependencyIds": [tb["id"]]},
+                headers={**hdrs, "If-Match": f'"{ta["version"]}"'},
+            ),
+            client.patch(
+                f"/api/v1/tasks/{tb['id']}",
+                json={"dependencyIds": [ta["id"]]},
+                headers={**hdrs, "If-Match": f'"{tb["version"]}"'},
+            ),
         )
         assert sorted([r_da.status_code, r_db.status_code]) == [200, 422]
 
@@ -225,7 +233,7 @@ async def test_workflow_f_goals_calendar_agenda_and_focus(
         r_gcycle = await client.patch(
             f"/api/v1/goals/{g_parent['id']}",
             json={"parentGoalId": g_child["id"]},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": f'"{g_parent["version"]}"'},
         )
         assert r_gcycle.status_code == 422
 

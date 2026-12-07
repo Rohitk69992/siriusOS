@@ -14,6 +14,7 @@ from app.core.exceptions import DomainConflictError, DomainValidationError, Enti
 from app.domains.relationships import ensure_target_exists_and_active
 from app.domains.shared import (
     check_version_precondition,
+    ensure_version_bumped,
     map_integrity_error,
     parse_date_only,
     record_activity,
@@ -132,7 +133,7 @@ def _build_cell_slots(
         trimmed = raw_val.strip()
         if not trimmed:
             return None
-        if options and trimmed not in options:
+        if options is not None and trimmed not in options:
             raise DomainValidationError(
                 f"Invalid option '{trimmed}' for property '{prop_label}'. Allowed options: {', '.join(options)}."
             )
@@ -146,7 +147,7 @@ def _build_cell_slots(
         for item in raw_val:
             s = item.strip()
             if s and s not in seen:
-                if options and s not in options:
+                if options is not None and s not in options:
                     raise DomainValidationError(
                         f"Invalid option '{s}' for property '{prop_label}'. Allowed options: {', '.join(options)}."
                     )
@@ -312,6 +313,7 @@ def _hydrate_records(
             id=r.id,
             values=cells_by_rec[r.id],
             sort_order=r.sort_order,
+            version=r.version,
             created_at=r.created_at,
             updated_at=r.updated_at,
         )
@@ -761,6 +763,7 @@ def update_database(
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
     )
+    baseline_version = row.version
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
@@ -819,15 +822,19 @@ def update_database(
             )
 
     try:
-        db.flush()
+        ensure_version_bumped(db, row, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
 
-    db.refresh(row)
     return _hydrate_database_detail(db, row)
 
 
-def soft_delete_database(db: Session, database_id: uuid.UUID) -> CustomDatabaseRead:
+def soft_delete_database(
+    db: Session,
+    database_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> CustomDatabaseRead:
     row = db.scalar(
         select(CustomDatabase)
         .where(CustomDatabase.id == database_id, CustomDatabase.deleted_at.is_(None))
@@ -835,6 +842,11 @@ def soft_delete_database(db: Session, database_id: uuid.UUID) -> CustomDatabaseR
     )
     if row is None:
         raise EntityNotFoundError("Custom database not found.")
+    check_version_precondition(
+        current_version=row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(
         db,
@@ -863,9 +875,19 @@ def _lock_active_database(db: Session, database_id: uuid.UUID) -> CustomDatabase
 
 
 def add_database_property(
-    db: Session, database_id: uuid.UUID, payload: DatabasePropertyInput
+    db: Session,
+    database_id: uuid.UUID,
+    payload: DatabasePropertyInput,
+    *,
+    if_match_version: int | None = None,
 ) -> DatabasePropertyRead:
-    _lock_active_database(db, database_id)
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     pkey = (payload.id or f"col-{uuid.uuid4().hex[:8]}").strip()
     if not pkey:
         raise DomainValidationError("Property key cannot be empty.")
@@ -898,14 +920,25 @@ def add_database_property(
         sort_order=payload.sort_order if payload.sort_order is not None else int(max_ord or -1) + 1,
     )
     db.add(prop)
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return _to_prop_read(prop)
 
 
 def update_database_property(
-    db: Session, database_id: uuid.UUID, property_key: str, payload: DatabasePropertyUpdate
+    db: Session,
+    database_id: uuid.UUID,
+    property_key: str,
+    payload: DatabasePropertyUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> DatabasePropertyRead:
-    _lock_active_database(db, database_id)
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     prop = db.scalar(
         select(CustomDatabaseProperty)
         .where(
@@ -947,15 +980,25 @@ def update_database_property(
         new_relation_target=target_rel,
         conversion_policy=payload.conversion_policy,
     )
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     db.refresh(prop)
     return _to_prop_read(prop)
 
 
 def reorder_database_properties(
-    db: Session, database_id: uuid.UUID, payload: DatabasePropertyReorderRequest
+    db: Session,
+    database_id: uuid.UUID,
+    payload: DatabasePropertyReorderRequest,
+    *,
+    if_match_version: int | None = None,
 ) -> list[DatabasePropertyRead]:
-    _lock_active_database(db, database_id)
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     props = list(
         db.scalars(
             select(CustomDatabaseProperty)
@@ -978,12 +1021,24 @@ def reorder_database_properties(
             ordered.append(p)
     for idx, p in enumerate(ordered):
         p.sort_order = idx
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return [_to_prop_read(p) for p in ordered]
 
 
-def delete_database_property(db: Session, database_id: uuid.UUID, property_key: str) -> str:
-    _lock_active_database(db, database_id)
+def delete_database_property(
+    db: Session,
+    database_id: uuid.UUID,
+    property_key: str,
+    *,
+    if_match_version: int | None = None,
+) -> str:
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     prop = db.scalar(
         select(CustomDatabaseProperty)
         .where(
@@ -1002,7 +1057,7 @@ def delete_database_property(db: Session, database_id: uuid.UUID, property_key: 
         if v.sort_by_property_key == property_key:
             v.sort_by_property_key = None
     db.delete(prop)
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return property_key
 
 
@@ -1116,7 +1171,12 @@ def create_database_record(
 
 
 def update_database_record(
-    db: Session, database_id: uuid.UUID, record_id: uuid.UUID, payload: DatabaseRecordUpdate
+    db: Session,
+    database_id: uuid.UUID,
+    record_id: uuid.UUID,
+    payload: DatabaseRecordUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> DatabaseRecordRead:
     _lock_active_database(db, database_id)
     rec = db.scalar(
@@ -1126,6 +1186,12 @@ def update_database_record(
     )
     if rec is None:
         raise EntityNotFoundError("Custom database record not found.")
+    check_version_precondition(
+        current_version=rec.version,
+        expected_version=payload.expected_version,
+        if_match_version=if_match_version,
+    )
+    baseline_version = rec.version
 
     props = list(
         db.scalars(
@@ -1176,10 +1242,9 @@ def update_database_record(
 
     rec.updated_at = datetime.now(timezone.utc)
     try:
-        db.flush()
+        ensure_version_bumped(db, rec, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(rec)
     return _hydrate_records(db, database_id=database_id, props=props, records=[rec])[0]
 
 
@@ -1189,6 +1254,9 @@ def update_database_cell(
     record_id: uuid.UUID,
     property_key: str,
     value: Any,
+    *,
+    expected_version: int | None = None,
+    if_match_version: int | None = None,
 ) -> DatabaseRecordRead:
     _lock_active_database(db, database_id)
     rec = db.scalar(
@@ -1198,6 +1266,12 @@ def update_database_cell(
     )
     if rec is None:
         raise EntityNotFoundError("Custom database record not found.")
+    check_version_precondition(
+        current_version=rec.version,
+        expected_version=expected_version,
+        if_match_version=if_match_version,
+    )
+    baseline_version = rec.version
     props = list(
         db.scalars(
             select(CustomDatabaseProperty)
@@ -1235,10 +1309,9 @@ def update_database_cell(
         )
     rec.updated_at = datetime.now(timezone.utc)
     try:
-        db.flush()
+        ensure_version_bumped(db, rec, baseline_version=baseline_version)
     except IntegrityError as exc:
         raise map_integrity_error(exc) from exc
-    db.refresh(rec)
     return _hydrate_records(db, database_id=database_id, props=props, records=[rec])[0]
 
 
@@ -1299,7 +1372,13 @@ def duplicate_database_record(
     return _hydrate_records(db, database_id=database_id, props=props, records=[copy_rec])[0]
 
 
-def delete_database_record(db: Session, database_id: uuid.UUID, record_id: uuid.UUID) -> uuid.UUID:
+def delete_database_record(
+    db: Session,
+    database_id: uuid.UUID,
+    record_id: uuid.UUID,
+    *,
+    if_match_version: int | None = None,
+) -> uuid.UUID:
     _lock_active_database(db, database_id)
     rec = db.scalar(
         select(CustomDatabaseRecord)
@@ -1308,15 +1387,30 @@ def delete_database_record(db: Session, database_id: uuid.UUID, record_id: uuid.
     )
     if rec is None:
         raise EntityNotFoundError("Custom database record not found.")
+    check_version_precondition(
+        current_version=rec.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
     db.delete(rec)
     db.flush()
     return record_id
 
 
 def add_database_view(
-    db: Session, database_id: uuid.UUID, payload: DatabaseViewInput
+    db: Session,
+    database_id: uuid.UUID,
+    payload: DatabaseViewInput,
+    *,
+    if_match_version: int | None = None,
 ) -> DatabaseViewRead:
-    _lock_active_database(db, database_id)
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     vkey = (payload.id or f"v-{uuid.uuid4().hex[:8]}").strip()
     existing = db.scalar(
         select(CustomDatabaseView.id).where(
@@ -1353,14 +1447,25 @@ def add_database_view(
         sort_order=payload.sort_order if payload.sort_order is not None else int(max_ord or -1) + 1,
     )
     db.add(v)
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return _to_view_read(v)
 
 
 def update_database_view(
-    db: Session, database_id: uuid.UUID, view_key: str, payload: DatabaseViewUpdate
+    db: Session,
+    database_id: uuid.UUID,
+    view_key: str,
+    payload: DatabaseViewUpdate,
+    *,
+    if_match_version: int | None = None,
 ) -> DatabaseViewRead:
-    _lock_active_database(db, database_id)
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     v = db.scalar(
         select(CustomDatabaseView)
         .where(CustomDatabaseView.database_id == database_id, CustomDatabaseView.view_key == view_key)
@@ -1394,12 +1499,24 @@ def update_database_view(
         group_by=v.group_by_property_key,
         sort_by=v.sort_by_property_key,
     )
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return _to_view_read(v)
 
 
-def delete_database_view(db: Session, database_id: uuid.UUID, view_key: str) -> str:
-    _lock_active_database(db, database_id)
+def delete_database_view(
+    db: Session,
+    database_id: uuid.UUID,
+    view_key: str,
+    *,
+    if_match_version: int | None = None,
+) -> str:
+    db_row = _lock_active_database(db, database_id)
+    check_version_precondition(
+        current_version=db_row.version,
+        if_match_version=if_match_version,
+        required=False,
+    )
+    baseline_version = db_row.version
     v = db.scalar(
         select(CustomDatabaseView)
         .where(CustomDatabaseView.database_id == database_id, CustomDatabaseView.view_key == view_key)
@@ -1408,5 +1525,5 @@ def delete_database_view(db: Session, database_id: uuid.UUID, view_key: str) -> 
     if v is None:
         raise EntityNotFoundError("Custom database view not found.")
     db.delete(v)
-    db.flush()
+    ensure_version_bumped(db, db_row, baseline_version=baseline_version)
     return view_key

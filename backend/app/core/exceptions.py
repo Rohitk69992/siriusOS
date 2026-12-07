@@ -3,7 +3,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from typing import Any
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException as FastAPIHTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -134,6 +134,25 @@ class DomainConflictError(AppSecurityError):
     detail = "Operation conflicts with current resource state."
 
 
+class PreconditionRequiredError(AppSecurityError):
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+    error_code = "precondition_required"
+    detail = (
+        "Optimistic concurrency precondition required. Provide an If-Match ETag header "
+        "or expectedVersion matching the current record version."
+    )
+
+    def __init__(
+        self,
+        detail: str | None = None,
+        *,
+        current_version: int | None = None,
+    ) -> None:
+        headers = {"ETag": f'"{current_version}"'} if current_version is not None else None
+        extra = {"currentVersion": current_version} if current_version is not None else None
+        super().__init__(detail or self.detail, headers=headers, extra=extra)
+
+
 class VersionConflictError(AppSecurityError):
     status_code = status.HTTP_409_CONFLICT
     error_code = "version_conflict"
@@ -152,6 +171,19 @@ class VersionConflictError(AppSecurityError):
         headers = {"ETag": f'"{current_version}"'} if current_version is not None else None
         extra = {"currentVersion": current_version} if current_version is not None else None
         super().__init__(detail or self.detail, headers=headers, extra=extra)
+
+
+class PayloadTooLargeHttpError(FastAPIHTTPException):
+    """HTTPException subclass preserved across FastAPI body parsing -> RFC 9457 413."""
+
+    def __init__(
+        self,
+        detail: str = "Request payload exceeds maximum permitted size.",
+    ) -> None:
+        super().__init__(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=detail,
+        )
 
 
 class DeferredFeatureError(AppSecurityError):
@@ -230,10 +262,15 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = (
+            "payload_too_large"
+            if exc.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+            else "http_error"
+        )
         return build_error_json_response(
             request,
             status_code=exc.status_code,
-            code="http_error",
+            code=code,
             detail=str(exc.detail) if exc.status_code < 500 else "Internal server error.",
             headers=dict(exc.headers) if exc.headers else None,
         )

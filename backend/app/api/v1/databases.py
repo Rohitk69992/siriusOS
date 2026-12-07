@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.deps import (
+    PreBodyGuardedRoute,
     PaginationParams,
     format_etag,
     get_if_match_version,
@@ -34,7 +35,7 @@ from app.schemas.learning_databases import (
     DatabaseViewUpdate,
 )
 
-router = APIRouter(prefix="/databases", tags=["databases"])
+router = APIRouter(prefix="/databases", tags=["databases"], route_class=PreBodyGuardedRoute)
 
 
 class KeyDeleteResponse(CamelResponseModel):
@@ -130,10 +131,18 @@ def update_database_endpoint(
 )
 def soft_delete_database_endpoint(
     database_id: uuid.UUID,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> CustomDatabaseRead:
     with transaction_scope(session_factory) as db:
-        return database_service.soft_delete_database(db, database_id)
+        item = database_service.soft_delete_database(
+            db,
+            database_id,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.post(
@@ -146,10 +155,16 @@ def soft_delete_database_endpoint(
 def add_database_property_endpoint(
     database_id: uuid.UUID,
     payload: DatabasePropertyInput,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabasePropertyRead:
     with transaction_scope(session_factory) as db:
-        return database_service.add_database_property(db, database_id, payload)
+        return database_service.add_database_property(
+            db,
+            database_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.post(
@@ -161,10 +176,16 @@ def add_database_property_endpoint(
 def reorder_database_properties_endpoint(
     database_id: uuid.UUID,
     payload: DatabasePropertyReorderRequest,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> list[DatabasePropertyRead]:
     with transaction_scope(session_factory) as db:
-        return database_service.reorder_database_properties(db, database_id, payload)
+        return database_service.reorder_database_properties(
+            db,
+            database_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.patch(
@@ -177,10 +198,17 @@ def update_database_property_endpoint(
     database_id: uuid.UUID,
     property_key: str,
     payload: DatabasePropertyUpdate,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabasePropertyRead:
     with transaction_scope(session_factory) as db:
-        return database_service.update_database_property(db, database_id, property_key, payload)
+        return database_service.update_database_property(
+            db,
+            database_id,
+            property_key,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.delete(
@@ -192,10 +220,16 @@ def update_database_property_endpoint(
 def delete_database_property_endpoint(
     database_id: uuid.UUID,
     property_key: str,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> KeyDeleteResponse:
     with transaction_scope(session_factory) as db:
-        key = database_service.delete_database_property(db, database_id, property_key)
+        key = database_service.delete_database_property(
+            db,
+            database_id,
+            property_key,
+            if_match_version=if_match_version,
+        )
     return KeyDeleteResponse(id=key, deleted=True)
 
 
@@ -237,10 +271,13 @@ def list_database_records_endpoint(
 def create_database_record_endpoint(
     database_id: uuid.UUID,
     payload: DatabaseRecordCreate,
+    response: Response,
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseRecordRead:
     with transaction_scope(session_factory) as db:
-        return database_service.create_database_record(db, database_id, payload)
+        item = database_service.create_database_record(db, database_id, payload)
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.patch(
@@ -253,10 +290,20 @@ def update_database_record_endpoint(
     database_id: uuid.UUID,
     record_id: uuid.UUID,
     payload: DatabaseRecordUpdate,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseRecordRead:
     with transaction_scope(session_factory) as db:
-        return database_service.update_database_record(db, database_id, record_id, payload)
+        item = database_service.update_database_record(
+            db,
+            database_id,
+            record_id,
+            payload,
+            if_match_version=if_match_version,
+        )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.put(
@@ -270,12 +317,22 @@ def update_database_cell_endpoint(
     record_id: uuid.UUID,
     property_key: str,
     payload: DatabaseCellUpdate,
+    response: Response,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseRecordRead:
     with transaction_scope(session_factory) as db:
-        return database_service.update_database_cell(
-            db, database_id, record_id, property_key, payload.value
+        item = database_service.update_database_cell(
+            db,
+            database_id,
+            record_id,
+            property_key,
+            payload.value,
+            expected_version=payload.expected_version,
+            if_match_version=if_match_version,
         )
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.post(
@@ -288,10 +345,13 @@ def update_database_cell_endpoint(
 def duplicate_database_record_endpoint(
     database_id: uuid.UUID,
     record_id: uuid.UUID,
+    response: Response,
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseRecordRead:
     with transaction_scope(session_factory) as db:
-        return database_service.duplicate_database_record(db, database_id, record_id)
+        item = database_service.duplicate_database_record(db, database_id, record_id)
+    response.headers["ETag"] = format_etag(item.version)
+    return item
 
 
 @router.delete(
@@ -303,10 +363,16 @@ def duplicate_database_record_endpoint(
 def delete_database_record_endpoint(
     database_id: uuid.UUID,
     record_id: uuid.UUID,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> HardDeleteResponse:
     with transaction_scope(session_factory) as db:
-        deleted_id = database_service.delete_database_record(db, database_id, record_id)
+        deleted_id = database_service.delete_database_record(
+            db,
+            database_id,
+            record_id,
+            if_match_version=if_match_version,
+        )
     return HardDeleteResponse(id=deleted_id, deleted=True)
 
 
@@ -320,10 +386,16 @@ def delete_database_record_endpoint(
 def add_database_view_endpoint(
     database_id: uuid.UUID,
     payload: DatabaseViewInput,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseViewRead:
     with transaction_scope(session_factory) as db:
-        return database_service.add_database_view(db, database_id, payload)
+        return database_service.add_database_view(
+            db,
+            database_id,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.patch(
@@ -336,10 +408,17 @@ def update_database_view_endpoint(
     database_id: uuid.UUID,
     view_key: str,
     payload: DatabaseViewUpdate,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> DatabaseViewRead:
     with transaction_scope(session_factory) as db:
-        return database_service.update_database_view(db, database_id, view_key, payload)
+        return database_service.update_database_view(
+            db,
+            database_id,
+            view_key,
+            payload,
+            if_match_version=if_match_version,
+        )
 
 
 @router.delete(
@@ -351,8 +430,14 @@ def update_database_view_endpoint(
 def delete_database_view_endpoint(
     database_id: uuid.UUID,
     view_key: str,
+    if_match_version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> KeyDeleteResponse:
     with transaction_scope(session_factory) as db:
-        key = database_service.delete_database_view(db, database_id, view_key)
+        key = database_service.delete_database_view(
+            db,
+            database_id,
+            view_key,
+            if_match_version=if_match_version,
+        )
     return KeyDeleteResponse(id=key, deleted=True)
