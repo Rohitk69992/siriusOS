@@ -1,5 +1,11 @@
 # SiriusOS — Repository Secret Hygiene & Supply-Chain Security
 
+## Phase 2.4 update
+
+The current gate requires Gitleaks across all local refs and the public working tree. Synthetic canaries exercise the formerly excluded test path. Only the generic-api-key rule has the two path-and-value exceptions. Skip mode exits 2. See [current audit evidence](FILE_STORAGE_TESTING_REPORT.md).
+
+## Earlier design record
+
 ## 1. Public-Repository Security Baseline
 `Rohitk69992/siriusOS` must remain safe to audit as a public repository across all tracked files, branches, tags, and commit history. Repository policy and automation rules are defined in [AGENTS.md](file:///C:/SiriusOS/AGENTS.md) and enforced via [scripts/verify_repo_security.ps1](file:///C:/SiriusOS/scripts/verify_repo_security.ps1).
 

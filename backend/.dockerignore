@@ -34,3 +34,11 @@ credentials/
 *.sqlite3
 *.db
 *.tmp
+
+# Private document storage (directory-scoped)
+staging/
+objects/
+maintenance/
+**/siriusos-storage/
+*.part
+*.quarantine

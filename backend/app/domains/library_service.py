@@ -16,11 +16,13 @@ from app.domains.shared import (
     map_integrity_error,
     record_activity,
 )
-from app.models.library import Attachment, AttachmentTag
+from app.models.library import Attachment, AttachmentTag, FileObject, StorageQuarantineRecord, StorageUploadReservation
 from app.schemas.notes_library import (
     AttachmentMetadataUpdate,
     AttachmentRead,
+    AttachmentReadingProgressUpdate,
     AttachmentStatsResponse,
+    StorageUsageResponse,
 )
 
 
@@ -29,6 +31,11 @@ def _hydrate_attachments(db: Session, rows: list[Attachment]) -> list[Attachment
         return []
     ids = [a.id for a in rows]
     tag_map = fetch_tag_ids_map(db, join_model=AttachmentTag, fk_column_name="attachment_id", entity_ids=ids)
+    file_obj_ids = list({a.file_object_id for a in rows if a.file_object_id is not None})
+    obj_map: dict[uuid.UUID, FileObject] = {}
+    if file_obj_ids:
+        for obj in db.scalars(select(FileObject).where(FileObject.id.in_(file_obj_ids))).all():
+            obj_map[obj.id] = obj
     return [
         AttachmentRead(
             id=a.id,
@@ -47,6 +54,8 @@ def _hydrate_attachments(db: Session, rows: list[Attachment]) -> list[Attachment
             extracted_text_snippet=a.extracted_text_snippet,
             favorite=a.favorite,
             last_opened_at=a.last_opened_at,
+            integrity_status=obj_map[a.file_object_id].integrity_status if a.file_object_id in obj_map else None,
+            verified_page_count=obj_map[a.file_object_id].verified_page_count if a.file_object_id in obj_map else None,
             version=a.version,
             archived_at=a.archived_at,
             deleted_at=a.deleted_at,
@@ -194,7 +203,7 @@ def soft_delete_attachment(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
+        required=True,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved file to Trash", entity_type="attachment", entity_id=row.id, entity_title=row.name)
@@ -227,4 +236,136 @@ def get_attachment_stats(db: Session) -> AttachmentStatsResponse:
         total_trashed_files=int(trashed_count),
         total_size_bytes=int(total_bytes),
         counts_by_kind={str(k): int(v) for k, v in kind_rows},
+    )
+
+
+def update_attachment_reading_progress(
+    db: Session,
+    attachment_id: uuid.UUID,
+    payload: AttachmentReadingProgressUpdate,
+    *,
+    if_match_version: int | None = None,
+) -> AttachmentRead:
+    row = db.scalar(
+        select(Attachment).where(Attachment.id == attachment_id, Attachment.deleted_at.is_(None)).with_for_update()
+    )
+    if row is None:
+        raise EntityNotFoundError("Attachment metadata record not found.")
+    check_version_precondition(
+        current_version=row.version,
+        expected_version=payload.expected_version,
+        if_match_version=if_match_version,
+        required=True,
+    )
+    baseline_version = row.version
+
+    row.last_read_page = payload.last_read_page
+    if "total_pages" in payload.model_fields_set and payload.total_pages is not None:
+        row.total_pages = payload.total_pages
+    if row.total_pages is not None and row.last_read_page > row.total_pages:
+        raise DomainValidationError("lastReadPage cannot exceed totalPages.")
+
+    if "reading_progress_pct" in payload.model_fields_set and payload.reading_progress_pct is not None:
+        row.reading_progress_pct = Decimal(str(round(payload.reading_progress_pct, 2)))
+    elif row.total_pages is not None and row.total_pages > 0:
+        pct = min(100.0, max(0.0, round((row.last_read_page / row.total_pages) * 100.0, 2)))
+        row.reading_progress_pct = Decimal(str(pct))
+
+    row.last_opened_at = payload.last_opened_at or datetime.now(timezone.utc)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise map_integrity_error(exc) from exc
+    ensure_version_bumped(db, row, baseline_version=baseline_version)
+    return _hydrate_attachments(db, [row])[0]
+
+
+def get_storage_usage(db: Session, *, store: object) -> StorageUsageResponse:
+    from typing import Any
+
+    st: Any = store
+    now = datetime.now(timezone.utc)
+    active_att = int(
+        db.scalar(
+            select(func.count())
+            .select_from(Attachment)
+            .where(Attachment.deleted_at.is_(None), Attachment.archived_at.is_(None))
+        )
+        or 0
+    )
+    archived_att = int(
+        db.scalar(
+            select(func.count())
+            .select_from(Attachment)
+            .where(Attachment.deleted_at.is_(None), Attachment.archived_at.is_not(None))
+        )
+        or 0
+    )
+    trashed_att = int(
+        db.scalar(select(func.count()).select_from(Attachment).where(Attachment.deleted_at.is_not(None))) or 0
+    )
+
+    phys_count, phys_bytes = db.execute(select(func.count(), func.coalesce(func.sum(FileObject.byte_size), 0))).one()
+    logical_count, logical_bytes = db.execute(select(func.count(), func.coalesce(func.sum(Attachment.size_bytes), 0))).one()
+    orphaned_bytes = int(
+        db.scalar(
+            select(func.coalesce(func.sum(FileObject.byte_size), 0)).where(
+                FileObject.upload_status.in_(("orphaned", "pending_deletion"))
+            )
+        )
+        or 0
+    )
+    reserved_bytes = int(
+        db.scalar(
+            select(func.coalesce(func.sum(StorageUploadReservation.reserved_bytes), 0)).where(
+                StorageUploadReservation.status == "active",
+                StorageUploadReservation.expires_at >= now,
+            )
+        )
+        or 0
+    )
+    quarantined_objects = int(
+        db.scalar(
+            select(func.count())
+            .select_from(StorageQuarantineRecord)
+            .where(StorageQuarantineRecord.status == "quarantined")
+        )
+        or 0
+    )
+    status_counts = {
+        str(k): int(v)
+        for k, v in db.execute(select(FileObject.upload_status, func.count()).group_by(FileObject.upload_status)).all()
+    }
+
+    published_bytes = int(st.published_bytes())
+    staging_bytes = int(st.usage("staging"))
+    quarantine_bytes = int(st.usage("quarantine"))
+    disk_total, disk_free = st.disk_usage()
+    quota_bytes = int(st.cfg.storage_quota_bytes)
+    phys_bytes_int = int(phys_bytes or 0)
+    logical_bytes_int = int(logical_bytes or 0)
+
+    return StorageUsageResponse(
+        active_attachments=active_att,
+        archived_attachments=archived_att,
+        trashed_attachments=trashed_att,
+        physical_objects=int(phys_count or 0),
+        physical_bytes=phys_bytes_int,
+        published_bytes=published_bytes,
+        logical_attachments=int(logical_count or 0),
+        logical_bytes=logical_bytes_int,
+        orphaned_bytes=orphaned_bytes,
+        reserved_bytes=reserved_bytes,
+        staging_bytes=staging_bytes,
+        quarantine_bytes=quarantine_bytes,
+        quarantined_objects=quarantined_objects,
+        missing_objects=status_counts.get("missing", 0),
+        corrupted_objects=status_counts.get("corrupted", 0),
+        pending_objects=status_counts.get("pending", 0),
+        pending_deletion_objects=status_counts.get("pending_deletion", 0),
+        deduplication_savings_bytes=max(0, logical_bytes_int - phys_bytes_int),
+        quota_bytes=quota_bytes,
+        available_quota_bytes=max(0, quota_bytes - max(phys_bytes_int, published_bytes)),
+        disk_total_bytes=int(disk_total),
+        disk_free_bytes=int(disk_free),
     )

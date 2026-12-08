@@ -13,7 +13,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: process.env.SIRIUSOS_E2E_BACKEND === '1' ? 'http://127.0.0.1:8417' : 'http://127.0.0.1:8000',
         changeOrigin: false,
       },
     },

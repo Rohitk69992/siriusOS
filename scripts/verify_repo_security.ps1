@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-Repeatable repository security verification for SiriusOS (exclusions, tracked files, bundle leaks, secret scan).
+Mandatory pre-push repository security verification gate for SiriusOS (and optional diagnostic mode).
+Exits 0 ONLY when index hygiene, .gitignore rules, dist/ secret check, AND Gitleaks history+tree scans succeed.
 #>
 [CmdletBinding()]
 param(
+  [switch]$DiagnosticOnly,
   [switch]$SkipGitleaks
 )
 
@@ -13,8 +15,9 @@ Push-Location $RepoRoot
 try {
   Write-Host '== 1. Verifying ignored-but-tracked Git files =='
   $ignoredTracked = git ls-files -ci --exclude-standard
+  if ($LASTEXITCODE -ne 0) { throw 'Git inspection failed' }
   if ($ignoredTracked) {
-    throw "Found ignored files still tracked in Git index:`n$ignoredTracked"
+    throw "Found ignored files still tracked in Git index"
   }
   Write-Host 'PASS: 0 ignored files tracked in Git index.'
 
@@ -30,6 +33,8 @@ try {
     'backend/storage/files/sample.pdf',
     'backend/uploads/tmp/upload.bin',
     'backend/quarantine/suspect.bin',
+    'storage/staging/upload.part',
+    'storage/maintenance/report.json',
     'backups/siriusos-backup.zip',
     'exports/private-export.csv',
     'certs/private.pem',
@@ -43,7 +48,7 @@ try {
   )
   foreach ($sample in $mustIgnore) {
     $matched = git check-ignore $sample
-    if (-not $matched) {
+    if ($LASTEXITCODE -ne 0 -or -not $matched) {
       throw "Security policy failure: '$sample' is NOT ignored by .gitignore"
     }
   }
@@ -57,11 +62,15 @@ try {
     'docs/assets/screenshots/home.png',
     'backend/alembic/versions/20261206_0001_initial_siriusos_schema.py',
     'backend/app/main.py',
-    'src/app/App.tsx'
+    'backend/app/domains/storage.py',
+    'backend/app/cli/storage.py',
+    'src/app/App.tsx',
+    'src/services/fileStorage.ts',
+    'src/features/storage/StorageAndDataPage.tsx'
   )
   foreach ($safePath in $mustAllow) {
     git check-ignore -q $safePath
-    if ($LASTEXITCODE -eq 0) {
+    if ($LASTEXITCODE -ne 1) {
       throw "Overbroad exclusion detected: '$safePath' is unexpectedly ignored"
     }
   }
@@ -72,28 +81,53 @@ try {
     $hits = Get-ChildItem -Path (Join-Path $RepoRoot 'dist') -Recurse -File |
       Select-String -Pattern 'SIRIUSOS_DB_|SIRIUSOS_CSRF_SECRET_KEY|SIRIUSOS_TEST_DB_' -SimpleMatch:$false
     if ($hits) {
-      throw "Found backend environment secret identifier references inside dist/:`n$hits"
+      throw "Found backend environment secret identifier references inside dist/"
     }
     Write-Host 'PASS: Zero backend secret identifiers present in dist/.'
   }
 
-  if (-not $SkipGitleaks) {
-    $gl = (Get-Command gitleaks -ErrorAction SilentlyContinue).Source
-    if (-not $gl) {
-      $gl = Get-ChildItem -Path "$env:LOCALAPPDATA\Microsoft\WinGet" -Filter 'gitleaks.exe' -Recurse -ErrorAction SilentlyContinue |
-        Select-Object -First 1 -ExpandProperty FullName
-    }
-    if (-not $gl) {
-      Write-Warning 'Gitleaks binary not found; install Gitleaks.Gitleaks to execute full history & working-tree secret scans.'
-    } else {
-      Write-Host '== 5. Running Gitleaks redacted Git history & working-tree scan =='
-      & $gl git . --config .gitleaks.toml --redact --no-banner
-      if ($LASTEXITCODE -ne 0) { throw "Gitleaks git scan detected findings (exit $LASTEXITCODE)." }
-      & $gl dir . --config .gitleaks.toml --redact --no-banner
-      if ($LASTEXITCODE -ne 0) { throw "Gitleaks dir scan detected findings (exit $LASTEXITCODE)." }
-      Write-Host 'PASS: Gitleaks git history and directory scans clean.'
-    }
+  Write-Host '== 5. Executing mandatory Gitleaks history and public working-tree scan =='
+  if ($DiagnosticOnly -or $SkipGitleaks) {
+    Write-Warning 'INCOMPLETE: Gitleaks secret scan was skipped (diagnostic-only mode). Push is PROHIBITED.'
+    exit 2
   }
+
+  $glCmd = Get-Command gitleaks -CommandType Application -ErrorAction SilentlyContinue
+  if (-not $glCmd) {
+    Write-Error 'SECURITY GATE FAILED: gitleaks binary not found on PATH. Push is PROHIBITED.'
+    exit 1
+  }
+  $gl = $glCmd.Source
+  $version = (& $gl version 2>$null | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $version -notmatch '^8\.(2[5-9]|[3-9]\d)\.') {
+    Write-Error "SECURITY GATE FAILED: Unsupported or broken Gitleaks version '$version'. Push is PROHIBITED."
+    exit 1
+  }
+
+  $cfgPath = Join-Path $RepoRoot '.gitleaks.toml'
+  if (-not (Test-Path $cfgPath)) {
+    Write-Error 'SECURITY GATE FAILED: Missing .gitleaks.toml configuration.'
+    exit 1
+  }
+
+  & $gl git . --log-opts=--all --config $cfgPath --redact --no-banner
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "SECURITY GATE FAILED: Gitleaks Git history/refs scan exited with code $LASTEXITCODE."
+    exit 1
+  }
+
+  $pyCmd = Join-Path $RepoRoot 'backend\.venv\Scripts\python.exe'
+  if (-not (Test-Path $pyCmd)) {
+    $pyCmd = (Get-Command python -CommandType Application -ErrorAction Stop).Source
+  }
+  & $pyCmd (Join-Path $RepoRoot 'scripts\scan_public_tree.py') $gl
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "SECURITY GATE FAILED: Public working-tree Gitleaks scan exited with code $LASTEXITCODE."
+    exit 1
+  }
+
+  Write-Host "PASS: Gitleaks v$version scanned all local Git refs and public working files cleanly (0 leaks)."
+  exit 0
 }
 finally {
   Pop-Location

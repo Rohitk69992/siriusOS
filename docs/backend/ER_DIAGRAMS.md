@@ -1,5 +1,11 @@
 # SiriusOS — Entity-Relationship Diagrams (Phase 2.2.1)
 
+## Phase 2.4 update
+
+See the [physical and logical object diagram](FILE_STORAGE_ARCHITECTURE.md) and [publication states](FILE_LIFECYCLE_AND_RECOVERY.md). A reservation or quarantine entry can exist before any logical attachment.
+
+## Earlier design record
+
 All 54 physical PostgreSQL tables across 9 logical architecture diagrams verified against `alembic revision 0003`.
 
 ---

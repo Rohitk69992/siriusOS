@@ -11,6 +11,7 @@ from app.main import app
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOMAIN_TS_PATH = REPO_ROOT / "src" / "types" / "domain.ts"
 SETTINGS_TS_PATH = REPO_ROOT / "src" / "types" / "settings.ts"
+FILE_STORAGE_TS_PATH = REPO_ROOT / "src" / "services" / "fileStorage.ts"
 OPENAPI_JSON_PATH = REPO_ROOT / "docs" / "backend" / "openapi.v1.json"
 
 
@@ -46,6 +47,7 @@ def test_openapi_matches_exported_json_and_typescript_contracts() -> None:
 
     domain_ts = DOMAIN_TS_PATH.read_text(encoding="utf-8")
     settings_ts = SETTINGS_TS_PATH.read_text(encoding="utf-8")
+    file_storage_ts = FILE_STORAGE_TS_PATH.read_text(encoding="utf-8")
 
     # (OpenAPI Schema Name, TS source text, TS interface name, documented intentionally-different TS keys)
     contract_pairs: list[tuple[str, str, str, set[str]]] = [
@@ -79,6 +81,7 @@ def test_openapi_matches_exported_json_and_typescript_contracts() -> None:
         ("SavedCustomViewRead", domain_ts, "SavedCustomView", set()),
         ("WorkspacePreferencesRead", settings_ts, "WorkspacePreferences", set()),
         ("BoundedSnapshotResponse", domain_ts, "WorkspaceSnapshot", set()),
+        ("StorageUsageResponse", file_storage_ts, "StorageUsage", set()),
     ]
 
     for openapi_name, ts_text, ts_iface, documented_deltas in contract_pairs:

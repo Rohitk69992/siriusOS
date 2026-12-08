@@ -209,8 +209,26 @@ class AppSecuritySettings(BaseSettings):
     max_auth_request_bytes: int = Field(default=8192, ge=1024, le=65536)
     max_api_request_bytes: int = Field(default=2 * 1024 * 1024, ge=65536, le=16 * 1024 * 1024)
     max_import_request_bytes: int = Field(default=10 * 1024 * 1024, ge=65536, le=32 * 1024 * 1024)
+    storage_root: Path | None = None
+    storage_staging_root: Path | None = None
+    storage_quarantine_root: Path | None = None
+    storage_quota_bytes: int = Field(default=10 * 1024**3, gt=0)
+    storage_free_bytes: int = Field(default=256 * 1024**2, ge=0)
+    storage_max_file_bytes: int = Field(default=50 * 1024**2, gt=0, le=256 * 1024**2)
+    storage_staging_max_bytes: int = Field(default=256 * 1024**2, gt=0)
+    storage_quarantine_max_bytes: int = Field(default=128 * 1024**2, ge=0)
+    storage_quarantine_retention_hours: int = Field(default=168, ge=1, le=2160)
+    storage_quarantine_enabled: bool = True
+    storage_verify_on_full_download: bool = True
+    storage_slots: int = Field(default=2, ge=1, le=16)
+    storage_read_slots: int = Field(default=16, ge=1, le=128)
+    storage_timeout_seconds: int = Field(default=120, ge=1, le=3600)
+    storage_retention_hours: int = Field(default=24, ge=1)
+    storage_reservation_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    storage_max_multipart_fields: int = Field(default=6, ge=1, le=20)
+    storage_types: str = "pdf,png,jpg,jpeg,txt,md"
     max_upload_request_bytes: int = Field(
-        default=50 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
+        default=51 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
     )
     max_json_nesting_depth: int = Field(default=32, ge=8, le=128)
     idempotency_ttl_hours: int = Field(default=24, ge=1, le=168)
@@ -344,7 +362,44 @@ class AppSecuritySettings(BaseSettings):
         if self.resolved_preauth_cookie_name.startswith("__Host-") and not self.resolved_cookie_secure:
             raise ValueError("__Host- preauth CSRF cookie requires Secure=True.")
 
+        supported_types = {"pdf", "png", "jpg", "jpeg", "txt", "md"}
+        parsed_types = [t.strip().lower() for t in self.storage_types.split(",") if t.strip()]
+        if not parsed_types:
+            raise ValueError("storage_types must contain at least one allowed extension.")
+        unsupported = sorted(set(parsed_types) - supported_types)
+        if unsupported:
+            raise ValueError(f"Unsupported storage_types entries: {', '.join(unsupported)}")
+
+        repo_resolved = _REPO_ROOT.resolve()
+        for field_name in ("storage_root", "storage_staging_root", "storage_quarantine_root"):
+            raw_path: Path | None = getattr(self, field_name)
+            if raw_path is None:
+                continue
+            if ".." in raw_path.parts:
+                raise ValueError(f"{field_name} must not contain parent-traversal ('..') segments.")
+            if not raw_path.is_absolute():
+                raise ValueError(f"{field_name} must be an absolute path outside the repository.")
+            if raw_path.resolve(strict=False).is_relative_to(repo_resolved):
+                raise ValueError(f"{field_name} must not reside inside the Git repository tree.")
+
+        if self.environment == "production":
+            if self.storage_max_file_bytes > self.max_upload_request_bytes:
+                raise ValueError("Production storage_max_file_bytes must be <= max_upload_request_bytes.")
+            if self.storage_max_file_bytes > self.storage_quota_bytes:
+                raise ValueError("Production storage_max_file_bytes must be <= storage_quota_bytes.")
+            if self.storage_max_file_bytes > self.storage_staging_max_bytes:
+                raise ValueError("Production storage_max_file_bytes must be <= storage_staging_max_bytes.")
+
         return self
+
+    @property
+    def allowed_storage_extensions(self) -> tuple[str, ...]:
+        seen: list[str] = []
+        for raw in self.storage_types.split(","):
+            norm = raw.strip().lower().lstrip(".")
+            if norm and norm not in seen:
+                seen.append(norm)
+        return tuple(seen)
 
     @property
     def resolved_cookie_secure(self) -> bool:

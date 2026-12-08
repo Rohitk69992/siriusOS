@@ -350,9 +350,9 @@ async def test_route_method_head_trailing_slash_and_streaming_body_limits(
         assert auth_oversize.headers.get("x-content-type-options") == "nosniff"
         assert auth_oversize.headers.get("cache-control") == "no-store"
 
-        # 6) Future upload route respects max_upload_request_bytes boundary while staying deferred (501)
-        up_501 = await client.post("/api/v1/attachments/upload", json={}, headers=hdrs)
-        assert up_501.status_code == 501
+        # 6) Upload rejects JSON and respects the request limit
+        up_415 = await client.post("/api/v1/attachments/upload", json={}, headers=hdrs)
+        assert up_415.status_code == 415
 
         # 7) Excessive JSON nesting depth rejected cleanly with 422
         nested: dict[str, object] = {"leaf": 1}

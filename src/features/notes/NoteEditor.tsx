@@ -136,7 +136,7 @@ export function NoteEditor({
       TableKit.configure({ table: { resizable: false } }),
       Image,
       Mathematics.configure({
-        katexOptions: { throwOnError: false },
+        katexOptions: { throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 },
       }),
       WikiCapableLink.configure({
         openOnClick: false,

@@ -91,6 +91,23 @@ export interface AuthState {
   clearError: () => void;
 }
 
+const LOGOUT_INTENT = 'siriusos.logoutPending';
+function pendingLogout() {
+  try {
+    return localStorage.getItem(LOGOUT_INTENT) === '1';
+  } catch {
+    return false;
+  }
+}
+function markLogout(pending: boolean) {
+  try {
+    if (pending) localStorage.setItem(LOGOUT_INTENT, '1');
+    else localStorage.removeItem(LOGOUT_INTENT);
+  } catch {
+    /* Keep in-memory lock when browser storage is unavailable. */
+  }
+}
+
 let inFlightInitPromise: Promise<void> | null = null;
 
 function extractErrorFields(err: unknown): {
@@ -133,7 +150,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   idleTimeoutSeconds: null,
   csrfToken: null,
   isVerifying: false,
-  logoutRevocationPending: false,
+  logoutRevocationPending: pendingLogout(),
   error: null,
   errorCode: null,
   retryAfterSeconds: null,
@@ -147,7 +164,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       set({ isInitializing: true });
       try {
         const status = await getAuthStatus();
-        const revocationPending = get().logoutRevocationPending;
+        const revocationPending = pendingLogout() || get().logoutRevocationPending;
+        if (!status.authenticated) markLogout(false);
 
         // If a prior logout could not be confirmed with the server, do NOT silently re-unlock
         // the UI on a stale session cookie; remain locked and preserve the retry warning.
@@ -191,6 +209,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
           nextCsrfToken = null;
         }
 
+        if (status.authenticated && (pendingLogout() || get().logoutRevocationPending)) {
+          set({ isInitializing: false, unlocked: false, logoutRevocationPending: true });
+          return;
+        }
         const currentErrorCode = get().errorCode;
         const shouldClearAvailabilityError =
           currentErrorCode === 'backend_unavailable' ||
@@ -247,6 +269,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     set({ isVerifying: true, error: null, errorCode: null, retryAfterSeconds: null });
     try {
       const res = await setupOwnerAccount(payload);
+      markLogout(false);
       set({
         isVerifying: false,
         initialized: res.initialized,
@@ -284,6 +307,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     });
     try {
       const res = await unlockOwnerSession(password);
+      markLogout(false);
       set({
         unlocked: true,
         statusLoaded: true,
@@ -316,7 +340,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: async () => {
-    let token = get().csrfToken;
+    markLogout(true);
+    broadcastAuthEvent({ type: 'locked', reason: 'logout' });
+    set({ logoutRevocationPending: true });
+    const token = get().csrfToken;
     // Always lock local workspace UI and clear runtime focus timer state immediately.
     useFocusStore.getState().reset();
     set({
@@ -353,6 +380,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
     try {
       await attemptLogout(token);
+      markLogout(false);
       set({
         logoutRevocationPending: false,
         error: null,
@@ -363,6 +391,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return true;
     } catch (err) {
       if (isAlreadySignedOutError(err)) {
+        markLogout(false);
         set({
           logoutRevocationPending: false,
           error: null,
@@ -390,6 +419,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     try {
       const csrf = await getCsrfToken();
       if (!csrf.authenticated) {
+        markLogout(false);
         set({
           isVerifying: false,
           unlocked: false,
@@ -402,6 +432,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         return true;
       }
       await logoutOwnerSession(csrf.csrf_token);
+      markLogout(false);
       set({
         isVerifying: false,
         unlocked: false,
@@ -418,6 +449,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return true;
     } catch (err) {
       if (isAlreadySignedOutError(err)) {
+        markLogout(false);
         set({
           isVerifying: false,
           unlocked: false,
@@ -444,6 +476,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   logoutAll: async () => {
     const token = get().csrfToken;
     const res = await logoutAllOwnerSessions(token);
+    markLogout(false);
     useFocusStore.getState().reset();
     set({
       unlocked: false,
@@ -464,6 +497,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     set({ isVerifying: true, error: null, errorCode: null, retryAfterSeconds: null });
     try {
       await changeOwnerPassword(payload, get().csrfToken);
+      markLogout(false);
       useFocusStore.getState().reset();
       set({
         isVerifying: false,
@@ -512,6 +546,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   handleSessionExpired: (message) => {
     const msg = message ?? 'Your authentication session expired. Unlock SiriusOS again.';
+    markLogout(false);
     useFocusStore.getState().reset();
     set({
       unlocked: false,
@@ -529,15 +564,24 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   applyExternalLock: (reason, message) => {
     useFocusStore.getState().reset();
+    const keepPendingWarning =
+      reason !== 'session_expired' &&
+      get().logoutRevocationPending &&
+      get().errorCode === 'logout_revocation_pending';
     set({
       unlocked: false,
       owner: null,
       currentSessionId: null,
       sessionExpiresAt: null,
       csrfToken: null,
-      error: reason === 'session_expired' ? (message ?? 'Session locked in another tab.') : null,
-      errorCode: reason === 'session_expired' ? 'session_expired' : null,
-      retryAfterSeconds: null,
+      ...(keepPendingWarning
+        ? {}
+        : {
+            error:
+              reason === 'session_expired' ? (message ?? 'Session locked in another tab.') : null,
+            errorCode: reason === 'session_expired' ? 'session_expired' : null,
+            retryAfterSeconds: null,
+          }),
     });
   },
 

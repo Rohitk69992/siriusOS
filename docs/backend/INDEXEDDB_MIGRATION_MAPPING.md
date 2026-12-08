@@ -1,5 +1,11 @@
 # SiriusOS — IndexedDB / ZIP Backup to PostgreSQL Migration Mapping
 
+## Phase 2.4 update
+
+Future imports must resolve local blobs to verified digests, map logical IDs separately and preserve tags, collection and progress. Never infer an import from a matching filename. [Current boundary](FILE_STORAGE_ARCHITECTURE.md).
+
+## Earlier design record
+
 This specification prepares Phase 2.2+ data migration from Phase 1 client-side storage (`siriusos-db` IndexedDB `workspace` + `blobs` stores or exported `.zip` backup archives) into PostgreSQL without data loss or structural breakage.
 
 ## 1. Migration Execution Rules (Future Phase 2.2 Importer)

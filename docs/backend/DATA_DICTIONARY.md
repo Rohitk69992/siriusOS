@@ -1,5 +1,11 @@
 # SiriusOS — PostgreSQL Physical Data Dictionary (Phase 2.3)
 
+## Phase 2.4 update
+
+file_objects now records integrity_status, integrity_error, verified_page_count and orphaned_at. storage_upload_reservations tracks declared and reserved bytes, staging key and expiry. storage_quarantine_records records rejection reason, size, expiry and purge time. Treat all three as private.
+
+## Earlier design record
+
 Generated from PostgreSQL 18.4 catalog introspection (`siriusos` at revision `0004`; updated to Alembic revision `0005` on `siriusos_test`, ready for `dev` upgrade).
 Total physical domain tables: **55** (plus `alembic_version`).
 

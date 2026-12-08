@@ -93,11 +93,17 @@ def _clear_cookie(response: Response, *, cookie_name: str, settings: AppSecurity
 @public_router.get("/health", include_in_schema=True)
 @public_router.get("/api/v1/health", include_in_schema=True)
 def health_check(request: Request, response: Response) -> dict[str, str]:
-    health = verify_database_health(request.app.state.engine)
-    if not health.get("ok"):
+    db_health = verify_database_health(request.app.state.engine)
+    store = getattr(request.app.state, "storage", None)
+    storage_health = store.check_readiness() if store is not None else {"ok": False, "reason": "uninitialized"}
+    if not db_health.get("ok") or not storage_health.get("ok"):
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return {"status": "degraded"}
-    return {"status": "ok"}
+        return {
+            "status": "degraded",
+            "database": "ok" if db_health.get("ok") else "unavailable",
+            "storage": "ok" if storage_health.get("ok") else "unavailable",
+        }
+    return {"status": "ok", "database": "ok", "storage": "ok"}
 
 
 @public_router.get("/api/v1/auth/status", response_model=AuthStatusResponse)

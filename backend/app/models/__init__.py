@@ -28,7 +28,13 @@ from app.models.learning import (
     LearningTrack,
     LearningTrackPrerequisite,
 )
-from app.models.library import Attachment, AttachmentTag, FileObject
+from app.models.library import (
+    Attachment,
+    AttachmentTag,
+    FileObject,
+    StorageQuarantineRecord,
+    StorageUploadReservation,
+)
 from app.models.notes import Note, NoteLink, NoteRevision, NoteTag
 from app.models.owner import (
     AuthRateLimitBucket,
@@ -86,6 +92,8 @@ __all__ = [
     "NoteLink",
     "NoteTag",
     "FileObject",
+    "StorageUploadReservation",
+    "StorageQuarantineRecord",
     "Attachment",
     "AttachmentTag",
     "Project",

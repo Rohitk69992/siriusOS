@@ -8,6 +8,7 @@ import uuid
 
 from fastapi import Depends, Request, Response
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.audit import record_security_event_isolated
@@ -132,52 +133,6 @@ def require_authenticated_owner(
     return ctx
 
 
-def validate_mutation_media_type(request: Request) -> None:
-    """Enforce JSON media type whenever a state-changing request carries a payload."""
-    raw_ct = request.headers.get("content-type", "")
-    has_body = (
-        bool(getattr(request, "_body", b""))
-        or request.headers.get("content-length", "0") not in {"", "0"}
-        or "chunked" in request.headers.get("transfer-encoding", "").lower()
-    )
-    if raw_ct:
-        ct = raw_ct.split(";")[0].strip().lower()
-        if ct != "application/json":
-            raise UnsupportedMediaTypeError()
-    elif has_body:
-        raise UnsupportedMediaTypeError()
-
-
-class PreBodyGuardedRoute(APIRoute):
-    """Enforce auth (401), CSRF/Origin (403), and media-type (415) BEFORE FastAPI reads/parses bodies."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        original_route_handler = super().get_route_handler()
-
-        async def guarded_handler(request: Request) -> Response:
-            overrides = request.app.dependency_overrides
-            settings = overrides.get(get_settings_dep, get_settings_dep)(request)
-            session_factory = overrides.get(get_session_factory_dep, get_session_factory_dep)(request)
-
-            ctx = require_authenticated_owner(
-                request=request,
-                settings=settings,
-                session_factory=session_factory,
-            )
-            if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
-                require_csrf_protection(
-                    request=request,
-                    ctx=ctx,
-                    settings=settings,
-                    session_factory=session_factory,
-                )
-                validate_mutation_media_type(request)
-
-            return await original_route_handler(request)
-
-        return guarded_handler
-
-
 def _validate_request_origin(
     request: Request,
     settings: AppSecuritySettings,
@@ -263,6 +218,10 @@ def validate_mutation_media_type(request: Request) -> None:
     )
     if raw_ct:
         ct = raw_ct.split(";")[0].strip().lower()
+        if request.scope["route"].name == "upload_attachment":
+            if ct != "multipart/form-data":
+                raise UnsupportedMediaTypeError()
+            return
         if ct != "application/json":
             raise UnsupportedMediaTypeError()
     elif has_body:
@@ -280,13 +239,13 @@ class PreBodyGuardedRoute(APIRoute):
             settings = overrides.get(get_settings_dep, get_settings_dep)(request)
             session_factory = overrides.get(get_session_factory_dep, get_session_factory_dep)(request)
 
-            ctx = require_authenticated_owner(
+            ctx = await run_in_threadpool(require_authenticated_owner,
                 request=request,
                 settings=settings,
                 session_factory=session_factory,
             )
             if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
-                require_csrf_protection(
+                await run_in_threadpool(require_csrf_protection,
                     request=request,
                     ctx=ctx,
                     settings=settings,

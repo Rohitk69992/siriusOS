@@ -92,6 +92,7 @@ class Argon2PasswordService:
             salt_len=16,
             type=Type.ID,
         )
+        self._hash_workers = anyio.CapacityLimiter(cfg.argon2_max_concurrent_verifications)
         self._semaphore = anyio.Semaphore(cfg.argon2_max_concurrent_verifications)
 
     def hash_password(self, raw_password: str) -> str:
@@ -130,8 +131,9 @@ class Argon2PasswordService:
                 self.verify_password,
                 stored_hash,
                 candidate_password,
+                limiter=self._hash_workers,
             )
 
     async def hash_password_bounded(self, raw_password: str) -> str:
         async with self._semaphore:
-            return await anyio.to_thread.run_sync(self.hash_password, raw_password)
+            return await anyio.to_thread.run_sync(self.hash_password, raw_password, limiter=self._hash_workers)

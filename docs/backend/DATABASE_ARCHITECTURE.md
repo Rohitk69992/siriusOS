@@ -1,5 +1,11 @@
 # SiriusOS — PostgreSQL Database Architecture (Phase 2.1)
 
+## Phase 2.4 update
+
+Revision 0006 adds reservation and quarantine records and extends file object lifecycle tracking. The 54 domain tables contain metadata. Binary bytes live outside PostgreSQL. See [storage architecture](FILE_STORAGE_ARCHITECTURE.md).
+
+## Earlier design record
+
 ## 1. Architecture Summary
 
 SiriusOS Phase 2.1 replaces client-only prototype storage (`IndexedDB` JSON snapshot + binary `blobs` store) with a strictly normalized, self-managed **PostgreSQL 18.4** relational persistence foundation under `backend/`.

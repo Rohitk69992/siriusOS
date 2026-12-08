@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from app.api.v1.deps import (
     PaginationParams,
     PreBodyGuardedRoute,
     get_idempotency_key,
+    get_if_match_version,
     get_pagination_params,
     get_session_factory_dep,
     get_settings_dep,
@@ -87,10 +89,20 @@ def empty_trash_endpoint(
 def restore_entity_endpoint(
     entity_type: str,
     entity_id: uuid.UUID,
+    request: Request,
+    version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> RestoreEntityResponse:
+    store = getattr(request.app.state, "storage", None)
     with transaction_scope(session_factory) as db:
-        return lifecycle_service.restore_entity(db, entity_type=entity_type, entity_id=entity_id)
+        return lifecycle_service.restore_entity(
+            db,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            version=version,
+            storage=store,
+            session_factory=session_factory,
+        )
 
 
 @trash_router.delete(
@@ -99,15 +111,27 @@ def restore_entity_endpoint(
     response_model_by_alias=True,
     dependencies=[Depends(require_api_mutation)],
 )
-def permanently_delete_entity_endpoint(
+async def permanently_delete_entity_endpoint(
     entity_type: str,
     entity_id: uuid.UUID,
+    request: Request,
+    version: int | None = Depends(get_if_match_version),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> PermanentDeleteResponse:
+    pending_targets: list[uuid.UUID] = []
     with transaction_scope(session_factory) as db:
-        return lifecycle_service.permanently_delete_entity(
-            db, entity_type=entity_type, entity_id=entity_id
+        result = lifecycle_service.permanently_delete_entity(
+            db,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            version=version,
+            out_pending_deletions=pending_targets,
         )
+    store = getattr(request.app.state, "storage", None)
+    if store is not None and pending_targets:
+        for obj_id in pending_targets:
+            await run_in_threadpool(store.finalize_pending_deletion, session_factory, obj_id)
+    return result
 
 
 @imports_router.post(

@@ -1,4 +1,4 @@
-BEGIN;
+﻿BEGIN;
 
 CREATE TABLE alembic_version (
     version_num VARCHAR(32) NOT NULL, 
@@ -1416,6 +1416,71 @@ CREATE TRIGGER trg_learning_topics_touch
                 FOR EACH ROW EXECUTE FUNCTION public.sirius_set_updated_at_and_version();;
 
 UPDATE alembic_version SET version_num='0005' WHERE alembic_version.version_num = '0004';
+
+-- Running upgrade 0005 -> 0006
+
+ALTER TABLE file_objects ADD COLUMN integrity_status TEXT DEFAULT 'unknown' NOT NULL;
+
+ALTER TABLE file_objects ADD COLUMN integrity_error TEXT;
+
+ALTER TABLE file_objects ADD COLUMN verified_page_count INTEGER;
+
+ALTER TABLE file_objects ADD COLUMN orphaned_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE file_objects DROP CONSTRAINT ck_file_objects_valid_upload_status;
+
+ALTER TABLE file_objects ADD CONSTRAINT ck_file_objects_valid_upload_status CHECK (upload_status IN ('pending', 'ready', 'orphaned', 'pending_deletion', 'missing', 'corrupted', 'quarantined'));
+
+ALTER TABLE file_objects ADD CONSTRAINT ck_file_objects_valid_integrity_status CHECK (integrity_status IN ('unknown', 'verified', 'missing', 'corrupted'));
+
+ALTER TABLE file_objects ADD CONSTRAINT ck_file_objects_positive_verified_page_count CHECK (verified_page_count IS NULL OR verified_page_count >= 1);
+
+CREATE INDEX ix_file_objects_upload_status ON file_objects (upload_status);
+
+CREATE TABLE storage_upload_reservations (
+    status TEXT DEFAULT 'active' NOT NULL,
+    declared_bytes BIGINT NOT NULL,
+    reserved_bytes BIGINT NOT NULL,
+    staging_key TEXT NOT NULL,
+    owner_token TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    released_at TIMESTAMP WITH TIME ZONE,
+    id UUID DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT pk_storage_upload_reservations PRIMARY KEY (id),
+    CONSTRAINT ck_storage_upload_reservations_valid_reservation_status CHECK (status IN ('active', 'committed', 'released', 'expired')),
+    CONSTRAINT ck_storage_upload_reservations_nonnegative_declared_bytes CHECK (declared_bytes >= 0),
+    CONSTRAINT ck_storage_upload_reservations_nonnegative_reserved_bytes CHECK (reserved_bytes >= 0),
+    CONSTRAINT ck_storage_upload_reservations_nonempty_staging_key CHECK (char_length(trim(staging_key)) > 0),
+    CONSTRAINT uq_storage_upload_reservations_staging_key UNIQUE (staging_key)
+);
+
+CREATE INDEX ix_storage_upload_reservations_active_expires ON storage_upload_reservations (expires_at) WHERE status = 'active';
+
+CREATE TABLE storage_quarantine_records (
+    quarantine_key TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    claimed_mime_type TEXT NOT NULL,
+    detected_kind TEXT,
+    content_hash TEXT,
+    byte_size BIGINT NOT NULL,
+    reason_code TEXT NOT NULL,
+    reason_detail TEXT NOT NULL,
+    status TEXT DEFAULT 'quarantined' NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    purged_at TIMESTAMP WITH TIME ZONE,
+    id UUID DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT pk_storage_quarantine_records PRIMARY KEY (id),
+    CONSTRAINT ck_storage_quarantine_records_valid_quarantine_status CHECK (status IN ('quarantined', 'purged', 'missing')),
+    CONSTRAINT ck_storage_quarantine_records_nonnegative_quarantine_bytes CHECK (byte_size >= 0),
+    CONSTRAINT ck_storage_quarantine_records_nonempty_quarantine_key CHECK (char_length(trim(quarantine_key)) > 0),
+    CONSTRAINT uq_storage_quarantine_records_quarantine_key UNIQUE (quarantine_key)
+);
+
+CREATE INDEX ix_storage_quarantine_records_active_expires ON storage_quarantine_records (expires_at) WHERE status = 'quarantined';
+
+UPDATE alembic_version SET version_num='0006' WHERE alembic_version.version_num = '0005';
 
 COMMIT;
 

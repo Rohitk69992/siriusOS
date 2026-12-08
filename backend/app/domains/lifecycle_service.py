@@ -38,7 +38,7 @@ from app.models.databases import CustomDatabase
 from app.models.execution import Project, Task
 from app.models.knowledge import Collection, InboxItem, Resource, ResourceTag, Tag
 from app.models.learning import LearningSession, LearningTopic, LearningTrack
-from app.models.library import Attachment
+from app.models.library import Attachment, FileObject
 from app.models.notes import Note
 from app.models.owner import Owner
 from app.models.planning import CalendarEvent, FocusSession, Goal
@@ -95,9 +95,9 @@ def list_trash(
             continue
         title_col = getattr(model_cls, title_attr)
         rows = db.execute(
-            select(model_cls.id, title_col, model_cls.deleted_at).where(model_cls.deleted_at.is_not(None))
+            select(model_cls.id, title_col, model_cls.deleted_at, model_cls.version).where(model_cls.deleted_at.is_not(None))
         ).all()
-        for eid, tval, del_at in rows:
+        for eid, tval, del_at, version in rows:
             if del_at is None:
                 continue
             entries.append(
@@ -106,14 +106,30 @@ def list_trash(
                     id=eid,
                     title=str(tval or et),
                     deleted_at=del_at,
-                    purge_supported=(et != "attachment"),
+                    version=version,
+                    purge_supported=(et != "attachment" or db.get(Attachment, eid).file_object_id is not None),
                 )
             )
     entries.sort(key=lambda e: e.deleted_at, reverse=True)
     return entries[offset : offset + limit], len(entries)
 
 
-def restore_entity(db: Session, *, entity_type: str, entity_id: uuid.UUID) -> RestoreEntityResponse:
+def check_attachment(row, version):
+    from app.domains.shared import check_version_precondition
+    if not row.file_object_id:
+        raise DomainConflictError("Unmanaged attachment.")
+    check_version_precondition(current_version=row.version, if_match_version=version)
+
+
+def restore_entity(
+    db: Session,
+    *,
+    entity_type: str,
+    entity_id: uuid.UUID,
+    version: int | None = None,
+    storage: Any = None,
+    session_factory: Any = None,
+) -> RestoreEntityResponse:
     spec = SOFT_DELETABLE_MODELS.get(entity_type)
     if spec is None:
         raise DomainValidationError(f"Unsupported entityType {entity_type!r} for Trash restore.")
@@ -132,6 +148,16 @@ def restore_entity(db: Session, *, entity_type: str, entity_id: uuid.UUID) -> Re
             code="already_restored",
         )
 
+    if entity_type == "attachment":
+        check_attachment(row, version)
+        if storage is not None:
+            from app.domains.storage import Unavailable
+
+            obj = db.get(FileObject, row.file_object_id) if row.file_object_id else None
+            if obj is None or obj.upload_status != "ready":
+                raise Unavailable("Stored binary object unavailable; cannot restore broken attachment.")
+            with storage.verified(obj, factory=session_factory):
+                pass
     adjusted: list[str] = []
 
     if entity_type == "resource":
@@ -244,16 +270,20 @@ def _purge_single_trashed_entity(db: Session, *, entity_type: str, entity_id: uu
 
 
 def permanently_delete_entity(
-    db: Session, *, entity_type: str, entity_id: uuid.UUID
+    db: Session,
+    *,
+    entity_type: str,
+    entity_id: uuid.UUID,
+    version: int | None = None,
+    out_pending_deletions: list[uuid.UUID] | None = None,
 ) -> PermanentDeleteResponse:
     spec = SOFT_DELETABLE_MODELS.get(entity_type)
     if spec is None:
         raise DomainValidationError(f"Unsupported entityType {entity_type!r} for permanent deletion.")
     if entity_type == "attachment":
-        raise DomainConflictError(
-            "Permanent attachment binary deletion is deferred to Phase 2.4 object-storage integration.",
-            code="attachment_binary_cleanup_deferred",
-        )
+        from app.domains.storage import LOCK
+
+        acquire_domain_lock(db, LOCK)
 
     model_cls, title_attr = spec
     row = db.scalar(select(model_cls).where(model_cls.id == entity_id).with_for_update())
@@ -265,8 +295,21 @@ def permanently_delete_entity(
             code="not_in_trash",
         )
 
+    obj: FileObject | None = None
+    if entity_type == "attachment":
+        obj = db.get(FileObject, row.file_object_id) if row.file_object_id else None
+        if not obj or obj.storage_key != f"objects/{obj.content_hash[:2]}/{obj.content_hash[2:4]}/{obj.content_hash}":
+            raise DomainConflictError("Unmanaged attachment.")
+        check_attachment(row, version)
     title_val = str(getattr(row, title_attr, entity_type))
     _purge_single_trashed_entity(db, entity_type=entity_type, entity_id=entity_id)
+    if entity_type == "attachment" and obj is not None:
+        db.flush()
+        if not db.scalar(select(Attachment.id).where(Attachment.file_object_id == obj.id).limit(1)):
+            obj.upload_status = "pending_deletion"
+            obj.orphaned_at = datetime.now(timezone.utc)
+            if out_pending_deletions is not None:
+                out_pending_deletions.append(obj.id)
     record_activity(
         db,
         action=f"Permanently deleted {entity_type.replace('_', ' ')}",
@@ -322,7 +365,7 @@ def empty_trash(db: Session) -> EmptyTrashResponse:
         )
     db.flush()
     notice = (
-        f"Skipped {int(skipped_attachments)} trashed attachment(s): binary storage purge is deferred to Phase 2.4."
+        f"Skipped {int(skipped_attachments)} trashed attachment(s): purge each attachment separately with If-Match."
         if skipped_attachments
         else None
     )
@@ -764,7 +807,6 @@ def get_workspace_meta(db: Session) -> WorkspaceMetaResponse:
         owner_initialized=owner_exists,
         counts=counts,
         deferred_capabilities={
-            "binaryUploadsAndDownloads": "deferred_phase_2_4",
             "urlMetadataScraping": "deferred_phase_2_4_or_worker",
             "indexedDbMigration": "deferred_phase_2_5",
             "zipBackupAndRestore": "deferred_phase_2_7",

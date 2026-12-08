@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial, wraps
+import anyio
 from datetime import datetime, timezone
 import socket
 import uuid
@@ -146,7 +148,16 @@ def issue_bootstrap_setup_token(
         )
 
 
-async def complete_bootstrap_owner_setup(
+def _database_worker(fn):
+    """Keep each synchronous transaction on one worker, including its rollback."""
+    @wraps(fn)
+    async def invoke(*args, **kwargs):
+        return await anyio.to_thread.run_sync(partial(fn, *args, **kwargs))
+    return invoke
+
+
+@_database_worker
+def complete_bootstrap_owner_setup(
     session_factory: sessionmaker[Session],
     *,
     bootstrap_token: str,
@@ -287,7 +298,7 @@ async def complete_bootstrap_owner_setup(
             slot_released = True
             raise
 
-        hashed = await password_service.hash_password_bounded(normalized_pw)
+        hashed = anyio.from_thread.run(password_service.hash_password_bounded, normalized_pw)
         now = datetime.now(timezone.utc)
 
         try:
@@ -550,7 +561,8 @@ def reset_owner_password_admin(
         return owner.id, revoked
 
 
-async def unlock_workspace(
+@_database_worker
+def unlock_workspace(
     session_factory: sessionmaker[Session],
     *,
     candidate_password: str,
@@ -617,7 +629,7 @@ async def unlock_workspace(
             slot_released = True
             raise AuthenticationFailedError()
 
-        verified = await password_service.verify_password_bounded(stored_hash, candidate_password)
+        verified = anyio.from_thread.run(password_service.verify_password_bounded, stored_hash, candidate_password)
         if not verified:
             release_verification_slot(
                 session_factory,
@@ -634,7 +646,7 @@ async def unlock_workspace(
 
         upgraded_hash: str | None = None
         if password_service.needs_rehash(stored_hash):
-            upgraded_hash = await password_service.hash_password_bounded(candidate_password)
+            upgraded_hash = anyio.from_thread.run(password_service.hash_password_bounded, candidate_password)
 
         now = datetime.now(timezone.utc)
         concurrent_abort = False
@@ -722,7 +734,8 @@ async def unlock_workspace(
             )
 
 
-async def change_owner_password(
+@_database_worker
+def change_owner_password(
     session_factory: sessionmaker[Session],
     *,
     owner_id: uuid.UUID,
@@ -763,7 +776,7 @@ async def change_owner_password(
     failure_reason: str | None = "internal_abort"
     count_failure = False
     try:
-        current_ok = await password_service.verify_password_bounded(stored_hash, current_password)
+        current_ok = anyio.from_thread.run(password_service.verify_password_bounded, stored_hash, current_password)
         if not current_ok:
             failure_reason = "invalid_current_password"
             count_failure = True
@@ -774,7 +787,7 @@ async def change_owner_password(
             username=username,
             settings=settings,
         )
-        new_hash = await password_service.hash_password_bounded(normalized_new)
+        new_hash = anyio.from_thread.run(password_service.hash_password_bounded, normalized_new)
         now = datetime.now(timezone.utc)
 
         with transaction_scope(session_factory) as db:

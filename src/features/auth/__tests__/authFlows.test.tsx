@@ -336,7 +336,9 @@ describe('Phase 2.2.1 Authentication & First-Time Setup UI Flows', () => {
     expect(useAuthStore.getState().errorCode).toBe('logout_revocation_pending');
     expect(useFocusStore.getState().active).toBe(false);
 
-    // Even if server cookie still returns authenticated=true, store MUST NOT silently re-unlock!
+    // Simulate a reload losing in-memory state while the server still accepts the cookie.
+    expect(localStorage.getItem('siriusos.logoutPending')).toBe('1');
+    useAuthStore.setState({ logoutRevocationPending: false });
     await useAuthStore.getState().initializeAuth(true);
     expect(useAuthStore.getState().unlocked).toBe(false);
     expect(useAuthStore.getState().logoutRevocationPending).toBe(true);
@@ -358,6 +360,7 @@ describe('Phase 2.2.1 Authentication & First-Time Setup UI Flows', () => {
     });
     expect(useAuthStore.getState().errorCode).toBeNull();
     expect(logoutAttempts).toBe(2);
+    expect(localStorage.getItem('siriusos.logoutPending')).toBeNull();
   });
 
   it('coordinates cross-tab lock events without transmitting secrets via BroadcastChannel', async () => {

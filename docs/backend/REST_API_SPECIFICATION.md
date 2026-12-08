@@ -1,5 +1,11 @@
 # SiriusOS — Complete REST API Specification (Phase 2.3)
 
+## Phase 2.4 update
+
+The [attachment contract](FILE_STORAGE_API_CONTRACTS.md) replaces earlier deferred binary responses. Use the generated OpenAPI for exact operations.
+
+## Earlier design record
+
 Derived directly from [openapi.v1.json](./openapi.v1.json) (`app.openapi()`, version `0.3.0`).
 - **Total Endpoint Paths:** 119
 - **Total HTTP Operations:** 174 across **33** resource groups (`tags`)

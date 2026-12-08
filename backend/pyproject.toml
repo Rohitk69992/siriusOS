@@ -4,10 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "siriusos-backend"
-version = "0.2.0"
+version = "0.4.0"
 description = "SiriusOS Backend — PostgreSQL persistence and single-owner Argon2id authentication & security foundation."
 requires-python = ">=3.11"
 dependencies = [
+  "filelock>=4.3,<5",
+  "multipart>=1.3.2,<2",
+  "Pillow>=13,<14",
+  "pypdf>=6.0,<7",
   "SQLAlchemy>=2.0.35,<3.0",
   "psycopg[binary]>=3.2.0,<4.0",
   "alembic>=1.14.0,<2.0",

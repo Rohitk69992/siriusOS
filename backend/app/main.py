@@ -79,7 +79,9 @@ def _apply_security_headers_to_headers(
         headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
 
     if str(request.url.path).startswith("/api/v1") or status_code >= 400:
-        headers["Cache-Control"] = "no-store"
+        existing_cc = headers.get("cache-control", "")
+        if "no-store" not in existing_cc.lower():
+            headers["Cache-Control"] = "no-store"
         headers["Pragma"] = "no-cache"
 
     if (
@@ -214,15 +216,23 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        from app.domains.storage import Storage
+        from starlette.concurrency import run_in_threadpool
         active_engine = engine or create_postgres_engine(cfg_db, use_app_role=True)
         if cfg_sec.environment == "production":
-            privs = verify_database_role_privileges(active_engine)
+            privs = await run_in_threadpool(verify_database_role_privileges,active_engine)
             if privs["rolsuper"] or privs["rolbypassrls"]:
                 if owns_engine:
-                    dispose_engine(active_engine)
+                    await run_in_threadpool(dispose_engine,active_engine)
                 raise RuntimeError(
                     f"Production database role {privs['user']!r} must not hold superuser or BYPASSRLS privileges."
                 )
+        try:
+            application.state.storage = await run_in_threadpool(Storage, cfg_sec)
+        except BaseException:
+            if owns_engine:
+                await run_in_threadpool(dispose_engine, active_engine)
+            raise
         application.state.engine = active_engine
         application.state.session_factory = create_session_factory(active_engine)
         application.state.security_settings = cfg_sec
@@ -231,11 +241,11 @@ def create_app(
             yield
         finally:
             if owns_engine:
-                dispose_engine(active_engine)
+                await run_in_threadpool(dispose_engine,active_engine)
 
     app = FastAPI(
         title=cfg_sec.app_title,
-        version="0.3.0",
+        version="0.4.0",
         docs_url="/docs" if cfg_sec.environment != "production" else None,
         redoc_url="/redoc" if cfg_sec.environment != "production" else None,
         openapi_url="/openapi.json" if cfg_sec.environment != "production" else None,
@@ -259,15 +269,15 @@ def create_app(
         CORSMiddleware,
         allow_origins=cfg_sec.allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Content-Type",
             "X-CSRF-Token",
             "X-Requested-With",
             "Idempotency-Key",
-            "If-Match",
+            "If-Match", "If-None-Match", "If-Range", "Range",
         ],
-        expose_headers=["ETag", "X-Request-ID", "Retry-After"],
+        expose_headers=["ETag", "Content-Range", "Accept-Ranges", "Content-Disposition", "X-Request-ID", "Retry-After"],
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=cfg_sec.trusted_hosts)
 

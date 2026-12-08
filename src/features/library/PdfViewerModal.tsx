@@ -25,11 +25,22 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 export function PdfViewerModal({
   attachment,
   blob,
+  contentUrl,
+  downloadUrl,
+  onReadingProgress,
   open,
   onOpenChange,
 }: {
   attachment: Attachment;
   blob: Blob | null;
+  contentUrl?: string | null;
+  downloadUrl?: string | null;
+  onReadingProgress?: (patch: {
+    lastReadPage: number;
+    totalPages: number;
+    readingProgressPct: number;
+    lastOpenedAt: string;
+  }) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -54,32 +65,49 @@ export function PdfViewerModal({
       workspaceService.updateAttachment(id, patch),
   );
 
-  // Load PDF document from local IndexedDB Blob
+  // Load PDF document from local IndexedDB Blob or authenticated HTTP Range endpoint
   useEffect(() => {
-    if (!open || !blob) return;
+    if (!open || (!blob && !contentUrl)) return;
     let cancelled = false;
-    let loadedDoc: pdfjsLib.PDFDocumentProxy | null = null;
+    let task: pdfjsLib.PDFDocumentLoadingTask | undefined;
 
     setLoading(true);
     setError(null);
     setSearchMatches([]);
     setNoExtractableText(false);
 
-    blobToArrayBuffer(blob)
-      .then((buf) =>
-        pdfjsLib.getDocument({
-          data: new Uint8Array(buf),
+    const openTask = async (): Promise<pdfjsLib.PDFDocumentProxy | undefined> => {
+      if (contentUrl) {
+        if (cancelled) return undefined;
+        task = pdfjsLib.getDocument({
+          url: contentUrl,
+          withCredentials: true,
           enableXfa: false,
           useWorkerFetch: false,
+          disableAutoFetch: true,
+          disableStream: true,
+          rangeChunkSize: 65536,
           maxImageSize: 16 * 1024 * 1024,
-        }).promise,
-      )
+          stopAtErrors: true,
+        });
+        return task.promise;
+      }
+      if (!blob) return undefined;
+      const buf = await blobToArrayBuffer(blob);
+      if (cancelled) return undefined;
+      task = pdfjsLib.getDocument({
+        data: new Uint8Array(buf),
+        enableXfa: false,
+        useWorkerFetch: false,
+        maxImageSize: 16 * 1024 * 1024,
+        stopAtErrors: true,
+      });
+      return task.promise;
+    };
+
+    openTask()
       .then(async (doc) => {
-        if (cancelled) {
-          void doc.destroy();
-          return;
-        }
-        loadedDoc = doc;
+        if (cancelled || !doc) return;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         const startPage = Math.min(Math.max(1, attachment.lastReadPage ?? 1), doc.numPages);
@@ -111,10 +139,10 @@ export function PdfViewerModal({
 
     return () => {
       cancelled = true;
-      if (loadedDoc) void loadedDoc.destroy();
+      void task?.destroy();
       setPdfDoc(null);
     };
-  }, [open, blob, attachment.id]);
+  }, [open, blob, contentUrl, attachment.id]);
 
   // Render active page to canvas and persist reading progress
   useEffect(() => {
@@ -150,15 +178,20 @@ export function PdfViewerModal({
             .trim();
           setPageText(text);
           const pct = Math.round((pageNumber / pdfDoc.numPages) * 100);
-          updateAttachment.mutate({
-            id: attachment.id,
-            patch: {
-              lastReadPage: pageNumber,
-              totalPages: pdfDoc.numPages,
-              readingProgressPct: pct,
-              lastOpenedAt: new Date().toISOString(),
-            },
-          });
+          const progressPatch = {
+            lastReadPage: pageNumber,
+            totalPages: pdfDoc.numPages,
+            readingProgressPct: pct,
+            lastOpenedAt: new Date().toISOString(),
+          };
+          if (onReadingProgress) {
+            onReadingProgress(progressPatch);
+          } else {
+            updateAttachment.mutate({
+              id: attachment.id,
+              patch: progressPatch,
+            });
+          }
         }
       })
       .catch(() => {
@@ -282,12 +315,28 @@ export function PdfViewerModal({
                 Find
               </Button>
             </div>
-            {blob && (
+            {(blob || downloadUrl) && (
               <Button
                 size="xs"
                 variant="secondary"
                 icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() => triggerBlobDownload(attachment.originalName || attachment.name, blob)}
+                onClick={() => {
+                  if (blob) {
+                    triggerBlobDownload(attachment.originalName || attachment.name, blob);
+                    return;
+                  }
+                  if (downloadUrl) {
+                    void fetch(downloadUrl, { credentials: 'include' })
+                      .then(async (res) => {
+                        if (!res.ok) throw new Error('Download failed.');
+                        const dlBlob = await res.blob();
+                        triggerBlobDownload(attachment.originalName || attachment.name, dlBlob);
+                      })
+                      .catch((err) => {
+                        setError(err instanceof Error ? err.message : 'Unable to download document.');
+                      });
+                  }
+                }}
               >
                 Download
               </Button>

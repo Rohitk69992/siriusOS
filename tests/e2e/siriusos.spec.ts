@@ -3,10 +3,15 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { buildSamplePdfBytes } from '../../src/test/samplePdf';
 
+const ownerPassword = process.env.SIRIUSOS_SYNTHETIC_OWNER;
+if (!ownerPassword || process.env.SIRIUSOS_E2E_BACKEND !== '1') {
+  throw new Error('Run through backend/tests/test_storage_restart.py with RUN_WORKSPACE_E2E=1.');
+}
+
 async function unlockWorkspace(page: Page) {
   await page.goto('/login');
   await expect(page.getByText('Owner Access')).toBeVisible();
-  await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+  await page.getByLabel('Workspace Password').fill(ownerPassword);
   await page.getByRole('button', { name: /unlock workspace/i }).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
@@ -25,7 +30,7 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
+      if (msg.type() === 'error' && !msg.text().includes('401 (Unauthorized)')) errors.push(msg.text());
     });
 
     await page.goto('/knowledge/vault');
@@ -37,11 +42,11 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     });
     console.log('Measured initial page loadEventEnd (ms):', navTiming);
 
-    await page.getByLabel('Workspace Passcode').fill('wrong-pass');
+    await page.getByLabel('Workspace Password').fill('wrong-pass');
     await page.getByRole('button', { name: /unlock workspace/i }).click();
-    await expect(page.getByRole('alert')).toContainText(/invalid passcode/i);
+    await expect(page.getByRole('alert')).toContainText(/invalid credentials|invalid password|incorrect password/i);
 
-    await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+    await page.getByLabel('Workspace Password').fill(ownerPassword);
     await page.getByRole('button', { name: /unlock workspace/i }).click();
     await expect(page).toHaveURL(/\/knowledge\/vault/);
     await expect(page.getByText('Your resource library is empty.')).toBeVisible();
@@ -396,14 +401,14 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
+      if (msg.type() === 'error' && !msg.text().includes('401 (Unauthorized)')) errors.push(msg.text());
     });
 
     await page.goto('/login');
     await expect(page.getByText('Owner Access')).toBeVisible();
     await expect(page.locator('canvas').first()).toBeVisible();
 
-    await page.getByLabel('Workspace Passcode').fill('sirius-demo');
+    await page.getByLabel('Workspace Password').fill(ownerPassword);
     await page.getByRole('button', { name: /unlock workspace/i }).click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
@@ -469,7 +474,7 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
+      if (msg.type() === 'error' && !msg.text().includes('401 (Unauthorized)')) errors.push(msg.text());
     });
 
     await unlockWorkspace(page);
@@ -531,5 +536,55 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     }
 
     expect(errors).toEqual([]);
+  });
+
+  test('10. Offline logout fail-closed recovery: locks workspace, stays locked on reload, and revokes backend session cleanly on reconnect', async ({
+    page,
+  }) => {
+    await unlockWorkspace(page);
+    await expect(page).not.toHaveURL(/\/login/);
+
+    const peer = await page.context().newPage();
+    await peer.goto('/');
+    await expect(peer.getByRole('heading', { level: 1 })).toBeVisible();
+    const probe = '/api/v1/auth/verify';
+    const original = await page.context().browser()!.newContext({
+      storageState: { cookies: await page.context().cookies(), origins: [] },
+      baseURL: new URL(page.url()).origin,
+    });
+    expect((await original.request.get(probe)).status()).toBe(200);
+    const failed = page.waitForEvent('requestfailed', req => req.url().endsWith('/auth/logout'));
+    // Interrupt backend logout connectivity cleanly
+    await page.route('**/api/v1/auth/logout', (route) => route.abort('failed'));
+    await page.getByRole('button', { name: 'Lock Workspace' }).click();
+
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole('button', { name: 'Confirm Server Lockout' })).toBeVisible();
+
+    await failed;
+    await expect(peer).toHaveURL(/\/login/);
+    expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBe('1');
+    expect((await original.request.get(probe)).status()).toBe(200);
+    // Refresh browser with backend still reachable on status endpoint: MUST NOT silently re-unlock!
+    await page.reload();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByText('Owner Access')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm Server Lockout' })).toBeVisible();
+
+    // Restore backend logout endpoint and confirm genuine server revocation
+    await page.unroute('**/api/v1/auth/logout');
+    await page.getByRole('button', { name: 'Confirm Server Lockout' }).click();
+    await expect(page.getByRole('button', { name: 'Confirm Server Lockout' })).toBeHidden({ timeout: 10_000 });
+
+    const authStatusRes = await page.request.get('/api/v1/auth/status');
+    expect(authStatusRes.ok()).toBe(true);
+    const authStatus = await authStatusRes.json();
+    expect(authStatus.authenticated).toBe(false);
+    expect((await original.request.get(probe)).status()).toBe(401);
+    await original.close();
+    await page.reload();
+    await expect(page.getByText('Owner Access')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBeNull();
+    await peer.close();
   });
 });

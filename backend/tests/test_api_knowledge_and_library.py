@@ -278,9 +278,9 @@ async def test_workflow_b_notes_graph_revisions_and_library_metadata(
         graph = (await client.get("/api/v1/graph")).json()
         assert len(graph["nodes"]) >= 3 and len(graph["edges"]) >= 2
 
-        # Library metadata read/update + stats + explicit 501 on deferred binary upload/content
+        # Library metadata read/update + stats + invalid media and unavailable bytes
         stats = (await client.get("/api/v1/attachments/stats")).json()
-        assert stats["totalActiveFiles"] == 1 and stats["binaryStorageStatus"] == "deferred_phase_2_4"
+        assert stats["totalActiveFiles"] == 1 and stats["binaryStorageStatus"] == "private_local"
 
         att_patch = await client.patch(
             f"/api/v1/attachments/{att_id}",
@@ -290,10 +290,10 @@ async def test_workflow_b_notes_graph_revisions_and_library_metadata(
         assert att_patch.status_code == 200
         assert att_patch.json()["readingProgressPct"] == 30.0
 
-        r_up_501 = await client.post("/api/v1/attachments/upload", json={}, headers=hdrs)
-        assert r_up_501.status_code == 501
-        r_dl_501 = await client.get(f"/api/v1/attachments/{att_id}/content")
-        assert r_dl_501.status_code == 501
+        r_up_415 = await client.post("/api/v1/attachments/upload", json={}, headers=hdrs)
+        assert r_up_415.status_code == 415
+        r_dl_503 = await client.get(f"/api/v1/attachments/{att_id}/content")
+        assert r_dl_503.status_code == 503
 
 
 @pytest.mark.anyio
@@ -349,3 +349,163 @@ async def test_knowledge_concurrency_races(
             client.post(f"/api/v1/inbox/{ib['id']}/convert", json={"targetType": "note"}, headers=hdrs),
         )
         assert sorted([ic1.status_code, ic2.status_code]) == [201, 409]
+
+
+@pytest.mark.anyio
+async def test_persistent_storage(clean_test_db, app_engine, test_settings, tmp_path):
+    import asyncio
+    import hashlib
+    from app.domains.storage import Storage
+    from app.database.session import transaction_scope
+
+    sec = AppSecuritySettings(environment="test",storage_root=tmp_path/"vault",storage_quota_bytes=200000)
+    app = create_app(db_settings=test_settings,security_settings=sec,engine=app_engine)
+    store = app.state.storage = Storage(sec)
+    base = "/api/v1/attachments"
+    upload = base+"/upload"
+    data = b"example"*20000
+    files = {"file":("example.txt",data,"text/plain")}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://127.0.0.1") as client:
+        assert (await client.post(upload,files=files)).status_code == 401
+        csrf = await _unlock_owner(app_engine,client)
+        h = {"X-CSRF-Token":csrf,"Origin":"http://127.0.0.1:5173"}
+        assert (await client.post(upload,files=files)).status_code == 403
+        for name,body,mime,status in [
+            ("bad.exe",b"MZ","application/octet-stream",415),
+            ("bad.pdf",b"%PDF-1.7","application/pdf",422),
+            ("../bad.txt",b"unsafe","text/plain",422),
+            ("bad.txt",b"","text/plain",422),
+            ("bad.png",b"broken","image/png",422),
+            ("bad.txt",b"bad","image/jpeg",415),
+        ]:
+            r = await client.post(upload,files={"file":(name,body,mime)},headers=h)
+            assert r.status_code == status
+        retry = {**h,"Idempotency-Key":"synthetic-request-0001"}
+        a,b = await asyncio.gather(*(client.post(upload,files=files,headers=headers) for headers in [retry,h]))
+        assert a.status_code == 201
+        assert b.status_code == 201
+        assert a.json()["id"] != b.json()["id"]
+        assert a.json()["fileObjectId"] == b.json()["fileObjectId"]
+        assert (await client.post(upload,files=files,headers=retry)).json()["id"] == a.json()["id"]
+        assert (await client.post(upload,files={"file":("other.txt",b"x"*120000,"text/plain")},headers=h)).status_code == 507
+        assert not list(store.staging.iterdir())
+        digest = hashlib.sha256(data).hexdigest()
+        path = store.path(digest)
+        assert path.read_bytes() == data
+        for result in (a,b):
+            url = base+"/"+result.json()["id"]
+            content = url+"/content"
+            assert (await client.get(url+"/download")).content == data
+            head = await client.head(content)
+            assert int(head.headers["content-length"]) == len(data)
+            assert (await client.get(content,headers={"If-None-Match":head.headers["etag"]})).status_code == 304
+            for interval,expected in [("0-0",data[:1]),("-9",data[-9:]),("100-",data[100:]),("999999-",None),("1-2,5-6",None)]:
+                part = await client.get(content,headers={"Range":"bytes="+interval})
+                assert part.status_code == (416 if expected is None else 206)
+                assert part.content == (expected or b"")
+            assert (await client.delete(url,headers=h)).status_code == 428
+            trash = "/api/v1/trash/attachment/"+result.json()["id"]
+            for restore in (True,False):
+                meta = await client.get(url)
+                deleted = await client.delete(url,headers={**h,"If-Match":meta.headers["etag"]})
+                assert deleted.status_code == 200
+                assert (await client.get(content)).status_code == 404
+                guard = {**h,"If-Match":deleted.headers["etag"]}
+                if restore:
+                    assert (await client.post(trash+"/restore",headers=guard)).status_code == 200
+                else:
+                    assert (await client.delete(trash,headers=guard)).status_code == 200
+            assert path.exists() == (result is a)
+            with transaction_scope(app.state.session_factory) as db:
+                stats = store.inspect(db,apply=True)
+                assert stats["removed"] == 0
+        assert not path.exists()
+
+
+@pytest.mark.anyio
+async def test_storage_failures(clean_test_db, app_engine, test_settings, tmp_path, monkeypatch):
+    import os
+    from app.domains import storage
+    from app.database.session import transaction_scope
+    from starlette.requests import ClientDisconnect
+    from filelock import Timeout
+
+    sec = AppSecuritySettings(environment="test", storage_root=tmp_path/"vault", storage_slots=1,
+                              storage_max_file_bytes=1200000,max_upload_request_bytes=1048576)
+    app = create_app(db_settings=test_settings,security_settings=sec,engine=app_engine)
+    store = app.state.storage = storage.Storage(sec)
+    url = "/api/v1/attachments/upload"
+    data = b"synthetic test"
+    files = {"file":("notes.txt",data,"text/plain")}
+    def report(apply=False):
+        with transaction_scope(app.state.session_factory) as db:
+            return store.inspect(db,apply=apply)
+    def fail(*args,**kwargs):
+        raise OSError("synthetic I/O fault")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://127.0.0.1") as client:
+        h = {"X-CSRF-Token":await _unlock_owner(app_engine,client),"Origin":"http://127.0.0.1:5173"}
+        for override in [{"Origin":"https://untrusted.invalid"},{"X-CSRF-Token":"invalid"}]:
+            assert (await client.post(url,headers={**h,**override},files=files)).status_code==403
+        with store.slot():
+            assert (await client.post(url,headers=h,files=files)).status_code==429
+            with pytest.raises(Timeout):
+                report(True)
+        assert (await client.post(url,headers=h,files=list(files.items())*2)).status_code==422
+        raw = httpx.Request("POST","http://127.0.0.1",files={"file":("sample.txt",b"a"*1100000,"text/plain")})
+        headers = {**h,"Content-Type":raw.headers["content-type"]}
+        body = raw.read()
+        async def chunks(interrupt):
+            for offset in range(0,len(body),8192):
+                yield body[offset:offset+8192]
+                if interrupt:
+                    raise ClientDisconnect()
+        assert (await client.post(url,headers=headers,content=chunks(True))).status_code==400
+        assert (await client.post(url,headers=headers,content=chunks(False))).status_code==413
+        with monkeypatch.context() as m:
+            m.setattr(sec,"storage_max_file_bytes",4)
+            assert (await client.post(url,headers=h,files=files)).status_code==413
+        with monkeypatch.context() as m:
+            m.setattr(sec,"storage_free_bytes",2**62)
+            assert (await client.post(url,headers=h,files=files)).status_code==507
+        for module, name in [(storage.tempfile,"NamedTemporaryFile"),(storage.os,"fsync"),(storage.os,"link")]:
+            with monkeypatch.context() as m:
+                m.setattr(module,name,fail)
+                err=await client.post(url,headers=h,files=files)
+                assert err.status_code==503 and "synthetic I/O" not in err.text
+                assert not list(store.staging.iterdir())
+                assert report()["objects"]==0
+        with monkeypatch.context() as m:
+            m.setattr(storage,"register_workspace_entity",fail)
+            err=await client.post(url,headers=h,files=files)
+            assert err.status_code==503 and "synthetic I/O" not in err.text
+            assert not list(store.staging.iterdir())
+            snap = report()
+            assert snap["objects"] == 1 and snap["pendingPublications"] == 1 and snap["untracked"] == 0
+        app.state.storage = storage.Storage(sec)
+        saved = await client.post(url,headers=h,files=files)
+        assert saved.status_code==201 and report()["untracked"]==0 and report()["pendingPublications"]==0
+        path = store.path(hashlib.sha256(data).hexdigest())
+        target = "/api/v1/attachments/"+saved.json()["id"]+"/content"
+        assert (await client.get(target,headers={"Range":"bytes=2-4","If-Range":'"old"'})).content==data
+        path.write_bytes(b"x"*len(data))
+        assert (await client.get(target)).status_code==503
+        assert report(True)["unhealthy"]==1 and path.exists()
+        path.unlink()
+        assert (await client.head(target)).status_code==503
+        assert report()["unhealthy"]==1
+        stale = store.staging/"expired.part"
+        stale.write_bytes(data)
+        os.utime(stale,(1,1))
+        assert report()["staleParts"]==1 and stale.exists()
+        assert report(True)["removed"]==1 and not stale.exists()
+        await client.post("/api/v1/auth/logout",headers=h)
+        assert (await client.get(target)).status_code==401
+        assert (await client.post(url,headers=h,files=files)).status_code==401
+
+
+@pytest.mark.parametrize("bad",["../x.pdf",r"C:\temp\x.txt","CON.txt","bad\r\n.txt","x%2ft.txt","/tmp/x.md","x\u202etxt.pdf"])
+def test_unsafe_storage_names(bad):
+    from app.core.exceptions import DomainValidationError
+    from app.domains.storage import filename
+    with pytest.raises(DomainValidationError):
+        filename(bad)

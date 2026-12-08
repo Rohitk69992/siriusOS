@@ -6,7 +6,7 @@
 
 SiriusOS connects reading lists, notes, files and tasks in one private workspace. Save a field guide to a project, link two observation notes and schedule the next session.
 
-**Phase 1 is in development.** The workspace runs in one owner's browser. The demo lock provides no access protection. There is no backend or sync service.
+**Phase 2.4 is under review.** FastAPI authenticates the owner. The normal workspace still stores its data in IndexedDB. See [private server storage](docs/backend/FILE_STORAGE_ARCHITECTURE.md).
 
 [Preview](#workspace-preview) · [Get started](#getting-started) · [Workflows](#using-siriusos) · [Architecture](#architecture) · [Backups](#data-and-backups) · [Testing](#testing) · [Docs](#engineering-docs) · [Roadmap](#roadmap)
 
@@ -50,7 +50,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173/), select **Fill demonstration passcode**, then **Unlock Workspace**. Never enter a personal password. No environment file, API key or database setup is required.
+Start the [local backend](docs/backend/FILE_STORAGE_OPERATIONS.md) and open [localhost:5173](http://localhost:5173/). Use the [owner setup procedure](docs/backend/OWNER_ADMINISTRATION.md) for a new installation.
 
 If Vite chooses another port, use the URL it prints. An existing workspace may [appear empty on a different port](#data-and-backups).
 
@@ -87,7 +87,7 @@ In Settings, choose a dark, light or system theme and adjust density, text scale
 ```mermaid
 flowchart TD
     UI["AppShell and feature pages"] --> Q["TanStack Query hooks"]
-    UI --> Z["Zustand stores<br/>UI, demo lock and timer"]
+    UI --> Z["Zustand stores<br/>UI, session and timer"]
     Q --> S["MockWorkspaceService<br/>implements WorkspaceServiceContract"]
     S --> DB[("IndexedDB · siriusos-db")]
     DB --> W["workspace<br/>Records and preferences"]
@@ -138,7 +138,7 @@ siriusOS/
 │   ├── components/       Shell, shared panels and UI primitives
 │   ├── features/         Workspace pages and feature-specific components
 │   ├── hooks/            Data access, shortcuts, themes and motion
-│   ├── services/mock/    Local workspace, demo unlock and URL metadata
+    services/mock/    Local workspace and URL metadata
 │   ├── storage/          IndexedDB, migrations, legacy cleanup and ZIP archives
 │   ├── stores/           Zustand interaction, timer and unlock state
 │   ├── styles/           Global CSS, tokens and motion settings
@@ -161,7 +161,7 @@ All seven scripts are defined in [package.json](package.json).
 | `npm run typecheck` | Run `tsc -b` across the app and tooling configurations. |
 | `npm test` | Run the Vitest suite once. |
 | `npm run test:watch` | Run Vitest in watch mode. |
-| `npm run test:e2e` | Start a dedicated Vite server on `127.0.0.1:4175` and run Playwright. Keep the port free. |
+| Browser tests | Use the [isolated Playwright runner](docs/backend/FILE_STORAGE_OPERATIONS.md) to provision the test owner and backend. |
 | `npm run build` | Type-check and build the frontend into `dist/`. |
 | `npm run preview` | Serve the existing build at [localhost:4173](http://localhost:4173/) by default. |
 
@@ -194,7 +194,7 @@ Other capabilities, including equation editing, calendar views and Office file h
 
 ## Security and privacy
 
-The [demo guard](src/services/mock/authService.ts) sets a flag in `sessionStorage`. Anyone with access to the browser profile can inspect the data. Locking the UI leaves IndexedDB and local files unencrypted. The security settings are previews. There is no server-side authentication or authorization.
+The [session store](src/stores/useAuthStore.ts) distinguishes local locking from server revocation. A lock leaves IndexedDB and downloaded files on the device. Confirm pending logout when connectivity returns.
 
 Treat JSON exports and ZIP backups as private. JSON can contain full note text. ZIPs can include files in Trash. Archives are unencrypted, and restore checks structure and listed files without authenticating the archive. Only restore trusted backups.
 
@@ -210,7 +210,7 @@ Treat JSON exports and ZIP backups as private. JSON can contain full note text. 
 | Milestone | Status | Scope |
 | --- | --- | --- |
 | 1 · Frontend | In progress | The shell, modules, local storage and backups are implemented. UI refinement and broader workflow testing continue. |
-| 2 · Self-managed backend | Planned | FastAPI, PostgreSQL, private file storage, single-owner authentication, Argon2id verification and server sessions |
+| 2 - Self-managed backend | In progress | FastAPI, PostgreSQL, private file storage and single-owner authentication |
 | 3 · Integration | Planned | API client, migration of local records and files, integration tests and security verification |
 | 4 · Deployment | Planned | Linux VPS, containers, HTTPS, monitoring, encrypted backups and recovery drills |
 | 5 · Intelligence | Optional | Semantic search, retrieval and study assistance |

@@ -362,6 +362,7 @@ class TrashEntryRead(CamelResponseModel):
     title: str
     deleted_at: datetime
     purge_supported: bool = True
+    version: int | None = None
 
 
 class RestoreEntityResponse(CamelResponseModel):

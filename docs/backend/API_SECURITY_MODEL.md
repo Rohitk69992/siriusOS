@@ -1,5 +1,11 @@
 # SiriusOS — Phase 2.3 API Security Model
 
+## Phase 2.4 update
+
+The [storage security model](FILE_STORAGE_SECURITY_MODEL.md) covers the multipart exception, owner-only range access and quarantine. File uploads use the guarded streaming route, while ordinary writes retain their JSON contract.
+
+## Earlier design record
+
 ## 1. Authentication & Authorization Boundary
 
 - **Default-Deny Architecture:** `api_v1_router` applies `Depends(require_api_owner)` globally across every business-domain router ([router.py](../../backend/app/api/v1/router.py)), enforcing valid opaque `HttpOnly` session cookies (`siriusos_session` in loopback dev, `__Host-siriusos_session` in TLS prod) backed by SHA-256 `token_hash` rows in `owner_sessions`.

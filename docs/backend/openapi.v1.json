@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "SiriusOS Authentication & Security Foundation",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -3306,20 +3306,163 @@
         }
       }
     },
-    "/api/v1/attachments/upload": {
-      "post": {
+    "/api/v1/attachments/storage": {
+      "get": {
         "tags": [
           "attachments"
         ],
-        "summary": "Deferred Binary Upload Endpoint",
-        "description": "Deferred Phase 2.4 contract: multipart physical file upload requires persistent object storage.",
-        "operationId": "deferred_binary_upload_endpoint_api_v1_attachments_upload_post",
+        "summary": "Storage Usage",
+        "operationId": "storage_usage_api_v1_attachments_storage_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/storage/verify": {
+      "post": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Verify Storage Integrity Endpoint",
+        "operationId": "verify_storage_integrity_endpoint_api_v1_attachments_storage_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageVerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/upload": {
+      "post": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Upload Attachment",
+        "description": "Owner session, trusted Origin and X-CSRF-Token required. Streams multipart file to private storage.\nAccepted defaults are PDF, PNG, JPEG, UTF-8 TXT and MD. Retry safely with Idempotency-Key.",
+        "operationId": "upload_attachment_api_v1_attachments_upload_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Locked"
+          },
+          "403": {
+            "description": "Origin or CSRF rejected"
+          },
+          "408": {
+            "description": "Upload timeout"
+          },
+          "409": {
+            "description": "Identity conflict"
+          },
+          "413": {
+            "description": "Too large"
+          },
+          "415": {
+            "description": "Unsupported media"
+          },
+          "422": {
+            "description": "Invalid file"
+          },
+          "429": {
+            "description": "Busy"
+          },
+          "503": {
+            "description": "Unavailable"
+          },
+          "507": {
+            "description": "Capacity exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "collectionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "tagIds": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -3331,9 +3474,9 @@
         "tags": [
           "attachments"
         ],
-        "summary": "Deferred Binary Content Endpoint",
-        "description": "Deferred Phase 2.4 contract: HTTP Range binary streaming requires persistent object storage.",
-        "operationId": "deferred_binary_content_endpoint_api_v1_attachments__attachment_id__content_get",
+        "summary": "Content",
+        "description": "Owner session required. Inline PDF view or binary download with strong ETag, If-Range,\nIf-Modified-Since, If-None-Match, and bounded HTTP 206 single byte-range streaming.",
+        "operationId": "content_api_v1_attachments__attachment_id__content_get",
         "parameters": [
           {
             "name": "attachment_id",
@@ -3350,10 +3493,264 @@
           "200": {
             "description": "Successful Response",
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
+          },
+          "206": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": "Partial Content"
+          },
+          "304": {
+            "description": "Unchanged"
+          },
+          "416": {
+            "description": "Invalid single byte range"
+          },
+          "503": {
+            "description": "File unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Content",
+        "description": "Owner session required. Inline PDF view or binary download with strong ETag, If-Range,\nIf-Modified-Since, If-None-Match, and bounded HTTP 206 single byte-range streaming.",
+        "operationId": "content_api_v1_attachments__attachment_id__content_head",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/{attachment_id}/download": {
+      "get": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Content",
+        "description": "Owner session required. Inline PDF view or binary download with strong ETag, If-Range,\nIf-Modified-Since, If-None-Match, and bounded HTTP 206 single byte-range streaming.",
+        "operationId": "content_api_v1_attachments__attachment_id__download_get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": "Partial Content"
+          },
+          "304": {
+            "description": "Unchanged"
+          },
+          "416": {
+            "description": "Invalid single byte range"
+          },
+          "503": {
+            "description": "File unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Content",
+        "description": "Owner session required. Inline PDF view or binary download with strong ETag, If-Range,\nIf-Modified-Since, If-None-Match, and bounded HTTP 206 single byte-range streaming.",
+        "operationId": "content_api_v1_attachments__attachment_id__download_head",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -3511,6 +3908,75 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attachments/{attachment_id}/reading-progress": {
+      "patch": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Update Attachment Reading Progress Endpoint",
+        "operationId": "update_attachment_reading_progress_endpoint_api_v1_attachments__attachment_id__reading_progress_patch",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentReadingProgressUpdate"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -9885,6 +10351,22 @@
               "format": "uuid",
               "title": "Entity Id"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "responses": {
@@ -9936,6 +10418,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Entity Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -11052,6 +11550,28 @@
             ],
             "title": "Lastopenedat"
           },
+          "integrityStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Integritystatus"
+          },
+          "verifiedPageCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifiedpagecount"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -11108,6 +11628,72 @@
         ],
         "title": "AttachmentRead"
       },
+      "AttachmentReadingProgressUpdate": {
+        "properties": {
+          "lastReadPage": {
+            "type": "integer",
+            "maximum": 50000.0,
+            "minimum": 1.0,
+            "title": "Lastreadpage"
+          },
+          "totalPages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalpages"
+          },
+          "readingProgressPct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readingprogresspct"
+          },
+          "lastOpenedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastopenedat"
+          },
+          "expectedVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedversion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lastReadPage"
+        ],
+        "title": "AttachmentReadingProgressUpdate"
+      },
       "AttachmentStatsResponse": {
         "properties": {
           "totalActiveFiles": {
@@ -11136,7 +11722,7 @@
           "binaryStorageStatus": {
             "type": "string",
             "title": "Binarystoragestatus",
-            "default": "deferred_phase_2_4"
+            "default": "private_local"
           }
         },
         "type": "object",
@@ -22730,6 +23316,227 @@
         ],
         "title": "SkillsSummaryResponse"
       },
+      "StorageUsageResponse": {
+        "properties": {
+          "activeAttachments": {
+            "type": "integer",
+            "title": "Activeattachments"
+          },
+          "archivedAttachments": {
+            "type": "integer",
+            "title": "Archivedattachments"
+          },
+          "trashedAttachments": {
+            "type": "integer",
+            "title": "Trashedattachments"
+          },
+          "physicalObjects": {
+            "type": "integer",
+            "title": "Physicalobjects"
+          },
+          "physicalBytes": {
+            "type": "integer",
+            "title": "Physicalbytes"
+          },
+          "publishedBytes": {
+            "type": "integer",
+            "title": "Publishedbytes"
+          },
+          "logicalAttachments": {
+            "type": "integer",
+            "title": "Logicalattachments"
+          },
+          "logicalBytes": {
+            "type": "integer",
+            "title": "Logicalbytes"
+          },
+          "orphanedBytes": {
+            "type": "integer",
+            "title": "Orphanedbytes"
+          },
+          "reservedBytes": {
+            "type": "integer",
+            "title": "Reservedbytes"
+          },
+          "stagingBytes": {
+            "type": "integer",
+            "title": "Stagingbytes"
+          },
+          "quarantineBytes": {
+            "type": "integer",
+            "title": "Quarantinebytes"
+          },
+          "quarantinedObjects": {
+            "type": "integer",
+            "title": "Quarantinedobjects"
+          },
+          "missingObjects": {
+            "type": "integer",
+            "title": "Missingobjects"
+          },
+          "corruptedObjects": {
+            "type": "integer",
+            "title": "Corruptedobjects"
+          },
+          "pendingObjects": {
+            "type": "integer",
+            "title": "Pendingobjects"
+          },
+          "pendingDeletionObjects": {
+            "type": "integer",
+            "title": "Pendingdeletionobjects"
+          },
+          "deduplicationSavingsBytes": {
+            "type": "integer",
+            "title": "Deduplicationsavingsbytes"
+          },
+          "quotaBytes": {
+            "type": "integer",
+            "title": "Quotabytes"
+          },
+          "availableQuotaBytes": {
+            "type": "integer",
+            "title": "Availablequotabytes"
+          },
+          "diskTotalBytes": {
+            "type": "integer",
+            "title": "Disktotalbytes"
+          },
+          "diskFreeBytes": {
+            "type": "integer",
+            "title": "Diskfreebytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "activeAttachments",
+          "archivedAttachments",
+          "trashedAttachments",
+          "physicalObjects",
+          "physicalBytes",
+          "publishedBytes",
+          "logicalAttachments",
+          "logicalBytes",
+          "orphanedBytes",
+          "reservedBytes",
+          "stagingBytes",
+          "quarantineBytes",
+          "quarantinedObjects",
+          "missingObjects",
+          "corruptedObjects",
+          "pendingObjects",
+          "pendingDeletionObjects",
+          "deduplicationSavingsBytes",
+          "quotaBytes",
+          "availableQuotaBytes",
+          "diskTotalBytes",
+          "diskFreeBytes"
+        ],
+        "title": "StorageUsageResponse"
+      },
+      "StorageVerifyDetail": {
+        "properties": {
+          "fileObjectId": {
+            "type": "string",
+            "title": "Fileobjectid"
+          },
+          "storageKey": {
+            "type": "string",
+            "title": "Storagekey"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fileObjectId",
+          "storageKey",
+          "status"
+        ],
+        "title": "StorageVerifyDetail"
+      },
+      "StorageVerifyRequest": {
+        "properties": {
+          "attachmentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachmentid"
+          },
+          "fileObjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fileobjectid"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StorageVerifyRequest"
+      },
+      "StorageVerifyResponse": {
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "title": "Checked"
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "corrupted": {
+            "type": "integer",
+            "title": "Corrupted"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/StorageVerifyDetail"
+            },
+            "type": "array",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked",
+          "verified",
+          "missing",
+          "corrupted",
+          "details"
+        ],
+        "title": "StorageVerifyResponse"
+      },
       "SubtaskInput": {
         "properties": {
           "id": {
@@ -23728,6 +24535,17 @@
             "type": "boolean",
             "title": "Purgesupported",
             "default": true
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "type": "object",

@@ -233,6 +233,14 @@ class AttachmentMetadataUpdate(CamelModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+class AttachmentReadingProgressUpdate(CamelModel):
+    last_read_page: int = Field(ge=1, le=50_000)
+    total_pages: int | None = Field(default=None, ge=1, le=50_000)
+    reading_progress_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    last_opened_at: datetime | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
 class AttachmentRead(CamelResponseModel):
     id: uuid.UUID
     file_object_id: uuid.UUID | None = None
@@ -250,6 +258,8 @@ class AttachmentRead(CamelResponseModel):
     extracted_text_snippet: str | None = None
     favorite: bool
     last_opened_at: datetime | None = None
+    integrity_status: str | None = None
+    verified_page_count: int | None = None
     version: int
     archived_at: datetime | None = None
     deleted_at: datetime | None = None
@@ -263,4 +273,50 @@ class AttachmentStatsResponse(CamelResponseModel):
     total_trashed_files: int
     total_size_bytes: int
     counts_by_kind: dict[str, int]
-    binary_storage_status: str = "deferred_phase_2_4"
+    binary_storage_status: str = "private_local"
+
+
+class StorageUsageResponse(CamelResponseModel):
+    active_attachments: int
+    archived_attachments: int
+    trashed_attachments: int
+    physical_objects: int
+    physical_bytes: int
+    published_bytes: int
+    logical_attachments: int
+    logical_bytes: int
+    orphaned_bytes: int
+    reserved_bytes: int
+    staging_bytes: int
+    quarantine_bytes: int
+    quarantined_objects: int
+    missing_objects: int
+    corrupted_objects: int
+    pending_objects: int
+    pending_deletion_objects: int
+    deduplication_savings_bytes: int
+    quota_bytes: int
+    available_quota_bytes: int
+    disk_total_bytes: int
+    disk_free_bytes: int
+
+
+class StorageVerifyRequest(CamelModel):
+    attachment_id: uuid.UUID | None = None
+    file_object_id: uuid.UUID | None = None
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
+
+
+class StorageVerifyDetail(CamelResponseModel):
+    file_object_id: str
+    storage_key: str
+    status: str
+
+
+class StorageVerifyResponse(CamelResponseModel):
+    checked: int
+    verified: int
+    missing: int
+    corrupted: int
+    details: list[StorageVerifyDetail]

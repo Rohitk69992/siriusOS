@@ -20,8 +20,11 @@ This file defines mandatory repository hygiene and engineering verification stan
 - Every state-changing route (`POST`, `PUT`, `PATCH`, `DELETE`) must enforce origin validation and session-bound HMAC `X-CSRF-Token`.
 - Versioned mutations must enforce atomic optimistic concurrency preconditions (`If-Match` -> `412`, `expectedVersion` -> `409`, missing precondition -> `428`, contradictory preconditions -> `422`).
 - Request-body size enforcement must stream incrementally and must not buffer arbitrarily large payloads in middleware before authentication or media-type verification.
-- Future Phase 2.4 file upload/download endpoints must enforce authentication, CSRF, streaming bounds, magic-byte validation, and quarantine isolation without enabling unauthenticated or full-memory buffering paths.
+- Phase 2.4 file upload/download endpoints must enforce authentication, CSRF, streaming bounds, magic-byte validation, and quarantine isolation without enabling unauthenticated or full-memory buffering paths.
 
 ## 4. Approval & Git Boundaries
-- Do not proceed into subsequent roadmap phases (2.4 Persistent File Storage, 2.5 IndexedDB Migration, 2.6 Performance/Indexing, 2.7 Backup/Restore, 2.8 Integration, 3.0 Production) without explicit Product Owner approval.
+- Do not proceed into subsequent roadmap phases (2.5 IndexedDB Migration, 2.6 Performance/Indexing, 2.7 Backup/Restore, 2.8 Integration, 3.0 Production) without explicit Product Owner approval.
 - Do not auto-commit, force-push, rewrite Git history, or modify `main` without explicit authorization.
+
+## Storage verification
+Use disposable test roots outside Git. Run the [storage checks](docs/backend/FILE_STORAGE_OPERATIONS.md) with exclusive test-cluster access. Keep quarantine, reports and traces private. Review dry-run findings before explicit cleanup.

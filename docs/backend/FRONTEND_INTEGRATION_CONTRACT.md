@@ -11,7 +11,7 @@
 |---|---|---|
 | `WorkspacePreferences` | `WorkspacePreferencesRead` | Exact key match, including explicit `@alias="interactive3d"`; adds optimistic `version`. |
 | `InboxItem` | `InboxRead` | Backend unifies `notes` / capture body text under `content` (relational column `content`); omits client-only `isDemo`. |
-| `Attachment` | `AttachmentRead` | Excludes IndexedDB `blobKey` & transient browser `objectUrl`; physical uploads/downloads deferred to Phase 2.4 (`501`). |
+| Attachment | AttachmentRead | [Server adapter](../../src/services/fileStorage.ts) uses fileObjectId and version. The workspace still reads local blobs. |
 | `WorkspaceSnapshot` | `BoundedSnapshotResponse` | Aligns all 16 collection keys plus `schemaVersion`; adds `bounded`, `maxPerCollection` (`<= 200`), and `truncatedCollections[]`. |
 | `Collection`, `Resource`, `Note`, `Task`, `Project`, `Goal`, `CalendarEvent`, `LearningTrack`, `CustomDatabase` | `*Read` DTOs | Include server-enforced `version` (`ETag`), derived `progressPct` / task counts / skill metrics, and omit `isDemo`. |
 

@@ -20,6 +20,11 @@ import app.models  # noqa: F401
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture(autouse=True)
+def isolated_storage(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIRIUSOS_STORAGE_ROOT", str(tmp_path / "private-vault"))
+
+
 @pytest.fixture(scope="session")
 def test_settings() -> DatabaseSettings:
     get_database_settings.cache_clear()

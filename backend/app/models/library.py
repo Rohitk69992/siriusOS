@@ -35,9 +35,18 @@ class FileObject(UUIDPrimaryKeyMixin, Base):
         CheckConstraint("byte_size >= 0", name="nonnegative_byte_size"),
         CheckConstraint("char_length(trim(storage_key)) > 0", name="nonempty_storage_key"),
         CheckConstraint(
-            "upload_status IN ('pending', 'ready', 'orphaned')",
+            "upload_status IN ('pending', 'ready', 'orphaned', 'pending_deletion', 'missing', 'corrupted', 'quarantined')",
             name="valid_upload_status",
         ),
+        CheckConstraint(
+            "integrity_status IN ('unknown', 'verified', 'missing', 'corrupted')",
+            name="valid_integrity_status",
+        ),
+        CheckConstraint(
+            "verified_page_count IS NULL OR verified_page_count >= 1",
+            name="positive_verified_page_count",
+        ),
+        Index("ix_file_objects_upload_status", "upload_status"),
     )
 
     storage_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
@@ -49,10 +58,85 @@ class FileObject(UUIDPrimaryKeyMixin, Base):
     upload_status: Mapped[str] = mapped_column(
         Text, nullable=False, default="ready", server_default=text("'ready'")
     )
+    integrity_status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="unknown", server_default=text("'unknown'")
+    )
+    integrity_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified_page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    orphaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class StorageUploadReservation(UUIDPrimaryKeyMixin, Base):
+    """Temporary staging capacity reservation preventing concurrent quota/staging exhaustion."""
+
+    __tablename__ = "storage_upload_reservations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'committed', 'released', 'expired')",
+            name="valid_reservation_status",
+        ),
+        CheckConstraint("declared_bytes >= 0", name="nonnegative_declared_bytes"),
+        CheckConstraint("reserved_bytes >= 0", name="nonnegative_reserved_bytes"),
+        CheckConstraint("char_length(trim(staging_key)) > 0", name="nonempty_staging_key"),
+        Index(
+            "ix_storage_upload_reservations_active_expires",
+            "expires_at",
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="active", server_default=text("'active'")
+    )
+    declared_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    staging_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    owner_token: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class StorageQuarantineRecord(UUIDPrimaryKeyMixin, Base):
+    """Audited quarantine tracking for structurally invalid, polyglot, or unsafe uploaded files."""
+
+    __tablename__ = "storage_quarantine_records"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('quarantined', 'purged', 'missing')",
+            name="valid_quarantine_status",
+        ),
+        CheckConstraint("byte_size >= 0", name="nonnegative_quarantine_bytes"),
+        CheckConstraint("char_length(trim(quarantine_key)) > 0", name="nonempty_quarantine_key"),
+        Index(
+            "ix_storage_quarantine_records_active_expires",
+            "expires_at",
+            postgresql_where=text("status = 'quarantined'"),
+        ),
+    )
+
+    quarantine_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    original_name: Mapped[str] = mapped_column(Text, nullable=False)
+    claimed_mime_type: Mapped[str] = mapped_column(Text, nullable=False)
+    detected_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reason_code: Mapped[str] = mapped_column(Text, nullable=False)
+    reason_detail: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="quarantined", server_default=text("'quarantined'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Attachment(UUIDPrimaryKeyMixin, SoftLifecycleMixin, Base):

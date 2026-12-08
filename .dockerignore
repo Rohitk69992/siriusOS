@@ -85,3 +85,17 @@ backend/logs/
 *.crash
 *.stackdump
 docs/assets/
+
+# Private document storage (directory-scoped)
+/storage/
+/staging/
+/objects/
+/quarantine/
+/maintenance/
+backend/storage/
+backend/staging/
+backend/objects/
+backend/maintenance/
+**/siriusos-storage/
+*.part
+*.quarantine
