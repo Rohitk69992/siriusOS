@@ -111,7 +111,7 @@ async def test_workflow_c_tasks_recurrence_and_projects(
             await client.post(
                 f"/api/v1/projects/{proj['id']}/milestones",
                 json={"title": "MVP Ready", "targetDate": "2026-12-10", "completed": True},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": str(proj_after_tasks["version"])},
             )
         ).json()
         ms_id = ms_added["milestones"][0]["id"]
@@ -120,7 +120,7 @@ async def test_workflow_c_tasks_recurrence_and_projects(
             await client.post(
                 f"/api/v1/projects/{proj['id']}/logs",
                 json={"title": "Architecture check", "content": "All tables verified"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": str(ms_added["version"])},
             )
         ).json()
         log_id = log_added["logs"][0]["id"]
@@ -129,7 +129,7 @@ async def test_workflow_c_tasks_recurrence_and_projects(
             await client.post(
                 f"/api/v1/projects/{proj['id']}/experiments",
                 json={"title": "PG Index Check", "hypothesis": "GIN speeds FTS", "status": "validated"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": str(log_added["version"])},
             )
         ).json()
         exp_id = exp_added["experiments"][0]["id"]
@@ -145,11 +145,11 @@ async def test_workflow_c_tasks_recurrence_and_projects(
 
         # Delete child log/experiment cleanly
         after_del = (
-            await client.delete(f"/api/v1/projects/{proj['id']}/logs/{log_id}", headers=hdrs)
+            await client.delete(f"/api/v1/projects/{proj['id']}/logs/{log_id}", headers={**hdrs, "If-Match": str(switched["version"])})
         ).json()
         assert len(after_del["logs"]) == 0
         after_del_exp = (
-            await client.delete(f"/api/v1/projects/{proj['id']}/experiments/{exp_id}", headers=hdrs)
+            await client.delete(f"/api/v1/projects/{proj['id']}/experiments/{exp_id}", headers={**hdrs, "If-Match": str(after_del["version"])})
         ).json()
         assert len(after_del_exp["experiments"]) == 0
 

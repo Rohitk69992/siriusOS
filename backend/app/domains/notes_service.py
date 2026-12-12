@@ -391,7 +391,6 @@ def soft_delete_note(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     for child in db.scalars(select(Note).where(Note.parent_id == row.id).with_for_update()).all():
@@ -460,7 +459,6 @@ def create_note_revision(
         current_version=row.version,
         expected_version=payload.expected_version,
         if_match_version=if_match_version,
-        required=False,
     )
     rev = NoteRevision(
         note_id=row.id,

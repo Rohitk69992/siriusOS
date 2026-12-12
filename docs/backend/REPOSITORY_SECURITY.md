@@ -28,3 +28,7 @@ The current gate requires Gitleaks across all local refs and the public working 
    - **`katex` (`0.16.47`, affected `0.11.0 - 0.18.1`, advisory `GHSA-238p-pmpm-9mq7`, low):** Upstream fix requires a breaking major upgrade (`0.19.1`). Mitigated by strict frontend DOMPurify allowlisting ([sanitize.ts](file:///C:/SiriusOS/src/utils/sanitize.ts)) and backend sanitizer filtering ([html_sanitizer.py](file:///C:/SiriusOS/backend/app/domains/html_sanitizer.py)) stripping `<annotation>`, `<annotation-xml>`, `<maction>`, `<mglyph>`, `<svg>`, `<script>`, and unsafe URIs.
 
 _Scheduled `git`/`env` reminders: always execute `verify_repo_security.ps1` before any manual commit or push; never run pytest against `dev` PostgreSQL (`5435`)._
+
+## Final Phase 2.4 verification
+
+The dated dependency and scanner counts above describe earlier reviews. The [closure report](PHASE_2_4_FINAL_CLOSURE.md) records the later audit. Build the frontend before running the repository gate. The gate checks index blobs, candidate and tracked working files, generated assets and locally reachable history. Exit 0 permits review, 1 reports failure, and 2 reports an incomplete check. Run `python scripts/test_security_gate.py` after scanner changes.

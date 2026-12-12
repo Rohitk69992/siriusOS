@@ -53,3 +53,5 @@ Only stop a cluster you started and control. Use `powershell -ExecutionPolicy By
 ## Development migration decision
 
 Development reported 0004. From the backend directory use a fresh PowerShell session with the private development configuration. Confirm the revision with `& .\.venv\Scripts\python.exe -m alembic -x target=dev current`. Review the record version changes in 0005 and storage changes in 0006. Preserve a recoverable copy first. Only after owner approval use `& .\.venv\Scripts\python.exe -m alembic -x target=dev upgrade 0006` and repeat current. The upgrade command is for the owner and was deliberately not run on development.
+
+Include `RUN_STORAGE_RESOURCES=1` alongside the three existing feature flags to enable the concurrent Windows process and staging measurements. From the repository root, run `python scripts/generate_storage_types.py --check` to check the generated storage DTOs against the exported API schema.

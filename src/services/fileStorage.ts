@@ -1,73 +1,9 @@
-import type { Attachment } from '@/types/domain';
-
-/** Server records stay separate from the IndexedDB prototype workspace during Phase 2.4. */
-export interface ServerAttachment extends Omit<
-  Attachment,
-  'lastReadPage' | 'totalPages' | 'readingProgressPct' | 'extractedTextSnippet' | 'isDemo'
-> {
-  fileObjectId: string | null;
-  version: number;
-  lastReadPage: number | null;
-  totalPages: number | null;
-  readingProgressPct: number | null;
-  extractedTextSnippet: string | null;
-  integrityStatus?: string | null;
-  verifiedPageCount?: number | null;
-}
-
-export interface StorageUsage {
-  activeAttachments: number;
-  archivedAttachments: number;
-  trashedAttachments: number;
-  physicalObjects: number;
-  physicalBytes: number;
-  publishedBytes: number;
-  logicalAttachments: number;
-  logicalBytes: number;
-  orphanedBytes: number;
-  reservedBytes: number;
-  stagingBytes: number;
-  quarantineBytes: number;
-  quarantinedObjects: number;
-  missingObjects: number;
-  corruptedObjects: number;
-  pendingObjects: number;
-  pendingDeletionObjects: number;
-  deduplicationSavingsBytes: number;
-  quotaBytes: number;
-  availableQuotaBytes: number;
-  diskTotalBytes: number;
-  diskFreeBytes: number;
-}
-
-export interface StorageVerifyInput {
-  attachmentId?: string | null;
-  fileObjectId?: string | null;
-  limit?: number;
-  offset?: number;
-}
-
-export interface StorageVerifyDetail {
-  fileObjectId: string;
-  storageKey: string;
-  status: string;
-}
-
-export interface StorageVerifyResult {
-  checked: number;
-  verified: number;
-  missing: number;
-  corrupted: number;
-  details: StorageVerifyDetail[];
-}
-
-export interface ReadingProgressUpdate {
-  lastReadPage: number;
-  totalPages?: number | null;
-  readingProgressPct?: number | null;
-  lastOpenedAt?: string | null;
-  expectedVersion?: number | null;
-}
+import type {
+  ReadingProgressUpdate, ServerAttachment, StorageUsage, StorageVerifyInput, StorageVerifyResult,
+} from '@/types/serverStorage.generated';
+export type {
+  ReadingProgressUpdate, ServerAttachment, StorageUsage, StorageVerifyDetail, StorageVerifyInput, StorageVerifyResult,
+} from '@/types/serverStorage.generated';
 
 export interface UploadAttachmentOptions {
   name?: string;

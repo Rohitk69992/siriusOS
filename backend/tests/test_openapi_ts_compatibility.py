@@ -11,7 +11,7 @@ from app.main import app
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOMAIN_TS_PATH = REPO_ROOT / "src" / "types" / "domain.ts"
 SETTINGS_TS_PATH = REPO_ROOT / "src" / "types" / "settings.ts"
-FILE_STORAGE_TS_PATH = REPO_ROOT / "src" / "services" / "fileStorage.ts"
+FILE_STORAGE_TS_PATH = REPO_ROOT / "src" / "types" / "serverStorage.generated.ts"
 OPENAPI_JSON_PATH = REPO_ROOT / "docs" / "backend" / "openapi.v1.json"
 
 
@@ -57,7 +57,7 @@ def test_openapi_matches_exported_json_and_typescript_contracts() -> None:
         ("InboxRead", domain_ts, "InboxItem", {"notes"}),  # Backend unifies inbox text under `content`; DB maps notes=content
         ("NoteRead", domain_ts, "Note", set()),
         ("NoteRevisionRead", domain_ts, "NoteRevision", set()),
-        ("AttachmentRead", domain_ts, "Attachment", {"blobKey", "objectUrl"}),  # Binaries deferred to Phase 2.4
+        ("AttachmentRead", domain_ts, "Attachment", {"blobKey", "objectUrl"}),
         ("TaskRead", domain_ts, "Task", set()),
         ("ProjectRead", domain_ts, "Project", set()),
         ("MilestoneRead", domain_ts, "Milestone", set()),

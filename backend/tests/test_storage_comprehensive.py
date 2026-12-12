@@ -406,7 +406,7 @@ async def test_metadata_links_reading_progress_ranges_caching_and_restore(
         assert rp_body["readingProgressPct"] == 50.0
         assert rp_body["lastOpenedAt"] is not None
 
-        # Verify Last-Modified / If-Modified-Since AND light Range handling without full SHA-256 hash
+        # Verify Last-Modified / If-Modified-Since AND full verification on every delivery path
         content_url = f"/api/v1/attachments/{att['id']}/content"
         verify_calls = 0
         orig_verify = storage.verify
@@ -419,10 +419,10 @@ async def test_metadata_links_reading_progress_ranges_caching_and_restore(
         monkeypatch.setattr(storage, "verify", counted_verify)
 
         head_res = await client.head(content_url)
-        assert head_res.status_code == 200 and verify_calls == 0
+        assert head_res.status_code == 200 and verify_calls == 1
         range_res = await client.get(content_url, headers={"Range": "bytes=0-15"})
         assert range_res.status_code == 206 and range_res.content == pdf_bytes[:16]
-        assert verify_calls == 0  # Range requests must NOT hash whole object!
+        assert verify_calls == 2
 
         ims_res = await client.get(
             content_url,
@@ -432,7 +432,28 @@ async def test_metadata_links_reading_progress_ranges_caching_and_restore(
 
         dl_full = await client.get(f"/api/v1/attachments/{att['id']}/download")
         assert dl_full.status_code == 200 and dl_full.content == pdf_bytes
-        assert verify_calls == 1  # Full download enforces SHA-256 verification!
+        assert verify_calls == 4
+
+        phys = store.path(att["contentHash"])
+        check_url = "/api/v1/attachments/storage/verify"
+        for offset, affected_range in [(8, "bytes=0-15"), (-2, "bytes=-16")]:
+            damaged = bytearray(pdf_bytes)
+            damaged[offset] ^= 1
+            phys.write_bytes(damaged)
+            ranged, full, inspected = await asyncio.gather(
+                client.get(content_url, headers={"Range": affected_range}),
+                client.get(content_url),
+                client.post(check_url, json={}, headers=hdrs),
+            )
+            assert ranged.status_code == full.status_code == 503
+            assert inspected.json()["corrupted"] == 1
+            assert (await client.head(content_url)).status_code == 503
+            assert (await client.get(content_url, headers={"If-None-Match": head_res.headers["etag"]})).status_code == 503
+            assert (await client.get(content_url, headers={"Range": "bytes=999999999-"})).status_code == 503
+            assert phys.read_bytes() == damaged
+            assert (await client.get(f"/api/v1/attachments/{att['id']}")).json()["id"] == att["id"]
+        phys.write_bytes(pdf_bytes)
+        assert (await client.post(check_url, json={}, headers=hdrs)).json()["verified"] == 1
 
         # Trash attachment & parent collection -> restore detaches trashed collectionId
         col_get = await client.get(f"/api/v1/collections/{col['id']}")

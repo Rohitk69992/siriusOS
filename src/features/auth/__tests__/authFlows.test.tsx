@@ -277,7 +277,7 @@ describe('Phase 2.2.1 Authentication & First-Time Setup UI Flows', () => {
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === '/api/v1/auth/logout') {
+      if (url === '/api/v1/auth/logout' || url === '/api/v1/auth/sessions/sess-live') {
         logoutAttempts += 1;
         if (logoutAttempts === 1) {
           return jsonResponse(

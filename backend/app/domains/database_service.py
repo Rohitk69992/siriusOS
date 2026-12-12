@@ -845,7 +845,6 @@ def soft_delete_database(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(
@@ -885,7 +884,6 @@ def add_database_property(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     pkey = (payload.id or f"col-{uuid.uuid4().hex[:8]}").strip()
@@ -936,7 +934,6 @@ def update_database_property(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     prop = db.scalar(
@@ -996,7 +993,6 @@ def reorder_database_properties(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     props = list(
@@ -1036,7 +1032,6 @@ def delete_database_property(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     prop = db.scalar(
@@ -1390,7 +1385,6 @@ def delete_database_record(
     check_version_precondition(
         current_version=rec.version,
         if_match_version=if_match_version,
-        required=False,
     )
     db.delete(rec)
     db.flush()
@@ -1408,7 +1402,6 @@ def add_database_view(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     vkey = (payload.id or f"v-{uuid.uuid4().hex[:8]}").strip()
@@ -1463,7 +1456,6 @@ def update_database_view(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     v = db.scalar(
@@ -1514,7 +1506,6 @@ def delete_database_view(
     check_version_precondition(
         current_version=db_row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     baseline_version = db_row.version
     v = db.scalar(

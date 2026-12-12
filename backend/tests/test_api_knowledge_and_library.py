@@ -240,7 +240,7 @@ async def test_workflow_b_notes_graph_revisions_and_library_metadata(
             await client.post(
                 f"/api/v1/notes/{note_a['id']}/revisions",
                 json={"summary": "Baseline"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": str(note_a["version"])},
             )
         ).json()
 

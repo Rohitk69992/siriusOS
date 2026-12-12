@@ -75,7 +75,7 @@ def test_storage_restart(clean_test_db, app_session_factory, test_settings, tmp_
             else:
                 pytest.fail("Server readiness timed out")
             if not attempt and os.getenv("RUN_STORAGE_RESOURCES") == "1":
-                measure_resources(origin, password, tmp_path / "isolated", server.pid)
+                measure_resources(origin, password, tmp_path / "isolated", server.pid, app_session_factory)
             if not attempt and os.getenv("RUN_STORAGE_BENCH") == "1":
                 benchmark(origin, password, env, backend)
             for stage in ["initial"] if not attempt else ["application", "database"]:
@@ -260,10 +260,12 @@ def test_workspace_e2e(clean_test_db, app_session_factory, test_settings, tmp_pa
         engine.dispose()
 
 
-def measure_resources(origin, password, root, pid):
+def measure_resources(origin, password, root, pid, session_factory):
     """Sample only the isolated Windows Uvicorn process and its staging directory."""
     from concurrent.futures import ThreadPoolExecutor
     import threading
+
+    from sqlalchemy import text
 
     barrier = threading.Barrier(2, timeout=10)
     with httpx.Client(base_url=origin+"/api/v1/", trust_env=False, timeout=30) as client:
@@ -272,12 +274,31 @@ def measure_resources(origin, password, root, pid):
                             headers={"Origin":origin,"X-CSRF-Token":pre})
         client.headers.update({"Origin":origin,"X-CSRF-Token":login.raise_for_status().json()["csrf_token"]})
         def send(letter):
-            files = {"file":("bounded.txt",letter * (8 * 1024**2),"text/plain")}
+            from io import BytesIO
+            from pypdf import PdfWriter
+            from pypdf.generic import DecodedStreamObject, NameObject
+            writer = PdfWriter()
+            page = writer.add_blank_page(width=612,height=792)
+            body = DecodedStreamObject()
+            body.set_data(b"%" + letter*(48*1024**2) + b"\n")
+            page[NameObject("/Contents")] = writer._add_object(body)
+            buf = BytesIO()
+            writer.write(buf)
+            data = buf.getvalue()
+            files = {"file":("bounded.pdf",data,"application/pdf")}
             barrier.wait()
             start = time.perf_counter()
             result = client.post("attachments/upload",files=files)
             assert result.status_code == 201
-            return round((time.perf_counter()-start)*1000,1)
+            elapsed = round((time.perf_counter()-start)*1000,1)
+            url = "attachments/"+result.json()["id"]+"/content"
+            ranges = []
+            for offset in (0,len(data)//2,len(data)-65536):
+                start=time.perf_counter()
+                response=client.get(url,headers={"Range":f"bytes={offset}-{offset+65535}"})
+                assert response.status_code==206 and response.content==data[offset:offset+65536]
+                ranges.append(round((time.perf_counter()-start)*1000,1))
+            return (len(data),elapsed,ranges)
 
         # Windows virtual environments may use a launcher with a child Python process.
         script = """
@@ -285,16 +306,19 @@ def measure_resources(origin, password, root, pid):
             Where-Object Name -eq 'python.exe' | Select-Object -First 1
         $server = Get-Process -Id PIDVALUE
         if ($child) { $server = Get-Process -Id $child.ProcessId }
-        $server.WorkingSet64
+        "$($server.WorkingSet64) $($server.TotalProcessorTime.Ticks)"
         while ($true) {
             $server.Refresh()
-            $server.WorkingSet64
+            "$($server.WorkingSet64) $($server.TotalProcessorTime.Ticks)"
             Start-Sleep -Milliseconds 10
         }
         """.replace("PIDVALUE",str(pid))
         proc = subprocess.Popen(["powershell","-NoProfile","-Command",script],stdout=subprocess.PIPE,text=True)
         try:
-            baseline = int(proc.stdout.readline())
+            baseline, initial_ticks = map(int, proc.stdout.readline().split())
+            sample_start = time.perf_counter()
+            health_latencies = []
+            connections = []
             peak = 0
             with ThreadPoolExecutor(max_workers=2) as pool:
                 jobs = [pool.submit(send,letter) for letter in (b"x",b"y")]
@@ -303,10 +327,24 @@ def measure_resources(origin, password, root, pid):
                         peak = max(peak,sum(f.stat().st_size for f in (root/"staging").glob("*.part")))
                     except FileNotFoundError:
                         continue
+                    start = time.perf_counter()
+                    client.get("health").raise_for_status()
+                    health_latencies.append((time.perf_counter() - start) * 1000)
+                    with session_factory() as session:
+                        connections.append(session.scalar(text(
+                            "SELECT count(*) FROM pg_stat_activity "
+                            "WHERE datname = current_database() AND usename = current_user"
+                        )))
                     time.sleep(.005)
                 durations = [job.result() for job in jobs]
         finally:
             proc.terminate()
             output,_ = proc.communicate(timeout=10)
-        print("resource-sample",baseline,max([baseline]+[int(v) for v in output.split()]),peak,durations)
+        samples = [tuple(map(int, line.split())) for line in output.splitlines() if len(line.split()) == 2]
+        assert samples and health_latencies and connections
+        elapsed = time.perf_counter() - sample_start
+        core_percent = (samples[-1][1] - initial_ticks) / 10_000_000 / elapsed * 100
+        print("resource-sample", baseline, max(rss for rss, _ in samples), peak, durations)
+        print("resource-probes", round(core_percent, 1), len(health_latencies),
+              round(max(health_latencies), 1), min(connections), max(connections))
         client.post("auth/logout").raise_for_status()

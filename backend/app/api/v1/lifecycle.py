@@ -5,7 +5,6 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
-from starlette.concurrency import run_in_threadpool
 
 from app.api.v1.deps import (
     PaginationParams,
@@ -111,7 +110,7 @@ def restore_entity_endpoint(
     response_model_by_alias=True,
     dependencies=[Depends(require_api_mutation)],
 )
-async def permanently_delete_entity_endpoint(
+def permanently_delete_entity_endpoint(
     entity_type: str,
     entity_id: uuid.UUID,
     request: Request,
@@ -130,7 +129,7 @@ async def permanently_delete_entity_endpoint(
     store = getattr(request.app.state, "storage", None)
     if store is not None and pending_targets:
         for obj_id in pending_targets:
-            await run_in_threadpool(store.finalize_pending_deletion, session_factory, obj_id)
+            store.finalize_pending_deletion(session_factory, obj_id)
     return result
 
 

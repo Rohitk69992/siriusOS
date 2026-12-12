@@ -329,8 +329,18 @@ async def test_route_method_head_trailing_slash_and_streaming_body_limits(
         )
         assert unauth_stream.status_code == 401
 
+        import re
+        mutations = [(method, re.sub(r"{[^}]+}", dummy_id, path))
+                     for path, methods in spec["paths"].items()
+                     if path not in ("/api/v1/auth/setup", "/api/v1/auth/unlock")
+                     for method in methods if method in {"post", "put", "patch", "delete"}]
+        for method, path in mutations:
+            assert (await client.request(method,path)).status_code == 401, (method,path)
         csrf = await _unlock_owner(app_engine, client)
         hdrs = {"X-CSRF-Token": csrf}
+        for method, path in mutations:
+            assert (await client.request(method,path)).status_code == 403, (method,path)
+            assert (await client.request(method,path,headers={**hdrs,"Origin":"https://invalid.example"})).status_code == 403, (method,path)
 
         # 4) Authenticated chunked request WITHOUT Content-Type rejected with 415
         async def small_stream():
@@ -854,12 +864,12 @@ async def test_concurrent_cycles_idempotency_empty_options_and_trash_races(
                 headers=hdrs,
             )
         ).json()
-        await client.delete(f"/api/v1/tasks/{task_with_proj['id']}", headers=hdrs)
-        await client.delete(f"/api/v1/projects/{trashed_proj['id']}", headers=hdrs)
+        deleted_task = (await client.delete(f"/api/v1/tasks/{task_with_proj['id']}", headers={**hdrs, "If-Match": str(task_with_proj["version"])})).json()
+        await client.delete(f"/api/v1/projects/{trashed_proj['id']}", headers={**hdrs, "If-Match": str(trashed_proj["version"])})
 
         rr1, rr2 = await asyncio.gather(
-            client.post(f"/api/v1/trash/task/{task_with_proj['id']}/restore", headers=hdrs),
-            client.post(f"/api/v1/trash/task/{task_with_proj['id']}/restore", headers=hdrs),
+            client.post(f"/api/v1/trash/task/{task_with_proj['id']}/restore", headers={**hdrs, "If-Match": str(deleted_task["version"])}),
+            client.post(f"/api/v1/trash/task/{task_with_proj['id']}/restore", headers={**hdrs, "If-Match": str(deleted_task["version"])}),
         )
         assert sorted([rr1.status_code, rr2.status_code]) == [200, 409]
         winner = rr1 if rr1.status_code == 200 else rr2

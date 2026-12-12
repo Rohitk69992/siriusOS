@@ -46,12 +46,8 @@ try {
     'playwright/.auth/owner.json',
     'auth-state.json'
   )
-  foreach ($sample in $mustIgnore) {
-    $matched = git check-ignore $sample
-    if ($LASTEXITCODE -ne 0 -or -not $matched) {
-      throw "Security policy failure: '$sample' is NOT ignored by .gitignore"
-    }
-  }
+  $ignored = git check-ignore --no-index -- $mustIgnore
+  if ($LASTEXITCODE -ne 0 -or @($ignored).Count -ne $mustIgnore.Count) { throw 'Private path exclusion failed' }
   Write-Host "PASS: All $($mustIgnore.Count) sensitive path classes ignored."
 
   Write-Host '== 3. Verifying legitimate code, templates, migrations, and schema docs remain trackable =='
@@ -68,31 +64,17 @@ try {
     'src/services/fileStorage.ts',
     'src/features/storage/StorageAndDataPage.tsx'
   )
-  foreach ($safePath in $mustAllow) {
-    git check-ignore -q $safePath
-    if ($LASTEXITCODE -ne 1) {
-      throw "Overbroad exclusion detected: '$safePath' is unexpectedly ignored"
-    }
-  }
+  git check-ignore --no-index -- $mustAllow *> $null
+  if ($LASTEXITCODE -ne 1) { throw 'Source path incorrectly excluded or Git inspection failed' }
   Write-Host "PASS: All $($mustAllow.Count) legitimate repository asset paths remain trackable."
 
-  if (Test-Path (Join-Path $RepoRoot 'dist')) {
-    Write-Host '== 4. Scanning built frontend assets (dist/) for accidental backend secret variable names =='
-    $hits = Get-ChildItem -Path (Join-Path $RepoRoot 'dist') -Recurse -File |
-      Select-String -Pattern 'SIRIUSOS_DB_|SIRIUSOS_CSRF_SECRET_KEY|SIRIUSOS_TEST_DB_' -SimpleMatch:$false
-    if ($hits) {
-      throw "Found backend environment secret identifier references inside dist/"
-    }
-    Write-Host 'PASS: Zero backend secret identifiers present in dist/.'
-  }
-
-  Write-Host '== 5. Executing mandatory Gitleaks history and public working-tree scan =='
+  Write-Host '== 4. Executing mandatory Gitleaks history and public working-tree scan =='
   if ($DiagnosticOnly -or $SkipGitleaks) {
     Write-Warning 'INCOMPLETE: Gitleaks secret scan was skipped (diagnostic-only mode). Push is PROHIBITED.'
     exit 2
   }
 
-  $glCmd = Get-Command gitleaks -CommandType Application -ErrorAction SilentlyContinue
+  $glCmd = Get-Command gitleaks -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $glCmd) {
     Write-Error 'SECURITY GATE FAILED: gitleaks binary not found on PATH. Push is PROHIBITED.'
     exit 1
@@ -110,15 +92,16 @@ try {
     exit 1
   }
 
-  & $gl git . --log-opts=--all --config $cfgPath --redact --no-banner
-  if ($LASTEXITCODE -ne 0) {
-    Write-Error "SECURITY GATE FAILED: Gitleaks Git history/refs scan exited with code $LASTEXITCODE."
-    exit 1
-  }
-
+  $shallow = git rev-parse --is-shallow-repository
+  if ($LASTEXITCODE -ne 0 -or $shallow -ne 'false') { throw 'Incomplete repository history' }
+  $refs = git for-each-ref --format='%(objectname)'
+  if ($LASTEXITCODE -ne 0 -or !$refs) { throw 'Cannot enumerate local refs' }
+  $count = git rev-list --count --all HEAD
+  if ($LASTEXITCODE -ne 0 -or [int]$count -lt 1) { throw 'Cannot enumerate commits' }
+  Write-Host "Local history includes $count reachable commits across $(@($refs).Count) refs and HEAD."
   $pyCmd = Join-Path $RepoRoot 'backend\.venv\Scripts\python.exe'
   if (-not (Test-Path $pyCmd)) {
-    $pyCmd = (Get-Command python -CommandType Application -ErrorAction Stop).Source
+    $pyCmd = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   }
   & $pyCmd (Join-Path $RepoRoot 'scripts\scan_public_tree.py') $gl
   if ($LASTEXITCODE -ne 0) {
@@ -126,7 +109,7 @@ try {
     exit 1
   }
 
-  Write-Host "PASS: Gitleaks v$version scanned all local Git refs and public working files cleanly (0 leaks)."
+  Write-Host "PASS: Gitleaks v$version scanned history, index, working files and production build cleanly (0 leaks)."
   exit 0
 }
 finally {

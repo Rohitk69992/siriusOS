@@ -357,6 +357,9 @@ def content(
             "Content-Disposition": f"{mode}; filename=\"{fallback_name}\"; filename*=UTF-8''{quote(safe_name, safe='')}",
         }
 
+        store.acquire_read_slot()
+        slot_held = True
+        stream = store.verified(obj, factory=session_factory)
         if_none_match = request.headers.get("if-none-match", "")
         has_valid_range_req = (
             request.method == "GET"
@@ -365,8 +368,6 @@ def content(
         )
 
         if any(v.strip().removeprefix("W/") in ("*", tag) for v in if_none_match.split(",")):
-            with store.open_for_stream(obj, verify_hash=False, factory=session_factory):
-                pass
             return Response(status_code=304, headers=headers)
         if not if_none_match and "if-modified-since" in request.headers:
             try:
@@ -374,8 +375,6 @@ def content(
                 if ims.tzinfo is None:
                     ims = ims.replace(tzinfo=timezone.utc)
                 if last_mod_dt <= ims.astimezone(timezone.utc):
-                    with store.open_for_stream(obj, verify_hash=False, factory=session_factory):
-                        pass
                     return Response(status_code=304, headers=headers)
             except (TypeError, ValueError):
                 pass
@@ -384,8 +383,6 @@ def content(
         if has_valid_range_req:
             bounds = byte_range(request.headers["range"], size)
             if not bounds:
-                with store.open_for_stream(obj, verify_hash=False, factory=session_factory):
-                    pass
                 return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
             start, end = bounds
             status = 206
@@ -393,14 +390,8 @@ def content(
 
         headers["Content-Length"] = str(end - start + 1)
         if request.method == "HEAD":
-            with store.open_for_stream(obj, verify_hash=False, factory=session_factory):
-                pass
             return Response(headers=headers)
 
-        verify_hash = status == 200 and (is_download or store.cfg.storage_verify_on_full_download)
-        store.acquire_read_slot()
-        slot_held = True
-        stream = store.open_for_stream(obj, verify_hash=verify_hash, factory=session_factory)
 
         result = DocumentResponse(
             stream,

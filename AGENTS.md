@@ -28,3 +28,6 @@ This file defines mandatory repository hygiene and engineering verification stan
 
 ## Storage verification
 Use disposable test roots outside Git. Run the [storage checks](docs/backend/FILE_STORAGE_OPERATIONS.md) with exclusive test-cluster access. Keep quarantine, reports and traces private. Review dry-run findings before explicit cleanup.
+
+## Closure evidence
+Build the production frontend before the mandatory security gate. Run `python scripts/test_security_gate.py` after changing scanner logic. Verify index blobs, working files, deployment artifacts and every locally reachable ref. Run browser storage-failure and same-length corruption tests after changes to session restoration or content delivery. Keep engineering checkpoints under ignored `.local/engineering/`.

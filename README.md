@@ -218,3 +218,5 @@ Treat JSON exports and ZIP backups as private. JSON can contain full note text. 
 ## License and maintainership
 
 Maintained by [Rohitk69992](https://github.com/Rohitk69992). This repository contains no license file or declared open-source license.
+
+[Final engineering closure through Phase 2.4](docs/backend/PHASE_2_4_FINAL_CLOSURE.md)

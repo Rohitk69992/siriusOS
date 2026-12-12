@@ -281,7 +281,6 @@ def soft_delete_collection(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     now = datetime.now(timezone.utc)
     row.deleted_at = now
@@ -837,7 +836,6 @@ def soft_delete_resource(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved resource to Trash", entity_type="resource", entity_id=row.id, entity_title=row.title)
@@ -1059,7 +1057,6 @@ def soft_delete_inbox_item(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     db.flush()

@@ -285,7 +285,7 @@ async def test_persistence_across_real_postgres_stop_and_start(
             rev = await c1.post(
                 f"/api/v1/revisions/{topic_id}/attempts",
                 json={"confidence": 4, "notes": "Verified before PG stop"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": str(track["modules"][0]["topics"][0]["version"])},
             )
             assert rev.status_code == 201
             cdb = (

@@ -502,7 +502,6 @@ def soft_delete_task(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved task to Trash", entity_type="task", entity_id=row.id, entity_title=row.title)
@@ -903,7 +902,6 @@ def soft_delete_project(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(db, action="Moved project to Trash", entity_type="project", entity_id=row.id, entity_title=row.name)
@@ -925,7 +923,6 @@ def add_project_milestone(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     max_ord = db.scalar(
@@ -970,7 +967,6 @@ def update_project_milestone(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     ms = db.scalar(
@@ -1016,7 +1012,6 @@ def add_project_log(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     db.add(
@@ -1045,7 +1040,6 @@ def add_project_experiment(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     db.add(
@@ -1076,7 +1070,6 @@ def update_project_experiment(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     ex = db.scalar(
@@ -1112,7 +1105,6 @@ def delete_project_milestone(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     ms = db.scalar(
@@ -1140,7 +1132,6 @@ def delete_project_log(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     lg = db.scalar(
@@ -1168,7 +1159,6 @@ def delete_project_experiment(
     check_version_precondition(
         current_version=proj.version,
         if_match_version=if_match_version,
-        required=False,
     )
     proj_baseline = proj.version
     ex = db.scalar(

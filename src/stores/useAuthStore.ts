@@ -6,6 +6,7 @@ import {
   getCsrfToken,
   logoutAllOwnerSessions,
   logoutOwnerSession,
+  revokeOwnerSession,
   setupOwnerAccount,
   unlockOwnerSession,
   type ChangePasswordPayload,
@@ -92,19 +93,50 @@ export interface AuthState {
 }
 
 const LOGOUT_INTENT = 'siriusos.logoutPending';
+const LOGOUT_COOKIE = 'siriusos_lock';
+let logoutTarget: string | null = null;
+function readLogoutTarget(): string | null {
+  try {
+    const record = document.cookie.split('; ').find(part => part.startsWith(LOGOUT_COOKIE + '='));
+    const target = record?.slice(LOGOUT_COOKIE.length + 1);
+    if (target && target !== '1') return target;
+  } catch { /* Try the independently persisted public session identifier. */ }
+  try { return localStorage.getItem(LOGOUT_INTENT + '.target') || logoutTarget; }
+  catch { return logoutTarget; }
+}
 function pendingLogout() {
   try {
-    return localStorage.getItem(LOGOUT_INTENT) === '1';
+    if (document.cookie.split('; ').some(part => part.startsWith(LOGOUT_COOKIE + '='))) return true;
+    if (localStorage.getItem(LOGOUT_INTENT) !== null) return true;
+    // Reads can succeed while writes fail (quota or browser policy).
+    const probe = LOGOUT_INTENT + '.probe';
+    localStorage.setItem(probe, '1');
+    const writable = localStorage.getItem(probe) === '1';
+    localStorage.removeItem(probe);
+    return !writable;
   } catch {
-    return false;
+    return true;
   }
 }
 function markLogout(pending: boolean) {
   try {
-    if (pending) localStorage.setItem(LOGOUT_INTENT, '1');
-    else localStorage.removeItem(LOGOUT_INTENT);
+    if (pending) {
+      localStorage.setItem(LOGOUT_INTENT, '1');
+      if (logoutTarget) localStorage.setItem(LOGOUT_INTENT + '.target', logoutTarget);
+    } else {
+      localStorage.removeItem(LOGOUT_INTENT);
+      localStorage.removeItem(LOGOUT_INTENT + '.target');
+    }
   } catch {
-    /* Keep in-memory lock when browser storage is unavailable. */
+    // Restoration probes storage independently on every initialization.
+  }
+  if (!pending) logoutTarget = null;
+  try {
+    // This cookie can only request a local lock. It conveys no authority.
+    document.cookie = LOGOUT_COOKIE + '=' + (logoutTarget || '1') + '; Path=/; SameSite=Strict; Max-Age=' +
+      (pending ? '31536000' : '0') + (location.protocol === 'https:' ? '; Secure' : '');
+  } catch {
+    // Storage probes still fail closed when browser persistence is denied.
   }
 }
 
@@ -298,6 +330,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   unlock: async (password: string) => {
+    // Reconcile the previous session before replacing its HttpOnly cookie.
+    if (get().logoutRevocationPending && readLogoutTarget() && !(await get().retryServerLogout())) return false;
     set({
       isVerifying: true,
       logoutRevocationPending: false,
@@ -340,6 +374,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: async () => {
+    logoutTarget = get().currentSessionId;
     markLogout(true);
     broadcastAuthEvent({ type: 'locked', reason: 'logout' });
     set({ logoutRevocationPending: true });
@@ -366,8 +401,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
           (firstErr.code === 'csrf_invalid' || firstErr.code === 'csrf_missing')
         ) {
           const fresh = await getCsrfToken();
-          if (fresh.authenticated && fresh.csrf_token) {
-            await logoutOwnerSession(fresh.csrf_token);
+          if (fresh.authenticated && fresh.csrf_token && logoutTarget) {
+            await revokeOwnerSession(logoutTarget, fresh.csrf_token);
             return;
           }
           if (!fresh.authenticated) {
@@ -431,7 +466,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         });
         return true;
       }
-      await logoutOwnerSession(csrf.csrf_token);
+      const target = readLogoutTarget();
+      if (!target) throw new Error('Previous session identity unavailable. Unlock explicitly and review active sessions.');
+      try {
+        await revokeOwnerSession(target, csrf.csrf_token);
+      } catch (err) {
+        if (!(err instanceof AuthApiError && err.code === 'session_not_found')) throw err;
+      }
       markLogout(false);
       set({
         isVerifying: false,

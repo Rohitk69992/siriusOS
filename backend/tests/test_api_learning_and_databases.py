@@ -97,7 +97,7 @@ async def test_workflow_d_learning_os_revisions_and_skills(
         att_1 = await client.post(
             f"/api/v1/revisions/{top_wal['id']}/attempts",
             json={"confidence": 4, "notes": "Reviewed ARIES algorithm"},
-            headers={**hdrs, "Idempotency-Key": "rev-1"},
+            headers={**hdrs, "If-Match": str(top_wal["version"]), "Idempotency-Key": "rev-1"},
         )
         assert att_1.status_code == 201
         assert att_1.json()["nextIntervalDays"] == 3
@@ -129,7 +129,7 @@ async def test_workflow_d_learning_os_revisions_and_skills(
         att_2 = await client.post(
             f"/api/v1/revisions/{top_wal['id']}/attempts",
             json={"confidence": 1, "notes": "Forgot checkpoint LSN"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": str(wal_after_patch["version"])},
         )
         assert att_2.status_code == 201 and att_2.json()["nextIntervalDays"] == 1
 
@@ -178,10 +178,11 @@ async def test_workflow_d_learning_os_revisions_and_skills(
         assert sess_bad.status_code == 422
 
         # Granular question + activity + Skills matrix summary
+        mvcc_after_patch = next(t for t in patched_tr["modules"][0]["topics"] if t["id"] == top_mvcc["id"])
         q_r = await client.post(
             f"/api/v1/learning/topics/{top_mvcc['id']}/questions",
             json={"prompt": "What is snapshot isolation?", "answer": "Read committed at txn start.", "difficulty": "medium"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": str(mvcc_after_patch["version"])},
         )
         assert q_r.status_code == 201
 
@@ -274,7 +275,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
         strict_fail = await client.patch(
             f"/api/v1/databases/{db_id}/properties/p-title",
             json={"type": "number", "conversionPolicy": "strict"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": (await client.get(f"/api/v1/databases/{db_id}")).headers["etag"]},
         )
         assert strict_fail.status_code == 409
 
@@ -282,7 +283,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
         clear_ok = await client.patch(
             f"/api/v1/databases/{db_id}/properties/p-title",
             json={"type": "number", "conversionPolicy": "clear_incompatible"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": (await client.get(f"/api/v1/databases/{db_id}")).headers["etag"]},
         )
         assert clear_ok.status_code == 200
 
@@ -290,7 +291,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
         num_to_text = await client.patch(
             f"/api/v1/databases/{db_id}/properties/p-num",
             json={"type": "text", "conversionPolicy": "strict"},
-            headers=hdrs,
+            headers={**hdrs, "If-Match": (await client.get(f"/api/v1/databases/{db_id}")).headers["etag"]},
         )
         assert num_to_text.status_code == 200
 
@@ -304,7 +305,7 @@ async def test_workflow_e_custom_databases_typed_cells_and_schema_changes(
             client.patch(
                 f"/api/v1/databases/{db_id}/properties/p-num",
                 json={"type": "long_text", "conversionPolicy": "clear_incompatible"},
-                headers=hdrs,
+                headers={**hdrs, "If-Match": (await client.get(f"/api/v1/databases/{db_id}")).headers["etag"]},
             ),
         )
         assert c1.status_code == 200 and c2.status_code == 200

@@ -220,6 +220,13 @@ class AppSecuritySettings(BaseSettings):
     storage_quarantine_retention_hours: int = Field(default=168, ge=1, le=2160)
     storage_quarantine_enabled: bool = True
     storage_verify_on_full_download: bool = True
+
+    @field_validator("storage_verify_on_full_download")
+    @classmethod
+    def require_integrity(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Storage integrity verification cannot be disabled")
+        return value
     storage_slots: int = Field(default=2, ge=1, le=16)
     storage_read_slots: int = Field(default=16, ge=1, le=128)
     storage_timeout_seconds: int = Field(default=120, ge=1, le=3600)

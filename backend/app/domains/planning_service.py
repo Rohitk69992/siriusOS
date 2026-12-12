@@ -397,7 +397,6 @@ def soft_delete_goal(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     for child in db.scalars(select(Goal).where(Goal.parent_goal_id == row.id).with_for_update()).all():
@@ -600,7 +599,6 @@ def soft_delete_calendar_event(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     db.flush()

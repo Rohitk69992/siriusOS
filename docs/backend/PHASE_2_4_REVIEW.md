@@ -1,5 +1,7 @@
 # Phase 2.4 handover · 8 December 2026
 
+Historical handover. For the later scanner, migration, storage and browser verification, see the [final closure report](PHASE_2_4_FINAL_CLOSURE.md).
+
 ## Recovered state
 
 Branch `phase2-backend` at `4dd094d` matched its upstream. There were 37 modified tracked files, 11 untracked files and no staged changes. The working tree contained a functioning implementation, including revision 0006, a private object store, CLI, browser fixtures, typed client, PDF and KaTeX changes and a persistent logout marker. Git cannot attribute individual uncommitted lines to an agent. The untracked file `s` resembles colorized diff statistics. It was left untouched and should stay out of any commit.

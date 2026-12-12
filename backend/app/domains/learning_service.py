@@ -687,7 +687,6 @@ def soft_delete_learning_track(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     row.deleted_at = datetime.now(timezone.utc)
     record_activity(
@@ -720,7 +719,6 @@ def add_learning_module(
     check_version_precondition(
         current_version=track.version,
         if_match_version=if_match_version,
-        required=False,
     )
     track_baseline = track.version
     clean_title = payload.title.strip()
@@ -850,7 +848,6 @@ def delete_learning_module(
     check_version_precondition(
         current_version=mod.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_ids = list(
         db.scalars(
@@ -1027,7 +1024,6 @@ def delete_learning_topic(
     check_version_precondition(
         current_version=row.version,
         if_match_version=if_match_version,
-        required=False,
     )
     purge_workspace_entity(db, entity_type="learning_topic", entity_id=topic_id)
     db.flush()
@@ -1052,7 +1048,6 @@ def add_learning_activity(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     _validate_activity_refs(db, payload.resource_id, payload.note_id)
@@ -1103,7 +1098,6 @@ def update_learning_activity(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     act = db.scalar(
@@ -1166,7 +1160,6 @@ def delete_learning_activity(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     act = db.scalar(
@@ -1199,7 +1192,6 @@ def add_practice_question(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     clean_prompt = payload.prompt.strip()
@@ -1248,7 +1240,6 @@ def update_practice_question(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     q = db.scalar(
@@ -1298,7 +1289,6 @@ def delete_practice_question(
     check_version_precondition(
         current_version=topic.version,
         if_match_version=if_match_version,
-        required=False,
     )
     topic_baseline = topic.version
     q = db.scalar(
@@ -1551,7 +1541,6 @@ def record_revision_attempt(
         check_version_precondition(
             current_version=topic.version,
             if_match_version=if_match_version,
-            required=False,
         )
 
         tz, intervals = _get_revision_prefs(tx)

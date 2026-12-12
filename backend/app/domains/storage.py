@@ -204,21 +204,6 @@ def verify(path: Path, digest: str, size: int) -> Any:
         raise
 
 
-def open_verified_handle(path: Path, size: int) -> Any:
-    """Verify file identity and exact byte size without hashing (for Byte-Range / HEAD checks)."""
-    st = safe_component(path)
-    if not stat.S_ISREG(st.st_mode) or st.st_size != size:
-        raise Unavailable()
-    stream = path.open("rb")
-    try:
-        if not os.path.samestat(st, os.fstat(stream.fileno())):
-            raise Unavailable()
-        return stream
-    except BaseException:
-        stream.close()
-        raise
-
-
 def _check_pdf_active_content(reader: PdfReader) -> int:
     """Verify PDF page structure and reject active scripts, Launch actions, XFA, or embedded forms."""
     if reader.is_encrypted:
@@ -550,11 +535,10 @@ class Storage:
         except Exception:
             security_logger.warning("integrity_status_update_failed")
 
-    def open_for_stream(
+    def verified(
         self,
         obj: FileObject | None,
         *,
-        verify_hash: bool = False,
         factory: Any | None = None,
     ) -> Any:
         if obj is None or obj.upload_status != "ready":
@@ -564,18 +548,13 @@ class Storage:
             self._mark_object_unhealthy(factory, obj.id, missing=False, reason="storage_key_mismatch")
             raise Unavailable()
         try:
-            if verify_hash:
-                return verify(path, obj.content_hash, obj.byte_size)
-            return open_verified_handle(path, obj.byte_size)
+            return verify(path, obj.content_hash, obj.byte_size)
         except FileNotFoundError as exc:
             self._mark_object_unhealthy(factory, obj.id, missing=True, reason="missing_physical_file")
             raise Unavailable() from exc
         except (Unavailable, OSError) as exc:
             self._mark_object_unhealthy(factory, obj.id, missing=False, reason="hash_or_size_mismatch")
             raise Unavailable() from exc
-
-    def verified(self, obj: FileObject | None, *, factory: Any | None = None) -> Any:
-        return self.open_for_stream(obj, verify_hash=True, factory=factory)
 
     def quarantine_staged_file(
         self,

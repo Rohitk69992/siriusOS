@@ -29,6 +29,7 @@ def create_postgres_engine(
         pool_pre_ping=True,
         connect_args={"connect_timeout": 5},
         echo=cfg.db_echo,
+        hide_parameters=True,
     )
 
 

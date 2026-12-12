@@ -30,4 +30,4 @@ flowchart TD
   R -->|Malformed or multiple| Bad[416 with total size]
 ```
 
-Content ETags identify bytes. Use `bytes=0-99`, `bytes=100-` or `bytes=-100`. Ranges and HEAD check availability and size without hashing the entire file. Full downloads verify SHA-256. Full inline verification defaults on. Use integrity maintenance for same-size damage outside a requested range.
+Content ETags identify bytes. Use `bytes=0-99`, `bytes=100-` or `bytes=-100`. Each request verifies the SHA-256 digest on the same open file handle before sending content or a validator response. A read slot bounds concurrent verification. Range latency includes reading the full object. The private vault requires exclusive trusted OS writers.

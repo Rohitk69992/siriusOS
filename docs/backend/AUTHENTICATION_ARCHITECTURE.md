@@ -235,3 +235,7 @@ erDiagram
 | Production cookie | `__Host-siriusos_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`) | [router.py](../../backend/app/auth/router.py) |
 | Local HTTP cookie | `siriusos_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure=False` blocked in `production`) | [config.py](../../backend/app/core/config.py) |
 | Credential rotation | Password change & admin reset increment `credential_version` & revoke all sessions | [service.py](../../backend/app/auth/service.py) |
+
+## Browser lock recovery
+
+A pending logout conceals the workspace before the network round trip. Automatic restoration checks browser storage before accepting an existing session. A public session identifier lets the browser retry revocation for the original session after connectivity returns. If the target cannot be identified, the UI requires explicit owner action. The [closure report](PHASE_2_4_FINAL_CLOSURE.md) records browser tests for failed storage reads and writes, reload, cross-tab locking and replacement sessions.

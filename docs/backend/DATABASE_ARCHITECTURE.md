@@ -2,7 +2,7 @@
 
 ## Phase 2.4 update
 
-Revision 0006 adds reservation and quarantine records and extends file object lifecycle tracking. The 54 domain tables contain metadata. Binary bytes live outside PostgreSQL. See [storage architecture](FILE_STORAGE_ARCHITECTURE.md).
+Revision 0006 adds reservation and quarantine records and extends file object lifecycle tracking. The 57 mapped tables contain metadata. Binary bytes live outside PostgreSQL. See [storage architecture](FILE_STORAGE_ARCHITECTURE.md).
 
 ## Earlier design record
 

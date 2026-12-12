@@ -38,7 +38,10 @@ def upgrade() -> None:
     )
     op.create_index('ix_auth_rate_limit_buckets_updated_at', 'auth_rate_limit_buckets', ['updated_at'], unique=False)
     op.create_index('ix_login_attempts_ip_attempted_at', 'login_attempts', ['ip_address', sa.literal_column('attempted_at DESC')], unique=False)
-    op.add_column('owner_sessions', sa.Column('csrf_nonce', sa.Text(), nullable=False))
+    op.add_column('owner_sessions', sa.Column('csrf_nonce', sa.Text(), nullable=True))
+    # Existing sessions predate CSRF protection and each needs a fresh nonce.
+    op.execute("UPDATE owner_sessions SET csrf_nonce = gen_random_uuid()::text || gen_random_uuid()::text")
+    op.alter_column('owner_sessions', 'csrf_nonce', nullable=False)
     op.add_column('owner_sessions', sa.Column('credential_version', sa.Integer(), server_default=sa.text('1'), nullable=False))
     op.add_column('owner_sessions', sa.Column('device_summary', sa.Text(), nullable=True))
     op.create_index('ix_owner_sessions_expires_at', 'owner_sessions', ['expires_at'], unique=False)

@@ -24,6 +24,7 @@ from app.domains import (
 from app.domains.html_sanitizer import sanitize_rich_html, strip_html_to_text
 from app.domains.shared import (
     acquire_domain_lock,
+    check_version_precondition,
     detect_platform_and_type,
     normalize_url_for_dedupe,
     purge_workspace_entity,
@@ -115,7 +116,6 @@ def list_trash(
 
 
 def check_attachment(row, version):
-    from app.domains.shared import check_version_precondition
     if not row.file_object_id:
         raise DomainConflictError("Unmanaged attachment.")
     check_version_precondition(current_version=row.version, if_match_version=version)
@@ -158,6 +158,8 @@ def restore_entity(
                 raise Unavailable("Stored binary object unavailable; cannot restore broken attachment.")
             with storage.verified(obj, factory=session_factory):
                 pass
+    else:
+        check_version_precondition(current_version=row.version, if_match_version=version)
     adjusted: list[str] = []
 
     if entity_type == "resource":
@@ -301,6 +303,8 @@ def permanently_delete_entity(
         if not obj or obj.storage_key != f"objects/{obj.content_hash[:2]}/{obj.content_hash[2:4]}/{obj.content_hash}":
             raise DomainConflictError("Unmanaged attachment.")
         check_attachment(row, version)
+    else:
+        check_version_precondition(current_version=row.version, if_match_version=version)
     title_val = str(getattr(row, title_attr, entity_type))
     _purge_single_trashed_entity(db, entity_type=entity_type, entity_id=entity_id)
     if entity_type == "attachment" and obj is not None:
@@ -801,7 +805,7 @@ def get_workspace_meta(db: Session) -> WorkspaceMetaResponse:
         "savedViews": int(db.scalar(select(func.count()).select_from(SavedCustomView)) or 0),
     }
     return WorkspaceMetaResponse(
-        api_version="0.3.0",
+        api_version="0.4.0",
         schema_version=prefs.schema_version,
         timezone=prefs.timezone,
         owner_initialized=owner_exists,

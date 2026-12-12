@@ -13,7 +13,7 @@ async function unlockWorkspace(page: Page) {
   await expect(page.getByText('Owner Access')).toBeVisible();
   await page.getByLabel('Workspace Password').fill(ownerPassword);
   await page.getByRole('button', { name: /unlock workspace/i }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lock Workspace', exact: true })).toBeVisible();
 }
 
 function navLink(page: Page, name: string | RegExp) {
@@ -538,7 +538,8 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     expect(errors).toEqual([]);
   });
 
-  test('10. Offline logout fail-closed recovery: locks workspace, stays locked on reload, and revokes backend session cleanly on reconnect', async ({
+  for (const failure of ['none', 'getItem', 'setItem', 'removeItem'] as const) {
+  test('10. Offline logout recovery with storage failure ' + failure, async ({
     page,
   }) => {
     await unlockWorkspace(page);
@@ -553,17 +554,28 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
       baseURL: new URL(page.url()).origin,
     });
     expect((await original.request.get(probe)).status()).toBe(200);
+    if (failure !== 'none') {
+      const block = (method: string) => {
+        const original = Storage.prototype[method as 'getItem'];
+        Object.defineProperty(Storage.prototype, method, { configurable: true, value: function (this: Storage, ...args: [string]) {
+          if (args[0].startsWith('siriusos.logoutPending')) throw new DOMException('Blocked', 'QuotaExceededError');
+          return original.apply(this, args);
+        }});
+      };
+      await page.addInitScript(block, failure);
+      await page.evaluate(block, failure);
+    }
     const failed = page.waitForEvent('requestfailed', req => req.url().endsWith('/auth/logout'));
     // Interrupt backend logout connectivity cleanly
     await page.route('**/api/v1/auth/logout', (route) => route.abort('failed'));
-    await page.getByRole('button', { name: 'Lock Workspace' }).click();
+    await page.getByRole('button', { name: 'Lock Workspace', exact: true }).click();
 
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByRole('button', { name: 'Confirm Server Lockout' })).toBeVisible();
 
     await failed;
     await expect(peer).toHaveURL(/\/login/);
-    expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBe('1');
+    if (failure === 'none') expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBe('1');
     expect((await original.request.get(probe)).status()).toBe(200);
     // Refresh browser with backend still reachable on status endpoint: MUST NOT silently re-unlock!
     await page.reload();
@@ -584,7 +596,34 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     await original.close();
     await page.reload();
     await expect(page.getByText('Owner Access')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBeNull();
+    if (failure === 'none') expect(await page.evaluate(() => localStorage.getItem('siriusos.logoutPending'))).toBeNull();
     await peer.close();
+  });
+  }
+  test('Offline logout retry preserves a newer authenticated session', async ({page, browser, baseURL}) => {
+    await unlockWorkspace(page);
+    const original = await page.request.get('/api/v1/auth/status');
+    const originalId = (await original.json()).current_session_id;
+    expect(typeof originalId).toBe('string');
+    const newer = await browser.newContext({ baseURL });
+    try {
+      const freshPage = await newer.newPage();
+      await unlockWorkspace(freshPage);
+      // Simulate an old pending marker surviving in a profile with a new cookie.
+      await freshPage.evaluate(id => {
+        localStorage.setItem('siriusos.logoutPending', '1');
+        localStorage.setItem('siriusos.logoutPending.target', id);
+      }, originalId);
+      await freshPage.reload();
+      await freshPage.getByRole('button', { name: 'Confirm Server Lockout' }).click();
+      await expect(freshPage.getByRole('button', { name: 'Confirm Server Lockout' })).toBeHidden();
+      expect((await page.request.get('/api/v1/auth/verify')).status()).toBe(401);
+      expect((await freshPage.request.get('/api/v1/auth/verify')).status()).toBe(200);
+      await freshPage.reload();
+      await freshPage.getByRole('button', { name: 'Lock Workspace', exact: true }).click();
+      await expect(freshPage).toHaveURL(/\/login/);
+    } finally {
+      await newer.close();
+    }
   });
 });

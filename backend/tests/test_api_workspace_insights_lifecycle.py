@@ -169,7 +169,7 @@ async def test_workflow_g_and_h_preferences_pins_search_analytics_and_reviews(
                 headers=hdrs,
             )
         ).json()
-        await client.delete(f"/api/v1/notes/{del_note['id']}", headers=hdrs)
+        await client.delete(f"/api/v1/notes/{del_note['id']}", headers={**hdrs, "If-Match": str(del_note["version"])})
 
         search_res = (await client.get("/api/v1/search?q=PostgreSQL")).json()
         found_ids = {item["entityId"] for item in search_res["items"]}
@@ -243,9 +243,9 @@ async def test_workflow_i_trash_restore_purge_imports_exports_snapshot_and_defer
 
         # Resource restore URL conflict -> 409
         r_old = (await client.post("/api/v1/resources", json={"url": "https://example.com/conflict"}, headers=hdrs)).json()
-        await client.delete(f"/api/v1/resources/{r_old['id']}", headers=hdrs)
+        deleted_resource = (await client.delete(f"/api/v1/resources/{r_old['id']}", headers={**hdrs, "If-Match": str(r_old["version"])})).json()
         await client.post("/api/v1/resources", json={"url": "https://www.example.com/conflict/"}, headers=hdrs)
-        restore_conflict = await client.post(f"/api/v1/trash/resource/{r_old['id']}/restore", headers=hdrs)
+        restore_conflict = await client.post(f"/api/v1/trash/resource/{r_old['id']}/restore", headers={**hdrs, "If-Match": str(deleted_resource["version"])})
         assert restore_conflict.status_code == 409
 
         # Permanent delete requires Trash first (active -> 409), attachment purge deferred (409)
@@ -262,8 +262,8 @@ async def test_workflow_i_trash_restore_purge_imports_exports_snapshot_and_defer
             )
         ).json()
         topic_id = track["modules"][0]["topics"][0]["id"]
-        await client.delete(f"/api/v1/learning/tracks/{track['id']}", headers=hdrs)
-        perm_track = await client.delete(f"/api/v1/trash/learning_track/{track['id']}", headers=hdrs)
+        deleted_track = (await client.delete(f"/api/v1/learning/tracks/{track['id']}", headers={**hdrs, "If-Match": str(track["version"])})).json()
+        perm_track = await client.delete(f"/api/v1/trash/learning_track/{track['id']}", headers={**hdrs, "If-Match": str(deleted_track["version"])})
         assert perm_track.status_code == 200
 
         with sf() as db:

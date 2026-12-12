@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
+  // The browser client uses same-origin API routes and needs no environment variables.
+  envPrefix: [],
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -19,6 +21,7 @@ export default defineConfig({
     },
   },
   build: {
+    sourcemap: false,
     target: 'es2022',
     rollupOptions: {
       output: {

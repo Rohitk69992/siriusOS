@@ -36,3 +36,5 @@ From backend with the isolated test environment and RUN_STORAGE_BROWSER=1, RUN_S
 - `uvx pip-audit --path backend/.venv/Lib/site-packages --progress-spinner off` (2.10.1) found no known third-party vulnerabilities. Two local distributions were unavailable on PyPI. Their installed metadata is older than the source.
 - `uvx bandit -r backend/app -q` (1.9.4) initially flagged four swallowed storage exceptions. They now emit fixed, non-sensitive event names. The remaining two B104 findings are production checks rejecting wildcard hosts and origins in config.py, lines 337 and 341.
 - Gitleaks 8.30.1 originally skipped a whole test path. The generic-api-key rule now scopes both synthetic exceptions. The gate injects temporary synthetic canaries in a separate directory and requires detection. Skip mode returned 2. Local history covers 12 reachable commits. This cannot establish coverage of unadvertised remote refs or ignored private storage.
+
+[Final closure evidence and residual limits](PHASE_2_4_FINAL_CLOSURE.md)
