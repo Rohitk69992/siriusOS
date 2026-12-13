@@ -19,7 +19,7 @@ def prepare_objects(archive: ZipFile, documents, store: Storage, factory):
                 "invalid source media type")
         require(mime == item["mimeType"], "inconsistent source media type")
         boundary = secrets.token_hex(24)
-        upload = Ingestion(store, boundary, session_factory=factory, declared_bytes=item["sizeBytes"])
+        upload = Ingestion(store, boundary, session_factory=factory, declared_bytes=item["sizeBytes"], migration=True)
         try:
             header = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{original_name}"'
                       f'\r\nContent-Type: {mime}\r\n\r\n').encode()

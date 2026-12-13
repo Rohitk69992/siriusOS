@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.v1.deps import PreBodyGuardedRoute, require_api_owner, require_api_mutation
 from app.cli.migration_archive import read_verified_archive
 from app.cli.migration_inventory import destination_inventory
-from app.cli.migration_rehearsal import check_target, execute
+from app.cli.migration_rehearsal import check_target, execute, approval_digest
 
 router = APIRouter(prefix="/api/v1/imports/migration", route_class=PreBodyGuardedRoute,
                    dependencies=[Depends(require_api_owner), Depends(require_api_mutation)])
@@ -21,17 +21,22 @@ def process(request, path, confirm):
         raise HTTPException(403, "Rehearsal requires an isolated target")
     with engine.connect() as conn:
         check_target(conn)
-    manifest = read_verified_archive(path)["manifest.json"]
+    documents = read_verified_archive(path)
+    manifest = documents["manifest.json"]
     if manifest["sourceOrigin"] != request.headers.get("origin"):
         raise HTTPException(409, "Source origin mismatch")
     expected = request.headers.get("x-source-snapshot")
     if expected != manifest["snapshotId"]:
         raise HTTPException(409, "Source snapshot mismatch")
     if not confirm:
-        return destination_inventory(path)
+        report = destination_inventory(path, store)
+        if not any(report[key] for key in ("mappingBlocked", "occupied", "capacityBlocked", "inconsistentObjects")):
+            with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+                report["approval"] = approval_digest(conn, documents, store)
+        return report
     if request.headers.get("x-confirm-migration") != "isolated-rehearsal":
         raise HTTPException(409, "Explicit rehearsal confirmation required")
-    return {"result": execute(engine, store, path, expected, manifest["sourceOrigin"])}
+    return {"result": execute(engine, store, path, expected, manifest["sourceOrigin"], approval=request.headers.get("x-migration-plan"))}
 
 
 async def receive(request, confirm):

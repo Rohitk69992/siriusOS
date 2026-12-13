@@ -2,12 +2,12 @@
 
 The caller must reject a source with unmapped data before allowing destination writes.
 """
-from datetime import date, datetime
+from datetime import date, datetime, time
 import re
 from uuid import UUID
 
 from sqlalchemy import Date, DateTime, Time, Uuid, select
-from datetime import time
+from app.domains.migration_validation import check_plan
 from app.domains.migration_graph import plan_graph, write_graph
 
 from app.cli.migration_archive import ArchiveError, require
@@ -96,7 +96,7 @@ def rows_for_workspace(documents):
         row = mapped_row(Attachment.__table__, values, (required - {"tagIds"}) | optional)
         require(row["collection_id"] is None or row["collection_id"] in collections, "missing attachment collection")
         attachments.append((row, related))
-    return tags, ordered, prefs, attachments, graph
+    return check_plan((tags, ordered, prefs, attachments, graph))
 
 
 def persist_new_workspace(conn, documents, *, prepared=None, store=None):

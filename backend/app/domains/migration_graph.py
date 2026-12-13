@@ -2,7 +2,6 @@
 from collections import defaultdict
 from uuid import UUID, uuid5
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.cli.migration_archive import require
@@ -30,7 +29,7 @@ CHILDREN = {
                          "records": ("custom_database_records", "databaseId")},
 }
 ALIASES = {
-    "activities": {"timestamp": "occurred_at"}, "activity_records": {"timestamp": "occurred_at"},
+    "activity_records": {"timestamp": "occurred_at"},
     "project_logs": {"timestamp": "logged_at"}, "note_revisions": {"timestamp": "revision_timestamp"},
     "learning_revision_attempts": {"timestamp": "attempted_at"}, "tasks": {"recurrence": "recurrence_config"},
     "calendar_events": {"date": "event_date"},
@@ -96,6 +95,10 @@ def plan_graph(documents, mapped_row):
             for tag in values.pop("tagIds", []):
                 rows[kind + "_tags"].append({kind + "_id": uid, "tag_id": UUID(tag)})
         for field, (join, left, right) in LINKS.items():
+            if field in values:
+                require(left == TYPES.get(name, "") + "_id" or
+                        (name, field) in {("notes", "linkedNoteIds"), ("learning_tracks", "prerequisiteTrackIds")},
+                        "unexpected relationship owner")
             for target in values.pop(field, []):
                 rows[join].append({left: uid, right: UUID(target)})
         for field, (target_type, relation) in EDGES.items():

@@ -30,7 +30,7 @@ function encodeDocument(value: unknown, paths: (string | number)[][], path: (str
 
 export async function createMigrationArchive(expectedOrigin: string) {
   const source = await extractMigrationSource(expectedOrigin);
-  if (source.snapshot.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+  if (![0, 1, CURRENT_SCHEMA_VERSION].includes(source.snapshot.schemaVersion)) {
     throw new Error('Unsupported workspace schema for migration export');
   }
   const zip = new JSZip();

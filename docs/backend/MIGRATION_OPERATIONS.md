@@ -17,7 +17,29 @@ The source export control is under Storage and Data. Record the displayed finger
 ```powershell
 & .\.venv\Scripts\python.exe -m app.cli.migration_archive $archive
 & .\.venv\Scripts\python.exe -m app.cli.migration_inventory $archive
-& .\.venv\Scripts\python.exe -m app.cli.migration_rehearsal $archive --expected-origin $origin --expected-snapshot $snapshotId --test-vault $vault
+$arguments = @('-m', 'app.cli.migration_rehearsal', $archive, '--expected-origin', $origin, '--expected-snapshot', $snapshotId, '--test-vault', $vault)
+$plan = & .\.venv\Scripts\python.exe @arguments --preview
+if ($LASTEXITCODE -ne 0) { throw 'Preview failed' }
+# After reviewing inventory, source freshness, recovery and the private destination
+& .\.venv\Scripts\python.exe @arguments --approval $plan
 ```
 
 The [development upgrade procedure](FILE_STORAGE_OPERATIONS.md) requires a separate approval. Use the [private dump procedure](PHASE_2_4_FINAL_CLOSURE.md) and verify a restored copy before any upgrade.
+
+## Reviewing and recovering a synthetic rehearsal
+
+On Storage and Data, locate Private migration archive, verify the profile, type the exact displayed Source origin and choose Download migration archive. Record Snapshot SHA-256 separately. Verify recovery in an empty browser context before authorizing import. The automated harness performs this for synthetic fixtures only. Never restore over the source profile.
+
+In the examples above, set $archive to the private ZIP path, $origin to the exact source origin, $snapshotId to the independently recorded fingerprint and $vault to an isolated absolute path outside the checkout. Use the same vault throughout. The archive is unencrypted. Allow separate space for the original, recovery copy, database dump, restored database and staged ZIP. On the vault filesystem reserve at least the configured free-space floor plus additional unique bytes plus the largest object. Published bytes plus additional unique bytes must fit quota. Allow extra space for database growth and concurrent reservations. Reject any unexplained discrepancy.
+
+Stop on an occupied workspace, invalid mapping, inconsistent object, changed browser fingerprint or capacity warning. Keep both sides intact. Inspect duplicate IDs, URLs and definitions before deciding which source to correct. Re-export and re-preview any correction. Do not clear the destination to resolve a conflict. The inventory command alone checks metadata. Preview also checks vault bytes.
+
+If interrupted during preparation, rerun inventory, preview again and review the new plan. For a completed run, repeating the approved execution checks the actual rows and files before reporting already imported. A later edit stops replay or rollback. After a successful isolated rehearsal, the following explicit command removes only an unchanged run from the originally empty logical destination. It retains physical objects for private review.
+
+```powershell
+& .\.venv\Scripts\python.exe @arguments --rollback-isolated-run
+```
+
+A rolled-back identity is terminal. Use a fresh isolated destination for another rehearsal. The CLI cannot execute a personal import. Neither the rehearsal flag nor a successful test is authorization to change the development schema or switch providers.
+
+A private staging directory can contain the incoming HTTP ZIP, interrupted parts and the next object. Preview checks the configured staging ceiling against current usage plus the largest incoming object. If blocked, review storage maintenance findings and reservation expiry before retry. Never manually delete pending objects or clear the workspace.

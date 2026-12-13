@@ -1,6 +1,7 @@
 """Transactional rehearsal for an isolated, unoccupied workspace on the test cluster."""
 import argparse
 import hashlib
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid5, NAMESPACE_URL
 from zipfile import ZipFile
@@ -8,7 +9,7 @@ from zipfile import ZipFile
 from sqlalchemy import select, text
 
 from app.cli.migration_archive import read_verified_archive, require
-from app.cli.migration_inventory import TABLES
+from app.cli.migration_inventory import TABLES, destination_inventory
 from app.core.config import AppSecuritySettings, get_database_settings
 from app.database.base import Base
 from app.database.session import create_postgres_engine, create_session_factory
@@ -16,6 +17,7 @@ from app.domains.migration_files import prepare_objects
 from app.domains.migration_source import persist_new_workspace, rows_for_workspace
 from app.domains.storage import Storage, verify, LOCK
 from app.domains.shared import acquire_domain_lock
+from app.domains.migration_reconcile import reconcile
 from app.models.workspace import WorkspaceImportLog
 
 # Restrict rollback to this explicit list. New schema tables require a separate review.
@@ -65,7 +67,37 @@ def check_completed(conn, store, state):
     require(state == fingerprint(conn, store), "destination changed since import")
 
 
+@contextmanager
+def exclusive_run(engine):
+    # A separate transaction spans preparation and finalization across worker connections.
+    with engine.begin() as coordinator:
+        check_target(coordinator)
+        require(coordinator.scalar(text("SELECT pg_try_advisory_xact_lock(hashtext('siriusos:migration:worker'))")),
+                "migration worker already active")
+        yield
+
+
+def approval_digest(conn, documents, store):
+    check_target(conn)
+    manifest = documents["manifest.json"]
+    digest = hashlib.sha256()
+    digest.update(manifest["snapshotId"].encode())
+    digest.update(manifest["sourceOrigin"].encode())
+    digest.update(fingerprint(conn, store).encode())
+    for row in conn.execute(text("""
+        SELECT id, content_hash, byte_size, mime_type, storage_key, upload_status, integrity_status
+        FROM file_objects ORDER BY id
+    """)):
+        digest.update(repr(tuple(row)).encode())
+    return digest.hexdigest()
+
+
 def rollback_isolated_run(engine, store, expected_snapshot):
+    with exclusive_run(engine):
+        return _rollback(engine, store, expected_snapshot)
+
+
+def _rollback(engine, store, expected_snapshot):
     """Deliberate rollback only for a run that held an empty destination at commit."""
     run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + expected_snapshot)
     ledger = WorkspaceImportLog.__table__
@@ -93,7 +125,12 @@ def empty_destination(conn):
         require(conn.scalar(select(1).select_from(Base.metadata.tables[name]).limit(1)) is None, "destination occupied")
 
 
-def execute(engine, store, path, expected_snapshot, expected_origin):
+def execute(engine, store, path, expected_snapshot, expected_origin, *, approval=None):
+    with exclusive_run(engine):
+        return _execute(engine, store, path, expected_snapshot, expected_origin, approval)
+
+
+def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
     documents = read_verified_archive(path)
     manifest = documents["manifest.json"]
     require(manifest["snapshotId"] == expected_snapshot and manifest["sourceOrigin"] == expected_origin,
@@ -107,8 +144,10 @@ def execute(engine, store, path, expected_snapshot, expected_origin):
         state = conn.scalar(select(ledger.c.notes).where(ledger.c.id == run_id))
         if state and state.startswith("completed/"):
             check_completed(conn, store, state)
+            reconcile(conn, documents, store)
             return "already imported"
         empty_destination(conn)
+        require(approval and approval == approval_digest(conn, documents, store), "missing or stale approval")
         if state is None:
             conn.execute(ledger.insert().values(id=run_id, source_format="zip_backup", notes="preparing"))
         else:
@@ -121,11 +160,13 @@ def execute(engine, store, path, expected_snapshot, expected_origin):
         state = conn.scalar(select(ledger.c.notes).where(ledger.c.id == run_id).with_for_update())
         if state and state.startswith("completed/"):
             check_completed(conn, store, state)
+            reconcile(conn, documents, store)
             return "already imported"
         require(state == "preparing", "unexpected run state")
         lock_workspace(conn)
         empty_destination(conn)
         persist_new_workspace(conn, documents, prepared=objects, store=store)
+        reconcile(conn, documents, store)
         count = sum(manifest["recordCounts"].values())
         conn.execute(ledger.update().where(ledger.c.id == run_id).values(notes=fingerprint(conn, store), imported_count=count))
     return "imported"
@@ -137,6 +178,8 @@ def main():
     parser.add_argument("--test-vault", type=Path, required=True)
     parser.add_argument("--expected-origin", required=True)
     parser.add_argument("--expected-snapshot", required=True)
+    parser.add_argument("--approval")
+    parser.add_argument("--preview", action="store_true")
     parser.add_argument("--rollback-isolated-run", action="store_true")
     args = parser.parse_args()
     cfg = get_database_settings()
@@ -146,13 +189,25 @@ def main():
     engine = create_postgres_engine(cfg, use_test_db=True, use_app_role=True)
     try:
         store = Storage(AppSecuritySettings(environment="test", storage_root=args.test_vault))
-        if args.rollback_isolated_run:
+        if args.preview:
+            documents = read_verified_archive(args.archive)
+            manifest = documents["manifest.json"]
+            require(manifest["sourceOrigin"] == args.expected_origin and
+                    manifest["snapshotId"] == args.expected_snapshot, "wrong preview source")
+            rows_for_workspace(documents)
+            report = destination_inventory(args.archive, store)
+            require(not report["capacityBlocked"] and not report["inconsistentObjects"], "storage conflict")
+            with engine.begin() as conn:
+                conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+                empty_destination(conn)
+                print(approval_digest(conn, documents, store))
+        elif args.rollback_isolated_run:
             manifest = read_verified_archive(args.archive)["manifest.json"]
             require(manifest["sourceOrigin"] == args.expected_origin and
                     manifest["snapshotId"] == args.expected_snapshot, "wrong rollback source")
             print(rollback_isolated_run(engine, store, args.expected_snapshot))
         else:
-            print(execute(engine, store, args.archive, args.expected_snapshot, args.expected_origin))
+            print(execute(engine, store, args.archive, args.expected_snapshot, args.expected_origin, approval=args.approval))
     finally:
         engine.dispose()
 

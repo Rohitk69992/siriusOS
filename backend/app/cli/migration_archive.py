@@ -69,7 +69,7 @@ def read_verified_archive(path: Path):
         manifest = documents["manifest.json"]
         require(manifest["format"] == "siriusos-backup-zip" and manifest["formatVersion"] == 2
                 and manifest["purpose"] == "migration", "unsupported archive format")
-        require(manifest["databaseVersion"] == 1 and manifest["workspaceSchemaVersion"] == 2, "unsupported schema")
+        require(manifest["databaseVersion"] == 1 and type(manifest["workspaceSchemaVersion"]) is int and manifest["workspaceSchemaVersion"] in (0, 1, 2), "unsupported schema")
         origin = urlsplit(manifest["sourceOrigin"])
         require(origin.scheme in ("http", "https") and origin.hostname and not origin.username
                 and not origin.password and not origin.path and not origin.query and not origin.fragment,
@@ -95,9 +95,19 @@ def read_verified_archive(path: Path):
                     parent = parent[key]
                 require(parent is None, "optional-field value mismatch")
         workspace = documents["workspace.json"]
-        require(set(workspace) == DOMAINS | {"schemaVersion"} and workspace["schemaVersion"] == 2, "workspace schema")
+        require(workspace.get("schemaVersion") == manifest["workspaceSchemaVersion"], "schema mismatch")
+        require(set(workspace) <= DOMAINS | {"schemaVersion"}, "unknown workspace collection")
+        present = set(workspace) - {"schemaVersion"}
+        if workspace["schemaVersion"] < 2:
+            require(present, "legacy source has no recognized collections")
+            for key in DOMAINS - present:
+                workspace[key] = []
+            prefs = documents["preferences.json"]
+            prefs.setdefault("pinnedItemRefs", [])
+            prefs.setdefault("reviewReflections", {})
+        require(set(workspace) == DOMAINS | {"schemaVersion"}, "workspace schema")
         require(all(isinstance(workspace[k], list) for k in DOMAINS), "invalid workspace collections")
-        counts = {key: len(workspace[key]) for key in DOMAINS}
+        counts = {key: len(workspace[key]) for key in present}
         require(counts == manifest["recordCounts"], "collection count mismatch")
         for key in DOMAINS:
             ids = [row["id"] for row in workspace[key]]

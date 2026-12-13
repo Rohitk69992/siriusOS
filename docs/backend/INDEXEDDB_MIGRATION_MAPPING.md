@@ -70,3 +70,13 @@ This specification prepares Phase 2.2+ data migration from Phase 1 client-side s
 - `WorkspaceMetaRecord.initialized`, `demoCleanupVersion` (frontend IndexedDB flags).
 - `Resource.isDemo` (no demo entities ever enter PostgreSQL).
 - Transient `localStorage` active timer countdown state and `sessionStorage` Phase 1 unlock flag.
+## Mapping dispositions for the current importer
+
+This section supersedes the historical design record. The inventory above uses direct preservation for scalar columns unless a transformation below applies. A missing optional field retains its absence in the archive. PostgreSQL uses nullable columns or schema defaults. Undefined paths and browser initialization metadata are recovery-only. Session state and live timers are transient.
+
+- UUID columns preserve identity. Custom property and view IDs use UUIDv5 scoped by the database UUID and the original collection/key pair. The original property_key and view_key remain in the destination. No other non-UUID entity ID is remapped.
+- Timestamp values preserve instants and require offsets. Calendar date maps to event_date. Local start and end times remain wall-clock values. The workspace timezone stays in preferences. Activity, log, revision and attempt timestamps map to occurred_at, logged_at, revision_timestamp and attempted_at.
+- Rich text and embedded math must survive sanitization unchanged. Search vectors, generated database versions, physical storage keys and surrogate join IDs are derived. Skills are represented by learning topics and competencyLevel. There is no separate skills store.
+- Children receive their owning foreign key and, where applicable, a missing sort order from their array index. Polymorphic convertedTo and linkedEntity references split into type and UUID. Set-like links use join rows. Array ordering is retained only where the destination models an order.
+- Property type, options and width become property_type, options_json and width_px. View type and grouping/sorting IDs map to view_type and property keys. Null custom values have no typed row. Preferences interactive3d maps to interactive_3d.
+- Schema 0/1 absent domain arrays, pins and reflections default to empty after checksum validation. Unknown fields, incompatible required fields, demo data, noncanonical tags and unsupported identifiers block relational import. A successful sparse archive inspection does not certify all historical record shapes.

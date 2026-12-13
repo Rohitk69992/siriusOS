@@ -124,6 +124,12 @@ class Unavailable(AppSecurityError):
     detail = "File unavailable or integrity verification failed."
 
 
+def guard_physical_cleanup(db: Any) -> None:
+    # Prepared objects can still have no logical attachment until the import commits.
+    if not db.scalar(select(func.pg_try_advisory_xact_lock_shared(func.hashtext("siriusos:migration:worker")))):
+        raise Unavailable("Migration in progress. Retry storage maintenance later.")
+
+
 def safe_component(path: Path) -> os.stat_result:
     """Stat a single filesystem node without following symlinks or Windows reparse points."""
     info = path.lstat()
@@ -389,13 +395,19 @@ class Storage:
         except (Unavailable, OSError):
             return {"ok": False, "reason": "storage_unavailable"}
 
-    def slot(self) -> FileLock:
+    def slot(self, *, migration_bytes: int | None = None) -> FileLock:
         self.check_space()
         max_staging = min(
             self.cfg.storage_staging_max_bytes,
             max((self.cfg.storage_slots - 1) * self.cfg.storage_max_file_bytes, self.cfg.storage_max_file_bytes),
         )
-        if self.usage("staging") > max_staging and self.cfg.storage_slots > 1:
+        if migration_bytes is not None:
+            # A retry may share staging with an archive and interrupted parts.
+            # The serialized reservation below also accounts for other writers.
+            if not 0 < migration_bytes <= self.cfg.storage_max_file_bytes:
+                raise Capacity("Invalid migration object size.")
+            max_staging = self.cfg.storage_staging_max_bytes - migration_bytes
+        if self.usage("staging") > max_staging and (migration_bytes is not None or self.cfg.storage_slots > 1):
             raise Capacity("Staging limit reached.")
         if self.cfg.storage_slots == 1 and self.usage("staging") >= self.cfg.storage_staging_max_bytes:
             raise Capacity("Staging limit reached.")
@@ -894,6 +906,7 @@ class Storage:
 
         with FileLock(publish_lock_path, timeout=self.cfg.storage_timeout_seconds, thread_local=False):
             with transaction_scope(factory) as db:
+                guard_physical_cleanup(db)
                 acquire_domain_lock(db, LOCK)
                 obj = db.get(FileObject, file_object_id, with_for_update=True)
                 if obj is None:
@@ -1022,6 +1035,8 @@ class Storage:
             "retry_publications",
             "retry_deletions",
         }
+        if apply:
+            guard_physical_cleanup(db)
         acquire_domain_lock(db, LOCK)
         if apply:
             with ExitStack() as locks:
@@ -1227,6 +1242,7 @@ class Ingestion:
         *,
         session_factory: Any | None = None,
         declared_bytes: int = 0,
+        migration: bool = False,
     ) -> None:
         self.store = store
         self.factory = session_factory
@@ -1251,7 +1267,9 @@ class Ingestion:
         self._raw_fields: dict[str, str] = {}
         self.reservation_id: uuid.UUID | None = None
 
-        self.lock = store.slot()
+        if migration and session_factory is None:
+            raise Unavailable("Migration requires a durable reservation.")
+        self.lock = store.slot(migration_bytes=declared_bytes) if migration else store.slot()
         self.file = None
         try:
             self.file = tempfile.NamedTemporaryFile(dir=store.staging, suffix=".part", delete=False)
