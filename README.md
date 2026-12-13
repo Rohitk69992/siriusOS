@@ -222,3 +222,5 @@ Maintained by [Rohitk69992](https://github.com/Rohitk69992). This repository con
 [Final engineering closure through Phase 2.4](docs/backend/PHASE_2_4_FINAL_CLOSURE.md)
 
 [Phase 2.5 migration engineering status](docs/backend/PHASE_2_5_REVIEW.md) covers the isolated IndexedDB export and PostgreSQL rehearsal. The active workspace continues to use IndexedDB.
+
+[Phase 2.7 backup and disaster recovery architecture](docs/backend/BACKUP_ARCHITECTURE.md) and the [operations and DR runbook](docs/backend/BACKUP_OPERATIONS_AND_DR_RUNBOOK.md) cover consistent PostgreSQL + File Vault backups, authenticated encryption, retention, scheduling, and isolated restoration.

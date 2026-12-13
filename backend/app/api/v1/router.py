@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.v1 import (
     attachments,
+    backup_status,
     calendar,
     collections,
     databases,
@@ -60,3 +61,4 @@ api_v1_router.include_router(lifecycle.imports_router)
 api_v1_router.include_router(lifecycle.exports_router)
 api_v1_router.include_router(lifecycle.workspace_router)
 api_v1_router.include_router(lifecycle.deferred_router)
+api_v1_router.include_router(backup_status.router)

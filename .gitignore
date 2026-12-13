@@ -107,3 +107,20 @@ backend/maintenance/
 siriusos-migration-*.zip
 siriusos-backup-*.zip
 migration-private/
+
+
+# Phase 2.7 backup, encryption key, catalog, scheduler, and isolated restore runtime artifacts
+*.senc
+*.bkey
+*.backup-key
+**/siriusos-backups/
+**/backup-staging/
+**/backup-quarantine/
+**/restore-staging/
+**/siriusos-restore-*/
+backup-catalog.json
+**/backup-catalog.json
+scheduler-state.json
+**/scheduler-state.json
+.siriusos-backup-dest.json
+**/.siriusos-backup-dest.json

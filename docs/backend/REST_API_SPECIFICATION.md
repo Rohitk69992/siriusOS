@@ -103,10 +103,11 @@ Derived directly from [openapi.v1.json](./openapi.v1.json) (`app.openapi()`, ver
 | `PATCH` | `/api/v1/databases/{database_id}/views/{view_key}` | Owner + CSRF + JSON | Implemented | Update Database View Endpoint |
 | `DELETE` | `/api/v1/databases/{database_id}/views/{view_key}` | Owner + CSRF + JSON | Implemented | Delete Database View Endpoint |
 
-### `deferred` (3 operations)
+### `backup` (1 operation) + `deferred` (3 operations)
 
 | Method | Path | Access Control | Status | Summary |
 |---|---|---|---|---|
+| `GET` | `/api/v1/backup/status` | Owner Session (read-only) | Implemented (Phase 2.7) | Redacted backup catalog, age, and scheduler health status |
 | `POST` | `/api/v1/backup/export` | Owner + CSRF + JSON | 501 Deferred | Deferred Backup Export Endpoint |
 | `POST` | `/api/v1/backup/restore` | Owner + CSRF + JSON | 501 Deferred | Deferred Backup Restore Endpoint |
 | `POST` | `/api/v1/migration/indexeddb` | Owner + CSRF + JSON | 501 Deferred | Deferred Indexeddb Migration Endpoint |

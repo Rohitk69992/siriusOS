@@ -10869,6 +10869,28 @@
           }
         }
       }
+    },
+    "/api/v1/backup/status": {
+      "get": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Get Backup Status Endpoint",
+        "description": "Owner session required. Returns redacted backup catalog and scheduler health.",
+        "operationId": "get_backup_status_endpoint_api_v1_backup_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDiagnosticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11963,6 +11985,173 @@
           "items"
         ],
         "title": "BacklinksResponse"
+      },
+      "BackupDiagnosticsResponse": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "encryptionRequired": {
+            "type": "boolean",
+            "title": "Encryptionrequired"
+          },
+          "primaryDestinationAvailable": {
+            "type": "boolean",
+            "title": "Primarydestinationavailable"
+          },
+          "secondaryDestinationAvailable": {
+            "type": "boolean",
+            "title": "Secondarydestinationavailable"
+          },
+          "distinctSecondaryDevice": {
+            "type": "boolean",
+            "title": "Distinctsecondarydevice"
+          },
+          "lastAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastattemptat"
+          },
+          "lastSuccessAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsuccessat"
+          },
+          "lastBackupId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastbackupid"
+          },
+          "lastBackupEncrypted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastbackupencrypted"
+          },
+          "lastBackupVerified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastbackupverified"
+          },
+          "lastRestoreVerifiedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrestoreverifiedat"
+          },
+          "recoveryPointAgeSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recoverypointageseconds"
+          },
+          "latestBackupBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latestbackupbytes"
+          },
+          "verifiedRecoveryPoints": {
+            "type": "integer",
+            "title": "Verifiedrecoverypoints"
+          },
+          "pinnedRecoveryPoints": {
+            "type": "integer",
+            "title": "Pinnedrecoverypoints"
+          },
+          "restoreVerifiedPoints": {
+            "type": "integer",
+            "title": "Restoreverifiedpoints"
+          },
+          "quarantinedArtifacts": {
+            "type": "integer",
+            "title": "Quarantinedartifacts"
+          },
+          "lastStatus": {
+            "type": "string",
+            "title": "Laststatus"
+          },
+          "lastFailureCategory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastfailurecategory"
+          },
+          "missedScheduleDetected": {
+            "type": "boolean",
+            "title": "Missedscheduledetected"
+          },
+          "consecutiveFailures": {
+            "type": "integer",
+            "title": "Consecutivefailures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "encryptionRequired",
+          "primaryDestinationAvailable",
+          "secondaryDestinationAvailable",
+          "distinctSecondaryDevice",
+          "verifiedRecoveryPoints",
+          "pinnedRecoveryPoints",
+          "restoreVerifiedPoints",
+          "quarantinedArtifacts",
+          "lastStatus",
+          "missedScheduleDetected",
+          "consecutiveFailures"
+        ],
+        "title": "BackupDiagnosticsResponse"
       },
       "BoundedSnapshotResponse": {
         "properties": {

@@ -49,3 +49,5 @@ Filesystem operations and database commits have different failure boundaries. A 
 Before emitting a full or partial content response, the server checks the stored length and SHA-256 digest on the same open descriptor used for delivery. Reader slots bound simultaneous verification. HEAD and conditional requests incur the same integrity check. An unhealthy object returns HTTP 503 and retains its logical attachment metadata. Recovery requires verified original bytes. See [closure measurements](PHASE_2_4_FINAL_CLOSURE.md).
 
 Phase 2.6 uses response reads of at most 256 KiB while preserving full-object verification on the same descriptor for every range. See [delivery costs and guarantees](PHASE_2_6_REVIEW.md#storage-and-integrity).
+
+Phase 2.7 coordinates consistent snapshots between `file_objects` and content-addressed disk objects using `FileLock(publish.lock)` plus the PostgreSQL `siriusos:backup:deletion_hold` advisory lock enforced in `guard_physical_cleanup()`, preventing physical deletion from racing an in-progress backup capture; see [`BACKUP_ARCHITECTURE.md`](BACKUP_ARCHITECTURE.md).

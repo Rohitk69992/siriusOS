@@ -35,3 +35,7 @@ Build the production frontend before the mandatory security gate. Run `python sc
 ## Phase 2.5 migration safety
 
 Use the [migration rehearsal](docs/backend/MIGRATION_OPERATIONS.md) with isolated PostgreSQL and disposable browser contexts. Check the source fingerprint and rehearse recovery before import. Preserve the original IndexedDB profile and all existing owner credentials. Personal migration requires separate explicit authorization. Keep ZIP files, dump files, run reports and browser traces outside the repository. Run the migration integration tests after changes to mapping, publication or recovery.
+
+## Phase 2.7 backup and recovery safety
+
+Use the [operations runbook](docs/backend/BACKUP_OPERATIONS_AND_DR_RUNBOOK.md) with isolated targets (`SIRIUSOS_USE_TEST_DB=1` and external disposable directories). Never run destructive restoration tests against PostgreSQL `dev` (port `5435`), commit or stage `*.senc`/`*.bkey`/`backup-catalog.json`/`scheduler-state.json`/`.siriusos-backup-dest.json`, or activate persistent scheduled owner backup tasks without explicit authorization. Create a pinned `pre_migration` backup and verify it before any authorized schema upgrade.

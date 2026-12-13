@@ -47,7 +47,14 @@ try {
     'app.sqlite3',
     'backend/logs/api.log',
     'playwright/.auth/owner.json',
-    'auth-state.json'
+    'auth-state.json',
+    'backups/bkp-1/database/workspace.dump.senc',
+    'keys/backup.bkey',
+    'keys/recovery.backup-key',
+    'siriusos-backups/catalog/backup-catalog.json',
+    'siriusos-backups/runtime/scheduler-state.json',
+    'siriusos-backups/.siriusos-backup-dest.json',
+    'backend/siriusos-restore-tmp/state.json'
   )
   $ignored = git check-ignore --no-index -- $mustIgnore
   if ($LASTEXITCODE -ne 0 -or @($ignored).Count -ne $mustIgnore.Count) { throw 'Private path exclusion failed' }
@@ -62,7 +69,11 @@ try {
     'backend/alembic/versions/20261206_0001_initial_siriusos_schema.py',
     'backend/app/main.py',
     'backend/app/domains/storage.py',
+    'backend/app/domains/backup/engine.py',
+    'backend/app/domains/backup/restore.py',
     'backend/app/cli/storage.py',
+    'backend/app/cli/backup.py',
+    'scripts/backup_scheduler.ps1',
     'src/app/App.tsx',
     'src/services/fileStorage.ts',
     'src/features/storage/StorageAndDataPage.tsx'

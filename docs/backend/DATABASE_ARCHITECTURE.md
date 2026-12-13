@@ -66,3 +66,5 @@ All constraints and indexes follow `POSTGRES_NAMING_CONVENTION` in `backend/app/
 `backend/app/database/session.py` configures SQLAlchemy 2.x synchronous connection pools (`create_postgres_engine`, `create_session_factory`) using `psycopg` v3 (`postgresql+psycopg://`), `pool_pre_ping=True`, and `transaction_scope` context-managed commit/rollback boundaries for atomic multi-table operations.
 
 Phase 2.6 retained the schema, transaction boundaries and pool limits. The [performance review](PHASE_2_6_REVIEW.md) explains how page selection, array predicates and aggregate queries reduce application work.
+
+Phase 2.7 builds logical `pg_dump -Fc` capture, role/grant documentation (`metadata/roles.json`), and isolated 57-table reconciliation atop this schema; see [`BACKUP_ARCHITECTURE.md`](BACKUP_ARCHITECTURE.md) and [`BACKUP_FORMAT_AND_SECURITY.md`](BACKUP_FORMAT_AND_SECURITY.md).

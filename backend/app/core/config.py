@@ -237,6 +237,18 @@ class AppSecuritySettings(BaseSettings):
     max_upload_request_bytes: int = Field(
         default=51 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
     )
+    # Backup & Disaster Recovery (Phase 2.7)
+    backup_root: Path | None = None
+    backup_secondary_root: Path | None = None
+    backup_secondary_marker_id: str | None = None
+    backup_key_file: Path | None = None
+    backup_require_encryption: bool = True
+    backup_retention_daily: int = Field(default=7, ge=1, le=365)
+    backup_retention_weekly: int = Field(default=4, ge=0, le=104)
+    backup_retention_monthly: int = Field(default=6, ge=0, le=120)
+    backup_min_free_bytes: int = Field(default=512 * 1024 * 1024, ge=0)
+    backup_copy_buffer_bytes: int = Field(default=1024 * 1024, ge=65536, le=16 * 1024 * 1024)
+    backup_pg_timeout_seconds: int = Field(default=300, ge=10, le=7200)
     max_json_nesting_depth: int = Field(default=32, ge=8, le=128)
     idempotency_ttl_hours: int = Field(default=24, ge=1, le=168)
     api_default_page_size: int = Field(default=50, ge=10, le=100)
@@ -378,7 +390,14 @@ class AppSecuritySettings(BaseSettings):
             raise ValueError(f"Unsupported storage_types entries: {', '.join(unsupported)}")
 
         repo_resolved = _REPO_ROOT.resolve()
-        for field_name in ("storage_root", "storage_staging_root", "storage_quarantine_root"):
+        for field_name in (
+            "storage_root",
+            "storage_staging_root",
+            "storage_quarantine_root",
+            "backup_root",
+            "backup_secondary_root",
+            "backup_key_file",
+        ):
             raw_path: Path | None = getattr(self, field_name)
             if raw_path is None:
                 continue
@@ -388,6 +407,27 @@ class AppSecuritySettings(BaseSettings):
                 raise ValueError(f"{field_name} must be an absolute path outside the repository.")
             if raw_path.resolve(strict=False).is_relative_to(repo_resolved):
                 raise ValueError(f"{field_name} must not reside inside the Git repository tree.")
+
+        storage_paths = [
+            p.resolve(strict=False)
+            for p in (self.storage_root, self.storage_staging_root, self.storage_quarantine_root)
+            if p is not None
+        ]
+        for backup_field in ("backup_root", "backup_secondary_root"):
+            bpath: Path | None = getattr(self, backup_field)
+            if bpath is None:
+                continue
+            b_resolved = bpath.resolve(strict=False)
+            for spath in storage_paths:
+                if b_resolved.is_relative_to(spath) or spath.is_relative_to(b_resolved):
+                    raise ValueError(
+                        f"{backup_field} must not overlap with private storage directories."
+                    )
+        if self.backup_root is not None and self.backup_secondary_root is not None:
+            p_res = self.backup_root.resolve(strict=False)
+            s_res = self.backup_secondary_root.resolve(strict=False)
+            if p_res.is_relative_to(s_res) or s_res.is_relative_to(p_res):
+                raise ValueError("backup_root and backup_secondary_root must not overlap.")
 
         if self.environment == "production":
             if self.storage_max_file_bytes > self.max_upload_request_bytes:

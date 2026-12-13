@@ -124,10 +124,20 @@ class Unavailable(AppSecurityError):
     detail = "File unavailable or integrity verification failed."
 
 
+def is_backup_hold_active(db: Any) -> bool:
+    """Return True if a backup worker currently holds the physical-deletion guard lock."""
+    return not bool(
+        db.scalar(select(func.pg_try_advisory_xact_lock_shared(func.hashtext("siriusos:backup:deletion_hold"))))
+    )
+
+
 def guard_physical_cleanup(db: Any) -> None:
-    # Prepared objects can still have no logical attachment until the import commits.
+    # Prepared objects can still have no logical attachment until the import commits,
+    # and backup capture requires immutable physical objects to remain on disk.
     if not db.scalar(select(func.pg_try_advisory_xact_lock_shared(func.hashtext("siriusos:migration:worker")))):
         raise Unavailable("Migration in progress. Retry storage maintenance later.")
+    if is_backup_hold_active(db):
+        raise Unavailable("Backup capture in progress. Retry storage maintenance later.")
 
 
 def safe_component(path: Path) -> os.stat_result:
@@ -906,6 +916,20 @@ class Storage:
 
         with FileLock(publish_lock_path, timeout=self.cfg.storage_timeout_seconds, thread_local=False):
             with transaction_scope(factory) as db:
+                if is_backup_hold_active(db):
+                    obj = db.get(FileObject, file_object_id, with_for_update=True)
+                    if obj is not None and obj.upload_status in {"orphaned", "pending_deletion"}:
+                        obj.upload_status = "pending_deletion"
+                    security_logger.info(
+                        "Physical binary deletion deferred while backup capture holds deletion guard.",
+                        extra={
+                            "security_fields": {
+                                "event": "pending_deletion_deferred_backup",
+                                "file_object_id": str(file_object_id),
+                            }
+                        },
+                    )
+                    return False
                 guard_physical_cleanup(db)
                 acquire_domain_lock(db, LOCK)
                 obj = db.get(FileObject, file_object_id, with_for_update=True)

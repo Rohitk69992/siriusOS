@@ -34,4 +34,4 @@ Bulk empty skips attachments. A logical purge may finish before physical removal
 | Stale part or expired reservation | Quiesce uploads and review `clean-staging`. |
 | Quarantine | Investigate reason and expiration. `clean-quarantine` handles expired material. No automatic release to readers. |
 
-See [operations](FILE_STORAGE_OPERATIONS.md) for dry runs. Applying reconciliation changes both persistent records and files. Database rollback cannot recover an unlinked file.
+See [operations](FILE_STORAGE_OPERATIONS.md) for dry runs. Applying reconciliation changes both persistent records and files. Database rollback cannot recover an unlinked file. When `guard_physical_cleanup()` observes an active `siriusos:backup:deletion_hold` lock, `finalize_pending_deletion()` defers physical object unlinking cleanly while database backup consistency holds remain active; see [`BACKUP_ARCHITECTURE.md`](BACKUP_ARCHITECTURE.md).

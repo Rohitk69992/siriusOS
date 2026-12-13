@@ -38,3 +38,7 @@
 
 - **`20261207_0005_record_concurrency_versions.py` (`0004` -> `0005`):** Adds non-null `version INTEGER DEFAULT 1` columns, positive-version check constraints, and `BEFORE UPDATE` `trg_*_touch` triggers (`sirius_set_updated_at_and_version()`) on `custom_database_records`, `learning_modules`, and `learning_topics`.
 - **Cluster status:** Applied and verified on `siriusos_test` (port `5436`; `alembic -x target=test check` -> `No new upgrade operations detected.`). Development cluster (`dev`, port `5435`) remains untouched at `0004` until explicit upgrade via `alembic -x target=dev upgrade head`.
+
+## Phase 2.7 Pre-Migration Recovery Gate
+
+Before executing any authorized schema upgrade (`alembic -x target=dev upgrade ...`), capture, verify, and transfer a pinned `pre_migration` recovery point using `python -m app.cli backup create --target dev --type pre_migration --pin` cleanly per [`BACKUP_OPERATIONS_AND_DR_RUNBOOK.md`](BACKUP_OPERATIONS_AND_DR_RUNBOOK.md). No new Alembic schema revision was added during Phase 2.7; schema remains at revision `0006`.

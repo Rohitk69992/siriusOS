@@ -45,3 +45,5 @@ A rolled-back identity is terminal. Use a fresh isolated destination for another
 A private staging directory can contain the incoming HTTP ZIP, interrupted parts and the next object. Preview checks the configured staging ceiling against current usage plus the largest incoming object. If blocked, review storage maintenance findings and reservation expiry before retry. Never manually delete pending objects or clear the workspace.
 
 The [capacity review](PHASE_2_6_REVIEW.md#migration-scalability) measures structured batching and independent readback. Statement batches share one logical transaction. Existing archive, staging and approval limits remain in force.
+
+Before any authorized Phase 2.8 personal workspace migration executes, retain independent browser `.zip` exports alongside a pinned server recovery point (`python -m app.cli backup create --type pre_personal_migration --pin`); Phase 2.7 backup workers and Phase 2.5/2.8 migration workers coordinate exclusively on `siriusos:migration:worker` so neither runs concurrently with the other.
