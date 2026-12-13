@@ -10,6 +10,7 @@ import { ResourceModal } from '@/features/resources/ResourceModal';
 import { TasksPage } from '@/features/tasks/TasksPage';
 import { DigitalLibraryPage } from '@/features/library/DigitalLibraryPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
+import { StorageAndDataPage } from '@/features/storage/StorageAndDataPage';
 import { HomePage } from '@/features/dashboard/HomePage';
 import { CommandPalette } from '@/components/layout/CommandPalette';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
@@ -239,5 +240,29 @@ describe('SiriusOS Component Tests (Clean Empty Initial Workspace)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Storage failed.');
     screen.getByRole('button', { name: /retry/i }).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('transitions cleanly from an unloaded workspace snapshot to a loaded snapshot in StorageAndDataPage without violating Rules of Hooks', async () => {
+    const user = userEvent.setup();
+    const loadedSnapshot = await workspaceService.getSnapshot();
+    let resolveSnapshot!: (value: typeof loadedSnapshot) => void;
+    const deferredSnapshot = new Promise<typeof loadedSnapshot>((resolve) => {
+      resolveSnapshot = resolve;
+    });
+    vi.spyOn(workspaceService, 'getSnapshot').mockReturnValueOnce(deferredSnapshot);
+    const consoleErrorSpy = vi.spyOn(console, 'error');
+
+    const { container } = renderWithProviders(<StorageAndDataPage defaultTab="backup" />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('heading', { name: /storage & backup/i })).not.toBeInTheDocument();
+
+    resolveSnapshot(loadedSnapshot);
+
+    expect(await screen.findByRole('heading', { name: /storage & backup/i })).toBeInTheDocument();
+    const originInput = await screen.findByLabelText(/source origin/i);
+    await user.type(originInput, 'http://localhost');
+    expect(originInput).toHaveValue('http://localhost');
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });

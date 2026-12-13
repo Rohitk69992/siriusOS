@@ -67,6 +67,11 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   // Clear workspace confirmation
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
 
+  // PostgreSQL migration archive export state
+  const [exportFingerprint, setExportFingerprint] = useState('');
+  const [migrationOrigin, setMigrationOrigin] = useState('');
+  const [exportingMigration, setExportingMigration] = useState(false);
+
   useEffect(() => {
     setTab(defaultTab);
   }, [defaultTab]);
@@ -200,9 +205,6 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
     pushToast({ title: `Exported complete ZIP backup (${filename})`, variant: 'success' });
   };
 
-  const [exportFingerprint, setExportFingerprint] = useState('');
-  const [migrationOrigin, setMigrationOrigin] = useState('');
-  const [exportingMigration, setExportingMigration] = useState(false);
   const handleMigrationExport = async (compare = false) => {
     setExportingMigration(true);
     try {
