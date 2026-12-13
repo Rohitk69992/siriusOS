@@ -65,3 +65,48 @@ def test_source_version_handling(tmp_path, version):
             inspect_archive(path)
     else:
         assert inspect_archive(path)["logicalFiles"] == 1
+
+
+@pytest.mark.parametrize("version", [0, 1, 2])
+def test_empty_legacy_and_omitted_preference_containers(tmp_path, version):
+    from app.cli.migration_archive import read_verified_archive
+
+    path = tmp_path / f"legacy-empty-{version}.zip"
+    snapshot = {"schemaVersion": version} if version < 2 else {**{d: [] for d in DOMAINS}, "schemaVersion": 2}
+    prefs = {"ownerName": "", "theme": "dark", "density": "default", "updatedAt": "2020-01-01T00:00:00Z"}
+    entries = {
+        "workspace.json": json.dumps(snapshot).encode(),
+        "preferences.json": json.dumps({**prefs, "pinnedItemRefs": None, "reviewReflections": None}).encode(),
+        "meta.json": json.dumps({"initialized": True, "createdAt": "2020-01-01T00:00:00Z"}).encode(),
+        "blobs.json": b"[]",
+        "undefined.json": json.dumps(
+            {
+                "workspace.json": [],
+                "preferences.json": [["pinnedItemRefs"], ["reviewReflections"]],
+                "meta.json": [],
+            }
+        ).encode(),
+    }
+    hashes = {key: hashlib.sha256(value).hexdigest() for key, value in entries.items()}
+    identity = json.dumps(sorted(hashes.items()), separators=(",", ":")).encode()
+    manifest = {
+        "format": "siriusos-backup-zip",
+        "formatVersion": 2,
+        "purpose": "migration",
+        "workspaceSchemaVersion": version,
+        "databaseVersion": 1,
+        "sourceOrigin": "http://127.0.0.1:4175",
+        "exportedAt": "2020-01-01T00:00:00Z",
+        "recordCounts": {} if version < 2 else {d: 0 for d in DOMAINS},
+        "checksums": hashes,
+        "snapshotId": hashlib.sha256(identity).hexdigest(),
+    }
+    with zipfile.ZipFile(path, "x") as archive:
+        for key, value in entries.items():
+            archive.writestr(key, value)
+        archive.writestr("manifest.json", json.dumps(manifest))
+
+    docs = read_verified_archive(path)
+    assert docs["preferences.json"]["pinnedItemRefs"] == []
+    assert docs["preferences.json"]["reviewReflections"] == {}
+    assert all(docs["workspace.json"][d] == [] for d in DOMAINS)

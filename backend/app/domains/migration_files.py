@@ -14,7 +14,7 @@ def prepare_objects(archive: ZipFile, documents, store: Storage, factory):
         logical_id = attachment["id"]
         item = inventory[logical_id]
         original_name = filename(attachment["originalName"])
-        mime = attachment["mimeType"]
+        mime = attachment.get("mimeType") or item["mimeType"]
         require(isinstance(mime, str) and re.fullmatch(r"[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+", mime),
                 "invalid source media type")
         require(mime == item["mimeType"], "inconsistent source media type")

@@ -98,18 +98,24 @@ def read_verified_archive(path: Path):
         require(workspace.get("schemaVersion") == manifest["workspaceSchemaVersion"], "schema mismatch")
         require(set(workspace) <= DOMAINS | {"schemaVersion"}, "unknown workspace collection")
         present = set(workspace) - {"schemaVersion"}
+        prefs = documents["preferences.json"]
+        require(isinstance(prefs, dict), "invalid preferences document")
         if workspace["schemaVersion"] < 2:
-            require(present, "legacy source has no recognized collections")
             for key in DOMAINS - present:
                 workspace[key] = []
-            prefs = documents["preferences.json"]
-            prefs.setdefault("pinnedItemRefs", [])
-            prefs.setdefault("reviewReflections", {})
+        # Historical schema 0/1/early-2 snapshots may omit or leave undefined optional preference containers.
+        undefined_pref_paths = {tuple(p) for p in absent.get("preferences.json", [])}
+        for key, fallback in (("pinnedItemRefs", []), ("reviewReflections", {})):
+            if key not in prefs or (key,) in undefined_pref_paths:
+                prefs[key] = fallback
+        require(isinstance(prefs["pinnedItemRefs"], list), "invalid pinned items")
+        require(isinstance(prefs["reviewReflections"], dict), "invalid review reflections")
         require(set(workspace) == DOMAINS | {"schemaVersion"}, "workspace schema")
         require(all(isinstance(workspace[k], list) for k in DOMAINS), "invalid workspace collections")
         counts = {key: len(workspace[key]) for key in present}
         require(counts == manifest["recordCounts"], "collection count mismatch")
         for key in DOMAINS:
+            require(all(isinstance(row, dict) for row in workspace[key]), "invalid entity record")
             ids = [row["id"] for row in workspace[key]]
             require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids)), "invalid entity identity")
         files = {}

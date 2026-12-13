@@ -47,7 +47,7 @@ def check_plan(plan):
         require(len(keys) == len(set(keys)), "duplicate custom database definition")
     for view in tables.get("custom_database_views", []):
         for field in ("group_by_property_key", "sort_by_property_key"):
-            if view.get(field) is not None:
+            if view.get(field):
                 require((view["database_id"], view[field]) in props, "unknown view property")
     for name, source, target in (("task_dependencies", "task_id", "depends_on_task_id"),
                                  ("learning_track_prerequisites", "track_id", "prerequisite_track_id")):
@@ -62,9 +62,32 @@ def check_plan(plan):
     for database, record, key, raw in cells:
         require((database, key) in props, "unknown custom property")
         prop = props[database, key]
-        if raw is not None and prop["type"] in {"relation", "file"}:
-            expected = "attachment" if prop["type"] == "file" else prop["relationTarget"].removesuffix("s")
-            require(registry.get(UUID(raw)) == expected, "invalid custom relation")
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            continue
+        if prop["type"] == "file":
+            require(isinstance(raw, str), "invalid custom relation")
+            require(registry.get(UUID(raw)) == "attachment", "invalid custom relation")
+        elif prop["type"] == "relation":
+            if isinstance(raw, dict):
+                require(set(raw) <= {"id", "type"} and "id" in raw, "invalid custom relation")
+                raw_id = raw["id"]
+                if raw_id is None or (isinstance(raw_id, str) and not raw_id.strip()):
+                    continue
+                require(isinstance(raw_id, str), "invalid custom relation")
+                target_uid = UUID(raw_id)
+                raw_type = raw.get("type")
+            else:
+                require(isinstance(raw, str), "invalid custom relation")
+                target_uid = UUID(raw)
+                raw_type = None
+            rel_target = prop.get("relationTarget")
+            if rel_target is not None:
+                expected = rel_target.removesuffix("s")
+                require(raw_type in (None, expected) and registry.get(target_uid) == expected, "invalid custom relation")
+            else:
+                require(registry.get(target_uid) in {"resource", "note", "task", "project"}, "invalid custom relation")
+                if raw_type is not None:
+                    require(registry.get(target_uid) == raw_type, "invalid custom relation")
     for name, parent in (("notes", "parent_id"), ("goals", "parent_goal_id")):
         parents = {r["id"]: r.get(parent) for r in tables.get(name, [])}
         done = set()

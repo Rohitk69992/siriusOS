@@ -2,15 +2,17 @@
 
 ## Verification environment
 
-December 13, 2026 on phase2-backend, based on d22ddaa. Synthetic IndexedDB, temporary private filesystem roots and isolated PostgreSQL only. Development was unreachable on 5435 and was left offline. The last observed development revision was 0004. The test database on 5436 reported 0006 at head with no model drift. No historical migration changed.
+December 13, 2026 on `phase2-backend`, based on baseline commit `57feaed` (prior commit `d22ddaa`), `14` modified tracked files in the working tree. Synthetic IndexedDB, temporary private filesystem roots, throwaway PG18 clusters, and isolated `siriusos_test` only. Development on `127.0.0.1:5435` was untouched and left offline (last observed revision `0004`). The test database on `127.0.0.1:5436` reported `0006 (head)` with no model drift (`alembic -x target=test check`). No historical Alembic migration changed.
 
-From the repository root, use exclusive test-cluster access and run the following commands. The final run also used a fresh temporary pytest base directory outside Git and filtered output to aggregate metrics and test identifiers.
+From the repository root, use exclusive test-cluster access and run the following commands:
 
 ```powershell
 npm run typecheck
 npm run build
 npm test
 npm audit --json
+.\backend\.venv\Scripts\python.exe scripts/generate_storage_types.py --check
+.\backend\.venv\Scripts\python.exe scripts/test_security_gate.py
 uvx pip-audit --path backend/.venv/Lib/site-packages --progress-spinner off
 uvx bandit -q -r backend/app -f json
 $env:SIRIUSOS_USE_TEST_DB = '1'
@@ -24,53 +26,49 @@ Set-Location backend
 & .\.venv\Scripts\python.exe -m alembic -x target=test check
 & .\.venv\Scripts\python.exe tests/migration_rehearsal.py
 & .\.venv\Scripts\python.exe -m pytest -q -s --tb=short
+& .\.venv\Scripts\python.exe -m pytest -q --tb=short tests/migration_live_recovery.py
 Set-Location ..
 git diff --check
 powershell -ExecutionPolicy Bypass -File C:\SiriusOS\scripts\verify_repo_security.ps1
 ```
 
-TypeScript and production build passed. Vitest passed 52 tests across 15 files. npm reported zero vulnerabilities. pip-audit reported no known vulnerabilities among auditable packages and skipped two unpublished packages. The disposable PostgreSQL upgrade, dump and restore rehearsal passed, including preservation of synthetic owner authentication, sessions and attachment references.
-
-The first backend run passed 90 tests and failed the multi-dataset latency and concurrency benchmark. The abbreviated output did not establish which assertion failed. A subsequent run passed 96 tests with one warning in 433.33 seconds. Thresholds were unchanged. Neither run included all final cleanup and rollback checks.
+TypeScript (`tsc -b`), Vite production build (`3281` modules transformed), `generate_storage_types.py --check`, and `test_security_gate.py` (`18` scanner regression cases) all passed cleanly. Vitest passed `52` tests across `15` files (`14.35s`). `npm audit --json` reported `0` vulnerabilities across all severities (`exit 0`). `pip-audit` reported `No known vulnerabilities found` (`exit 0`) and skipped `2` local unpublished packages (`siriusos-backend 0.2.0`, `siriusos-database 0.1.0`).
 
 ## Scope of the migration probes
 
-- Chromium saves the mixed fixture through IndexedDB, creates two logical attachments with identical PDF bytes, detects a source preference change, restores the source preference and verifies a fresh-context recovery. The fixture spans all 16 workspace arrays. The source includes a parent hierarchy, backlink, revision, raw LaTeX, milestone, recurrence, dependency, archived goal, deleted task, learning history, competency, calendar link, pins, scratchpad, review and a false checkbox. It samples the [inventory](INDEXEDDB_MIGRATION_MAPPING.md). The supplemental tests also import sparse schema 0 and 1 archives with nested collections, tags and preferences into PostgreSQL and check the original parent UUID directly.
-- Authenticated FastAPI TestClient requests exercise the explicitly mounted ZIP preview and execution routes with real persistence, including unauthenticated, CSRF and stale-plan rejection. Normal OpenAPI compatibility is checked by test_openapi_ts_compatibility.py. A separate Uvicorn process retrieves the note relationship and PDF bytes after PostgreSQL restart. The browser-to-API handoff uses a temporary file.
-- A subprocess exits with code 73 before preparation, at ingestion finalization, after publication before metadata commit, at graph entry, within relationship insertion, at reconciliation return, after the first successful commit before delivery, and during rollback. The harness retries the same archive. Relational writes are atomic. Prepared files may survive. The killed process is the migration worker. The service restart is a separate check.
-- Independent database connections exercise coordinator exclusion and attempted execution, rollback, mutating inspection and physical deletion. The overlap test holds the worker lock directly. It does not race two full browser uploads.
-- Readback probes change a scalar, remove a record, replace a UUID, break a parent relationship, alter a timestamp, change reading progress and corrupt a file without changing its length. They assert discrepancy categories. Finalization calls the same verifier before committing. The expected projection shares the import mapping.
-- Rollback after a subsequent saved view is refused. After removing only that synthetic edit, rollback checks owner and session IDs and retention of the shared physical object. An occupied logical destination is blocked before import. Merging and selective rollback into populated workspaces are outside the supported execution path.
+- **Chromium IndexedDB & archive recovery**: Chromium saves fixtures through IndexedDB (`tests/migration-source.mjs`), creates two logical attachments backed by one physical PDF, detects a source preference change, restores the original preference, and verifies fresh empty-profile recovery (`tests/migration-recovery.mjs`).
+- **Historical schemas, `undefined.json`, Tiptap math, & typed database cells**: Permanent unit and Chromium round-trip tests (`tests/test_migration_archive.py`, `tests/test_migration_source.py`) verify empty schema `0` and `1` snapshots, omitted/`undefined` `pinnedItemRefs`, `reviewReflections`, and `WorkspacePreferences` optional fields across versions `0..2`, `reducedMotion -> motion_preference` fallback, `blobs.json` MIME fallback, `@tiptap/extension-mathematics` inline/block math and MathML/taskList/details HTML preserving literal apostrophes (`f'(x)`) without `&#x27;` escaping, verbatim safe URL preservation, optional `relationTarget` (`notes`, `resources`, `tasks`, `projects`, or multi-target entity lookup), blank `""` cleared cells across all `11` `CustomDatabase` property types, and rejection of string-encoded numeric values.
+- **Independent decoupled reconciliation**: `tests/test_migration_source.py::test_independent_reconciler_isolation_and_omission_detection` AST-verifies that `app.domains.migration_reconcile` imports none of `migration_source`, `migration_graph`, `migration_validation`, or `database_service`, and verifies discrepancy detection (`errors` + `ArchiveError`) when rows or fields are dropped or corrupted across `entity_relations`, `pinned_items`, `review_reflections`, `note_revisions`, `learning_practice_questions`, `learning_revision_attempts`, `workspace_preferences.motion_preference`, typed cell slots (`value_boolean`, `value_number`, `value_relation_entity_id`), physical bytes, and unrecognized archive keys.
+- **Authenticated HTTP API, worker crashes, & coordinator locks**: FastAPI `TestClient` tests exercise ZIP preview and execution routes with auth/CSRF/stale-plan enforcement (`test_phase231_hardening.py`, `test_migration_source.py`), Uvicorn + PostgreSQL restart recovery (`tests/migration_restart.py`), subprocess `os._exit(73)` crash recovery across all 6 stages (`before`, `ingest`, `published`, `structured`, `relationship`, `reconcile`), cross-connection coordinator locking, and rollback after editing/removing synthetic state.
+- **Development-equivalent PG18 rehearsal (`tests/migration_rehearsal.py`)**: Exercises a throwaway PostgreSQL 18 cluster with (1) populated `0001 -> 0004` (`owners`, `owner_sessions`, `attachments`) `pg_dump`/`pg_restore` and DDL collision rollback at `0006`; plus (2) a dedicated `dev_equiv_0004` database upgraded `0001 -> 0004`, populated with `owners`, `owner_sessions`, `owner_bootstrap_tokens`, and `api_idempotency_keys` (empty workspace), pre-upgrade `pg_dump`/`pg_restore`, `0004 -> 0005 -> 0006` upgrade + `alembic check`, live Chromium archive export (with Tiptap math, all-day calendar event, and 11-property `CustomDatabase` records), `prepare_objects` + `persist_new_workspace` + independent `reconcile`, FastAPI `TestClient` unlock using the pre-existing `0004` owner password (triggering Argon2 parameter rehash) and HTTP API readback (`/api/v1/notes/{id}`, `/api/v1/preferences`, `/api/v1/databases/{id}`, `/api/v1/attachments/{id}/content`), occupied-workspace import refusal on both `dev_equiv_0004` and populated `postgres`, and post-migration `0006` `pg_dump`/`pg_restore` verification confirming `differences == []`. All three stages printed `PASS` (`exit 0`).
+- **Standalone CLI rehearsal (`siriusos_test`, port `5436`)**: Verified against an empty `siriusos_test` cluster using a temporary Chromium archive and private vault outside the repo: `migration_archive` (`3` records, `2` logical files, `1` physical file), `migration_inventory` (`mappingBlocked=false`, `logicalBytes=1724`, `uniqueBytes=862`), `migration_rehearsal --preview`, `--approval` (`imported`), `--rollback-isolated-run` (`rolled back; physical files retained for review`), and confirmed all 45 workspace tables returned empty (`0` rows).
 
 ## Additional live recovery evidence
 
-With RUN_STORAGE_BROWSER and SIRIUSOS_USE_TEST_DB set to 1 in the backend shell, run the following separately with exclusive test-cluster access.
+With `RUN_STORAGE_BROWSER=1` and `SIRIUSOS_USE_TEST_DB=1`, the standalone live-recovery suite passed cleanly against `siriusos_test`:
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pytest -q --tb=short tests/migration_live_recovery.py
 ```
 
-The final supplemental run passed seven tests in 45.47 seconds, including two sparse legacy imports. The test-only Uvicorn process pauses at an actual PostgreSQL note insert. A second authenticated execution request is refused and a separate connection sees no uncommitted attachments. Restarting PostgreSQL interrupts the first transaction. A later retry is stopped by killing Uvicorn inside the write. A third process changes the note title inside the transaction to exercise rejection before commit. A fourth resumes the preparing ledger and completes with no readback discrepancies. The same fixture checks that an insufficient staging budget blocks preflight and that preview leaves publication and the run ledger untouched. Four archive checks reject path traversal, compressed entries, symlinks and oversized structured entries.
-
-The first large-file regression passed 94 tests and failed both browser migration variants. A focused reproduction identified the staging cutoff after two real process deaths. The corrected migration reservation accounts for the known incoming byte count against the configured staging maximum. A focused large-file retry passed in 51.24 seconds. Normal upload slot limits remain unchanged. Retained fragments still consume space and require the existing reviewed maintenance procedure.
+Final closure result: **`7 passed in 51.73s`**, exercising legacy schema `0` and `1` relational readback, live PostgreSQL restart and Uvicorn termination mid-insert, concurrent import rejection while preparing, rollback preservation, insufficient staging-budget rejection, and archive security validation (path traversal, compressed entries, symlinks, oversized structured entries).
 
 ## Measurements and static analysis
 
-Each final migration case supplied 21 top-level records across 16 collections, plus preferences, children and joins. Two logical PDFs shared one 50,332,521-byte object. The archive occupied 50,344,505 bytes.
+During the final full `RUN_MIGRATION_LARGE=1` backend suite (`102 passed`), the two `48 MiB` browser-to-PostgreSQL runs (`50,344,505`-byte archive, `50,332,521`-byte unique PDF object shared by two logical attachments) measured:
 
-| Scenario | Browser export ms | ZIP validation ms | Repeated object preparation ms | Preview ms | Execution interval ms |
-|---|---:|---:|---:|---:|---:|
-| Confirmed HTTP import | 525 | 83 | 550 | 535 | 1740 |
-| Lost response and retry | 510 | 79 | 564 | 542 | 6762 |
+| Scenario | Browser export ms | ZIP validation ms | Repeated object preparation ms |
+|---|---:|---:|---:|
+| Confirmed HTTP import | 596 | 117 | 612 |
+| Lost response and retry | 636 | 114 | 796 |
 
-These are single local samples. Preparation reuses bytes from the interruption probes. Both execution intervals include the stale-plan check. The second also includes a CLI preview and a worker process exiting after commit. They are different workloads. Neither represents sustained throughput.
+Prior single-sample `d22ddaa` preview/execution timing (`535`/`542 ms` preview, `1740`/`6762 ms` execution interval including stale-plan/preview probes) and sampled parent working set (`493,662,208` bytes) remain in Git history (`d22ddaa`) and `.local/engineering/phase-2-5-migration-checkpoint.md`.
 
-Bandit exited 1 with three medium findings. B104 at config.py lines 344 and 348 identifies literal wildcard addresses used to reject unsafe production origin and host settings. B608 at migration_rehearsal.py line 47 identifies dynamic SQL for the workspace fingerprint. Table names come from a fixed internal list and ordering keys from SQLAlchemy model metadata. No archive field supplies SQL identifiers. Findings remain visible and were reviewed without suppressions.
+Bandit (`uvx bandit -q -r backend/app -f json`) scanned `25,664` LOC (`nosec=0`, `skipped_tests=0`) and exited `1` with the exact same `3` reviewed medium findings (`0` new findings across all Phase 2.5 additions): `B104` at `backend/app/core/config.py` lines `344` and `348` (explicit production rejection of wildcard origin/host bindings) and `B608` at `backend/app/cli/migration_rehearsal.py` line `47` (workspace fingerprint built solely from the fixed internal `WORKSPACE` table allowlist and SQLAlchemy model primary keys).
 
 ## Final regression and repository checks
 
-The final full backend run passed 96 tests with one warning in 490.44 seconds. No failures or skips were reported. Its nested browser suite passed 14 checks in 1.8 minutes. These include the storage and workspace workflows. The 96 include migration, authentication, API, schema and OpenAPI contract tests. The separate live recovery file is explicitly invoked and excluded from that count.
-
-The parent pytest process reached a sampled Windows peak working set of 493,662,208 bytes across the full suite. This excludes child processes, browser memory and PostgreSQL. Each migration test directory contained 201,348,013 logical file bytes after rollback, including the archive and interrupted staging parts. This is neither peak filesystem usage nor allocated disk blocks. Hard links can refer to shared physical bytes.
-
-Git diff whitespace validation passed. Gitleaks 8.30.1 reported zero leaks across 15 commits reachable from 8 local refs and HEAD, actual index blobs, tracked working files, untracked candidates and production build artifacts. The gate found zero ignored files tracked, matched all 25 ignored path classes and retained all 11 legitimate asset checks. Git and Docker exclusions cover private migration directories, named backup and migration ZIPs, local storage, staging, authentication artifacts and development configuration. An arbitrarily renamed private file may evade path exclusions. Keep private material outside the checkout. No scanner rules changed.
+- **Backend full pytest suite (`RUN_*=1` all enabled)**: **`102 passed, 1 warning in 591.16s (0:09:51)`** (zero failures, zero skips; single deprecation warning from FastAPI `TestClient` importing `httpx`). Nested Playwright Chromium E2E (`tests/e2e/siriusos.spec.ts`) passed **`14 passed (2.0m)`**.
+- **Supplemental live recovery**: **`7 passed in 51.73s`**.
+- **Frontend verification**: `npm run typecheck` passed, `npm run build` (`3281` modules) passed, `npm test` (`15` files, `52` tests) passed, `npm audit --json` reported `0` vulnerabilities.
+- **Repository security gate (`scripts/verify_repo_security.ps1`)**: `git diff --check` clean; `0` ignored files in Git index; all `25` sensitive path classes ignored; all `11` legitimate asset paths trackable; Gitleaks `v8.30.1` scanned `16` reachable commits across `7` refs and `HEAD`, Git index blobs, working/untracked candidates, and production build artifacts cleanly with `0` leaks.

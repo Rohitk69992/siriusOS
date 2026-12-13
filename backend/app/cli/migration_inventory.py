@@ -1,5 +1,6 @@
 """Read-only destination identity checks against the isolated test target."""
 import argparse
+from decimal import Decimal
 import json
 from pathlib import Path
 from uuid import UUID
@@ -109,7 +110,10 @@ def destination_inventory(path: Path, store=None):
                     if not incoming:
                         continue
                     for saved in conn.execute(select(table).where(table.c.id.in_(list(incoming)))).mappings():
-                        matches = all(saved[k] == v for k, v in incoming[saved["id"]].items())
+                        matches = all(
+                            saved[k] == (Decimal(str(v)) if isinstance(saved[k], Decimal) and isinstance(v, float) else v)
+                            for k, v in incoming[saved["id"]].items()
+                        )
                         counts["identicalRows" if matches else "differentRows"] += 1
                 saved = conn.execute(select(Base.metadata.tables["workspace_preferences"])).mappings().first()
                 counts["preferenceConflict"] = bool(saved and any(saved[k] != v for k, v in prefs.items()))

@@ -220,7 +220,12 @@ class _AllowlistHtmlSanitizer(HTMLParser):
                 rendered_attrs.append(f" {name_l}")
             else:
                 normalized_val = html.unescape(attr_val)
-                escaped_val = html.escape(normalized_val, quote=True)
+                escaped_val = (
+                    normalized_val.replace("&", "&amp;")
+                    .replace('"', "&quot;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                )
                 rendered_attrs.append(f' {name_l}="{escaped_val}"')
 
         if is_anchor and has_safe_href:
