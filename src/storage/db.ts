@@ -14,7 +14,7 @@ export interface StoredBlobRecord {
   updatedAt: string;
 }
 
-interface RawBlobRecord {
+export interface RawBlobRecord {
   id: string;
   data: ArrayBuffer;
   mimeType: string;
@@ -30,7 +30,7 @@ export interface WorkspaceMetaRecord {
   createdAt: string;
 }
 
-interface SiriusDBSchema extends DBSchema {
+export interface SiriusDBSchema extends DBSchema {
   workspace: {
     key: 'snapshot' | 'preferences' | 'meta';
     value: WorkspaceSnapshot | WorkspacePreferences | WorkspaceMetaRecord;

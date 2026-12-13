@@ -52,6 +52,8 @@ _PUBLIC_API_PATHS: frozenset[str] = frozenset(
 def _max_request_bytes_for_path(path: str, cfg: AppSecuritySettings) -> int:
     if path.startswith("/api/v1/auth"):
         return cfg.max_auth_request_bytes
+    if cfg.environment == "test" and path in {"/api/v1/imports/migration/preview", "/api/v1/imports/migration/execute"}:
+        return 240 * 1024 ** 2
     if path.startswith("/api/v1/imports"):
         return cfg.max_import_request_bytes
     if path == "/api/v1/attachments/upload":

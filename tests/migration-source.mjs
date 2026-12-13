@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { rehearseIndexedDbRestore } from './migration-recovery.mjs';
+import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
+
+const folder = await mkdtemp(join(tmpdir(), 'sirius-source-fixture-'));
+const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+let browser;
+try {
+  await server.listen();
+  const origin = server.resolvedUrls.local[0];
+  browser = await chromium.launch();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // No application initialization or network authentication is needed to inspect this fixture.
+  await page.route('**/__migration_fixture', route => route.fulfill({ contentType: 'text/html', body: '<title>fixture</title>' }));
+  await page.goto(new URL('/__migration_fixture', origin).href);
+  const downloadPromise = page.waitForEvent('download');
+  const metrics = await page.evaluate(async sizeMiB => {
+    const { getSiriusDb, writeBlobRecord } = await import('/src/storage/db.ts');
+    const { createEmptySnapshot, createDefaultPreferences } = await import('/src/storage/migrations.ts');
+    const { createMigrationArchive } = await import('/src/storage/migrationArchive.ts');
+    const { computeBlobSha256 } = await import('/src/utils/hash.ts');
+    const db = await getSiriusDb();
+    const snapshot = createEmptySnapshot();
+    const { buildSamplePdfBytes } = await import('/src/test/samplePdf.ts');
+    const blob = new Blob([buildSamplePdfBytes(['Synthetic' + 'x'.repeat(sizeMiB * 1024 ** 2), 'Second page'])], { type: 'application/pdf' });
+    const stamp = '2020-01-01T00:00:00.000Z';
+    for (let n = 0; n < 2; n++) {
+      const id = crypto.randomUUID();
+      snapshot.attachments.push({ id, name: 'fixture', originalName: 'fixture.pdf', mimeType: blob.type,
+        sizeBytes: blob.size, contentHash: await computeBlobSha256(blob), createdAt: stamp,
+        updatedAt: stamp, fileKind: 'pdf', collectionId: null, lastReadPage: 2, totalPages: 2, readingProgressPct: 100, lastOpenedAt: undefined, tagIds: [], favorite: false });
+      await writeBlobRecord({ id, blob, mimeType: blob.type, updatedAt: stamp, sizeBytes: blob.size });
+    }
+    snapshot.notes.push({ id: crypto.randomUUID(), title: 'Synthetic reference', plainText: 'Read',
+      contentHtml: '<p>Read</p>', parentId: null, sortOrder: 0, collectionId: null, tagIds: [],
+      linkedNoteIds: [], linkedProjectIds: [], linkedResourceIds: [], linkedTopicIds: [],
+      attachmentIds: [snapshot.attachments[0].id], revisions: [], favorite: true, pinned: false,
+      createdAt: stamp, updatedAt: stamp });
+    await db.put('workspace', snapshot, 'snapshot');
+    await db.put('workspace', createDefaultPreferences(), 'preferences');
+    await db.put('workspace', { initialized: true, createdAt: stamp }, 'meta');
+    const started = performance.now();
+    const archive = await createMigrationArchive(location.origin);
+    const exportMs = Math.round(performance.now() - started);
+    const next = await createMigrationArchive(location.origin);
+    if (archive.snapshotId !== next.snapshotId) throw new Error('Unstable snapshot fingerprint');
+    const preferences = await db.get('workspace', 'preferences');
+    await db.put('workspace', { ...preferences, quickScratchpad: 'synthetic change' }, 'preferences');
+    const changed = await createMigrationArchive(location.origin);
+    if (changed.snapshotId === archive.snapshotId) throw new Error('Source change went undetected');
+    const anchor = document.createElement('a');
+    anchor.href = URL.createObjectURL(archive.blob);
+    anchor.download = 'synthetic.zip';
+    anchor.click();
+    return { exportMs, archiveBytes: archive.blob.size, uniqueBytes: blob.size };
+  }, process.env.RUN_MIGRATION_LARGE === '1' ? 48 : 0);
+  console.log('migration-sample', metrics.exportMs, metrics.archiveBytes, metrics.uniqueBytes);
+  const archive = join(folder, 'synthetic.zip');
+  await (await downloadPromise).saveAs(archive);
+  const python = resolve('backend/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const result = execFileSync(python, ['-m', 'app.cli.migration_archive', archive], { cwd: 'backend', encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(result), { records: 3, logicalFiles: 2, physicalFiles: 1 });
+  const inventory = execFileSync(python, ['-m', 'app.cli.migration_inventory', archive],
+    { cwd: 'backend', encoding: 'utf8' });
+  const analysis = JSON.parse(inventory);
+  assert.equal(analysis.sourceRecords, 3);
+  assert.equal(analysis.existingIds, 0);
+  assert.equal(analysis.nonUuidIds, 0);
+  assert.equal(analysis.registryCollisions, 0);
+  assert.equal(analysis.mappingBlocked, false);
+  assert.equal(analysis.logicalBytes, 2 * analysis.uniqueBytes);
+  await rehearseIndexedDbRestore(browser, origin, archive);
+  if (process.env.SIRIUSOS_MIGRATION_FIXTURE_DIR) {
+    await copyFile(archive, join(process.env.SIRIUSOS_MIGRATION_FIXTURE_DIR, 'synthetic.zip'), 1);
+  }
+  console.log('Verified recovery in an empty Chromium profile.');
+  console.log('Verified Chromium source archive: 2 logical attachments, 1 physical object, stable fingerprint.');
+} finally {
+  await browser?.close();
+  await server.close();
+  await rm(folder, { recursive: true, force: true });
+}

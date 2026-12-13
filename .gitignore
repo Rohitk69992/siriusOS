@@ -102,3 +102,8 @@ backend/maintenance/
 **/siriusos-storage/
 *.part
 *.quarantine
+
+# Private migration and recovery artifacts
+siriusos-migration-*.zip
+siriusos-backup-*.zip
+migration-private/

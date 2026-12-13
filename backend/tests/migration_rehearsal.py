@@ -29,8 +29,8 @@ def main():
             port = sock.getsockname()[1]
         server = subprocess.Popen([shutil.which("postgres"), "-D", data, "-h", "127.0.0.1", "-p", str(port)],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        def connect(user):
-            return psycopg.connect(host="127.0.0.1", port=port, dbname="postgres", user=user,
+        def connect(user, database="postgres"):
+            return psycopg.connect(host="127.0.0.1", port=port, dbname=database, user=user,
                                    password=password, connect_timeout=3)
         def migrate(revision, expect=True):
             env = dict(os.environ, SIRIUSOS_USE_TEST_DB="1", SIRIUSOS_TEST_DB_PORT=str(port),
@@ -78,6 +78,21 @@ def main():
             catalog = subprocess.run([shutil.which("pg_restore"), "--list", str(archive)],
                                      capture_output=True, check=True, timeout=60)
             assert b"TABLE DATA public attachments" in catalog.stdout
+            with connect("fixture_admin") as db:
+                db.autocommit = True
+                db.execute("CREATE DATABASE isolated_restore OWNER siriusos_migrator")
+            subprocess.run(
+                [shutil.which("pg_restore"), "--exit-on-error", "--single-transaction",
+                 "-h", "127.0.0.1", "-p", str(port), "-U", "fixture_admin",
+                 "-d", "isolated_restore", str(archive)],
+                env=dict(os.environ, PGPASSWORD=password), capture_output=True, check=True, timeout=90,
+            )
+            with connect("siriusos_app", "isolated_restore") as db:
+                assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0004"
+                assert hasher.verify(db.execute("SELECT password_hash FROM owners WHERE id=%s", (owner,)).fetchone()[0], password)
+                assert db.execute("SELECT owner_id FROM owner_sessions WHERE id=%s", (session,)).fetchone()[0] == owner
+                assert db.execute("SELECT file_object_id FROM attachments WHERE id=%s", (entity,)).fetchone()[0] == obj
+            print("PASS isolated PostgreSQL dump restoration and owner/session/attachment verification")
             migrate("0005")
             # An existing relation collides with 0006 and must roll the entire revision back.
             with connect("siriusos_migrator") as db:

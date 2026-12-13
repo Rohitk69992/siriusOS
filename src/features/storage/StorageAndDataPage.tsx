@@ -22,6 +22,7 @@ import {
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { workspaceService } from '@/services/mock/mockWorkspaceService';
 import { estimateBrowserStorage, type WorkspaceMetaRecord } from '@/storage/db';
+import { createMigrationArchive } from '@/storage/migrationArchive';
 import { findAmbiguousLegacyCandidates } from '@/storage/demoCleanup';
 import { useUIStore } from '@/stores/useUIStore';
 import type { ParsedBackupArchive, RestoreMode } from '@/types/backup';
@@ -197,6 +198,30 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
     const { blob, filename } = await workspaceService.exportBackupArchive();
     triggerBlobDownload(filename, blob);
     pushToast({ title: `Exported complete ZIP backup (${filename})`, variant: 'success' });
+  };
+
+  const [exportFingerprint, setExportFingerprint] = useState('');
+  const [migrationOrigin, setMigrationOrigin] = useState('');
+  const [exportingMigration, setExportingMigration] = useState(false);
+  const handleMigrationExport = async (compare = false) => {
+    setExportingMigration(true);
+    try {
+      const archive = await createMigrationArchive(migrationOrigin);
+      if (compare) {
+        const current = archive.snapshotId === exportFingerprint;
+        pushToast({
+          title: current ? 'Workspace matches the exported snapshot' : 'Workspace changed. Export a new snapshot.',
+          variant: current ? 'success' : 'error',
+        });
+        return;
+      }
+      setExportFingerprint(archive.snapshotId);
+      triggerBlobDownload('siriusos-migration-' + archive.snapshotId.slice(0, 12) + '.zip', archive.blob);
+    } catch {
+      pushToast({ title: 'Migration export failed. Check the source origin, schema and storage limits.', variant: 'error' });
+    } finally {
+      setExportingMigration(false);
+    }
   };
 
   const handleSelectBackupZip = async (files: FileList | null) => {
@@ -481,6 +506,27 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Download Full Backup (.zip)
               </Button>
+              <h3 className="text-sm font-medium">Private migration archive</h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Confirm this browser profile contains the intended workspace. Enter its origin ({location.origin}).
+                Save the unencrypted archive outside the repository in private storage.
+              </p>
+              <label className="block text-xs">Source origin
+                <input value={migrationOrigin} onChange={e => setMigrationOrigin(e.target.value)}
+                  className="block w-full rounded border p-2" />
+              </label>
+              <Button size="sm" disabled={exportingMigration || migrationOrigin !== location.origin}
+                onClick={() => void handleMigrationExport()}>
+                {exportingMigration ? 'Preparing archive...' : 'Download migration archive'}
+              </Button>
+              {exportFingerprint && (
+                <div className="space-y-2 text-xs">
+                  <p>Snapshot SHA-256</p>
+                  <code className="block break-all select-all">{exportFingerprint}</code>
+                  <Button size="sm" disabled={exportingMigration || migrationOrigin !== location.origin}
+                    onClick={() => void handleMigrationExport(true)}>Check for workspace changes</Button>
+                </div>
+              )}
             </section>
 
             <section className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">

@@ -59,7 +59,7 @@ describe('SiriusOS Component Tests (Clean Empty Initial Workspace)', () => {
     vi.restoreAllMocks();
   });
 
-  it('enforces backend route guard, shows invalid password error, and unlocks with real auth API', async () => {
+  it('enforces backend route guard, shows invalid password error, and unlocks with a simulated auth response', async () => {
     const validPassphrase = 'aurora nebula cosmos zenith 2026!';
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -96,7 +96,7 @@ describe('SiriusOS Component Tests (Clean Empty Initial Workspace)', () => {
             password_updated_at: '2026-12-06T00:00:00Z',
           },
           session_id: '00000000-0000-0000-0000-000000000002',
-          expires_at: '2026-12-13T00:00:00Z',
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
           idle_timeout_seconds: 3600,
           csrf_token: 'session-csrf-1',
         });

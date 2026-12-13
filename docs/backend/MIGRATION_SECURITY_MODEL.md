@@ -1,0 +1,5 @@
+# Migration security model
+
+The administrative rehearsal uses the loopback test database and runtime role. The service checks the connected database, port, role and revision before writes. Archive processing reads named members directly and rejects unknown paths, nonregular entries, duplicates, unsupported compression and digest disagreements. Checksums detect accidental changes. They cannot establish who created a file. Use an independently recorded source fingerprint, a private vault and a fresh isolated browser context. Never place archives, browser traces or recovery dumps in Git or container contexts.
+
+The isolated integration harness mounts two FastAPI POST operations under /api/v1/imports/migration. Both require an authenticated owner, trusted origin, session CSRF and application/zip. The preview and execute handlers independently check the archive fingerprint and origin. Execution requires explicit rehearsal confirmation. This router is absent from the regular application. The test path accepts up to 240 MiB and streams uploads into private staging. The desktop operator remains responsible for approving any future personal migration.

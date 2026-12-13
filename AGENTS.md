@@ -31,3 +31,7 @@ Use disposable test roots outside Git. Run the [storage checks](docs/backend/FIL
 
 ## Closure evidence
 Build the production frontend before the mandatory security gate. Run `python scripts/test_security_gate.py` after changing scanner logic. Verify index blobs, working files, deployment artifacts and every locally reachable ref. Run browser storage-failure and same-length corruption tests after changes to session restoration or content delivery. Keep engineering checkpoints under ignored `.local/engineering/`.
+
+## Phase 2.5 migration safety
+
+Use the [migration rehearsal](docs/backend/MIGRATION_OPERATIONS.md) with isolated PostgreSQL and disposable browser contexts. Check the source fingerprint and rehearse recovery before import. Preserve the original IndexedDB profile and all existing owner credentials. Personal migration requires separate explicit authorization. Keep ZIP files, dump files, run reports and browser traces outside the repository. Run the migration integration tests after changes to mapping, publication or recovery.

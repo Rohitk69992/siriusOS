@@ -1,5 +1,46 @@
 # SiriusOS — IndexedDB / ZIP Backup to PostgreSQL Migration Mapping
 
+## Phase 2.5 source field inventory
+
+The table lists persisted TypeScript properties and their owning destination. Scalar names convert from camelCase to snake_case. BaseEntity adds id, createdAt, updatedAt, archivedAt and deletedAt. A true isDemo flag blocks import for review. The archive preserves raw source values. The graph planner maps nested collections, association lists and field aliases before insertion. This inventory describes mapping intent. The [verification report](MIGRATION_TESTING_REPORT.md) identifies the cases exercised.
+
+| Source | Owning table | Fields |
+|---|---|---|
+| InboxItem | inbox_items | BaseEntity, kind, title, content, url, sourcePlatform, status, attachmentId, convertedTo |
+| Resource | resources | BaseEntity, title, url, normalizedUrl, contentType, sourcePlatform, description, personalNotes, keyTakeaways, reasonForSaving, collectionId, tagIds, priority, status, estimatedMinutes, lastOpenedAt, favorite, pinned, relatedNoteIds, relatedTaskIds, relatedProjectIds, relatedTopicIds, attachmentIds |
+| Collection | collections | BaseEntity, name, description, icon, color, parentId, favorite, sortOrder |
+| Tag | tags | id, name, color, createdAt, updatedAt, isDemo |
+| NoteRevision | note_revisions | id, timestamp, summary, title, contentHtml |
+| Note | notes | BaseEntity, title, contentHtml, plainText, parentId, sortOrder, icon, collectionId, tagIds, linkedNoteIds, linkedResourceIds, linkedProjectIds, linkedTopicIds, attachmentIds, revisions, favorite, pinned, lastOpenedAt |
+| Attachment | attachments | BaseEntity, name, originalName, mimeType, sizeBytes, fileKind, contentHash, collectionId, tagIds, lastReadPage, totalPages, readingProgressPct, extractedTextSnippet, favorite, lastOpenedAt |
+| Subtask | task_subtasks | id, title, completed |
+| Task | tasks | BaseEntity, title, description, status, priority, dueDate, scheduledDate, completedAt, estimatedMinutes, actualMinutes, subtasks, dependencyIds, projectId, goalId, learningTopicId, resourceIds, noteIds, tagIds, recurrence, pinnedToday, sortOrder |
+| ProjectLogEntry | project_logs | id, timestamp, title, content |
+| ProjectExperiment | project_experiments | id, title, hypothesis, outcome, status, createdAt |
+| Project | projects | BaseEntity, name, category, description, objective, status, startDate, targetDate, progressMode, manualProgressPct, milestones, resourceIds, noteIds, attachmentIds, logs, experiments, favorite, pinned |
+| LearningActivity | learning_activities | id, title, kind, completed, resourceId, noteId, estimatedMinutes |
+| PracticeQuestion | learning_practice_questions | id, prompt, answer, difficulty |
+| RevisionAttempt | learning_revision_attempts | id, timestamp, confidence, notes, nextDate |
+| LearningTopic | learning_topics | id, trackId, moduleId, title, description, completed, competencyLevel, resourceIds, noteIds, activities, nextRevisionDate, revisionIntervalDays, lastRevisedAt, recallConfidence, practiceQuestions, revisionHistory |
+| LearningModule | learning_modules | id, title, description, sortOrder, topics |
+| LearningTrack | learning_tracks | BaseEntity, name, description, objective, targetDate, prerequisiteTrackIds, modules, resourceIds, noteIds, favorite |
+| LearningSession | learning_sessions | id, trackId, topicId, startTime, endTime, durationMinutes, objective, summary, understood, doubts, nextAction, createdAt, updatedAt, isDemo |
+| Goal | goals | BaseEntity, title, description, horizon, status, parentGoalId, targetDate, progressMode, manualProgressPct, milestones, projectIds, trackIds |
+| CalendarEvent | calendar_events | BaseEntity, title, description, date, startTime, endTime, allDay, category, linkedEntity |
+| FocusSession | focus_sessions | id, title, focusDurationMinutes, breakDurationMinutes, startedAt, endedAt, elapsedSeconds, status, taskId, topicId, notes, createdAt, isDemo |
+| DatabaseProperty | custom_database_properties | id, name, type, options, relationTarget, width |
+| DatabaseRecord | custom_database_records | id, values, createdAt, updatedAt |
+| DatabaseViewConfig | custom_database_views | id, name, type, groupByPropertyId, sortByPropertyId, sortDir, filterText |
+| CustomDatabase | custom_databases | BaseEntity, name, description, icon, properties, records, views, favorite |
+| ActivityRecord | activity_records | id, action, entityType, entityId, entityTitle, timestamp, details, isDemo |
+| SavedCustomView | saved_custom_views | id, module, name, filters, sortBy, sortDir, viewMode |
+| WorkspacePreferences | workspace_preferences | ownerName, theme, density, textScale, reducedMotion, motionPreference, ambientEffects, interactive3d, performanceMode, sidebarCollapsed, sidebarCompact, sidebarWidth, collapsedSidebarGroups, defaultResourceView, defaultCollectionId, timezone, dateFormat, dashboardWidgets, utilityRailCollapsed, utilityRailWidth, utilityRailWidgets, quickScratchpad, quickScratchpadUpdatedAt, pinnedItemRefs, shortcuts, revisionIntervalsDays, reviewReflections, updatedAt |
+| ReviewEntry | review_reflections | periodKey, periodType, observations, nextPriorities, updatedAt |
+
+Milestone arrays map to project_milestones or goal_milestones. RecurrenceConfig is stored in recurrence_config. DashboardWidgetConfig and UtilityWidgetConfig remain ordered JSON arrays. Review reflections retain the period key. Pinned references use their array position. Note links, tag joins, prerequisites and task dependencies use dedicated tables. Other cross-module references use entity_relations. Database property and view keys retain their source strings alongside deterministic UUIDs. Raw cell values use the existing typed cell validator.
+
+Historical design notes follow.
+
 ## Phase 2.4 update
 
 Future imports must resolve local blobs to verified digests, map logical IDs separately and preserve tags, collection and progress. Never infer an import from a matching filename. [Current boundary](FILE_STORAGE_ARCHITECTURE.md).

@@ -218,6 +218,10 @@ def validate_mutation_media_type(request: Request) -> None:
     )
     if raw_ct:
         ct = raw_ct.split(";")[0].strip().lower()
+        if request.scope["route"].name in {"preview_migration_archive", "execute_migration_archive"}:
+            if ct != "application/zip":
+                raise UnsupportedMediaTypeError()
+            return
         if request.scope["route"].name == "upload_attachment":
             if ct != "multipart/form-data":
                 raise UnsupportedMediaTypeError()

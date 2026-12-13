@@ -665,7 +665,7 @@ class Storage:
 
         return total(self.directory(self.objects), 2)
 
-    def publish(self, factory: Any, upload: Ingestion, key: str | None) -> Any:
+    def publish(self, factory: Any, upload: Ingestion, key: str | None, *, prepare_object_only: bool = False) -> Any:
         digest = upload.sha.hexdigest()
         rel_key = canonical_storage_key(digest)
         publish_lock_path = self.directory(self.runtime) / "publish.lock"
@@ -686,6 +686,20 @@ class Storage:
                 idempotency_payload["tagIds"] = [str(tid) for tid in upload.tag_ids]
 
             def _complete_metadata(db: Any, obj_row: FileObject) -> Any:
+                if prepare_object_only:
+                    # A migration binds its logical attachments in a later atomic workspace transaction.
+                    # Unreferenced prepared objects remain visible to ordinary reconciliation.
+                    referenced = db.scalar(select(Attachment.id).where(
+                        Attachment.file_object_id == obj_row.id).limit(1))
+                    if referenced is None:
+                        obj_row.orphaned_at = datetime.now(timezone.utc)
+                    if upload.reservation_id is not None:
+                        reservation = db.get(StorageUploadReservation, upload.reservation_id)
+                        if reservation is not None and reservation.status == "active":
+                            reservation.status = "committed"
+                            reservation.released_at = datetime.now(timezone.utc)
+                    return obj_row.id
+
                 def create_att(tx_db: Any) -> tuple[dict[str, str], int]:
                     validate_collection_active(tx_db, upload.collection_id)
                     uid = register_workspace_entity(tx_db, entity_type="attachment")
@@ -809,11 +823,10 @@ class Storage:
                         need_link = True
                         created_pending_obj_id = obj.id
                     else:
-                        if path.exists():
-                            with verify(path, digest, upload.size):
-                                pass
-                        else:
-                            need_link = True
+                        if not path.exists():
+                            raise Unavailable("Existing object bytes are unavailable; verify storage before retry.")
+                        with verify(path, digest, upload.size):
+                            pass
                         obj.upload_status = "ready"
                         obj.integrity_status = "verified"
                         obj.integrity_error = None

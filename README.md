@@ -220,3 +220,5 @@ Treat JSON exports and ZIP backups as private. JSON can contain full note text. 
 Maintained by [Rohitk69992](https://github.com/Rohitk69992). This repository contains no license file or declared open-source license.
 
 [Final engineering closure through Phase 2.4](docs/backend/PHASE_2_4_FINAL_CLOSURE.md)
+
+[Phase 2.5 migration engineering status](docs/backend/PHASE_2_5_REVIEW.md) covers the isolated IndexedDB export and PostgreSQL rehearsal. The active workspace continues to use IndexedDB.

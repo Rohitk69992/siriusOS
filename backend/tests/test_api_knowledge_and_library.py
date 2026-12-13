@@ -487,6 +487,11 @@ async def test_storage_failures(clean_test_db, app_engine, test_settings, tmp_pa
         path = store.path(hashlib.sha256(data).hexdigest())
         target = "/api/v1/attachments/"+saved.json()["id"]+"/content"
         assert (await client.get(target,headers={"Range":"bytes=2-4","If-Range":'"old"'})).content==data
+        # A duplicate upload must not create metadata for a physically absent ready object.
+        path.unlink()
+        duplicate_missing = await client.post(url, headers=h, files=files)
+        assert duplicate_missing.status_code == 503
+        path.write_bytes(data)  # restore known-good synthetic bytes
         path.write_bytes(b"x"*len(data))
         assert (await client.get(target)).status_code==503
         assert report(True)["unhealthy"]==1 and path.exists()
