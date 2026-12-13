@@ -261,6 +261,10 @@ def byte_range(header: str, size: int) -> tuple[int, int] | None:
     return (start, end) if 0 <= start <= end < size else None
 
 
+# Amortize worker handoffs on full responses while keeping exact short reads.
+DELIVERY_BLOCK = 256 * 1024
+
+
 class DocumentResponse(StreamingResponse):
     """Non-blocking chunked file stream releasing file handle and bounded read slot on exit or abort."""
 
@@ -272,7 +276,7 @@ class DocumentResponse(StreamingResponse):
             await run_in_threadpool(self.stream.seek, start)
             remaining = length
             while remaining > 0:
-                block = await run_in_threadpool(self.stream.read, min(remaining, BLOCK))
+                block = await run_in_threadpool(self.stream.read, min(remaining, DELIVERY_BLOCK))
                 if not block:
                     raise Unavailable()
                 remaining -= len(block)

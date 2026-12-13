@@ -47,3 +47,5 @@ sequenceDiagram
 Filesystem operations and database commits have different failure boundaries. A successful link does not prove the logical transaction committed. Recovery uses database states, references and verified bytes. A future backup must coordinate metadata and objects at one consistent point. Copying PostgreSQL alone omits documents. No backup scheduler, power-loss guarantee or distributed filesystem support is provided.
 
 Before emitting a full or partial content response, the server checks the stored length and SHA-256 digest on the same open descriptor used for delivery. Reader slots bound simultaneous verification. HEAD and conditional requests incur the same integrity check. An unhealthy object returns HTTP 503 and retains its logical attachment metadata. Recovery requires verified original bytes. See [closure measurements](PHASE_2_4_FINAL_CLOSURE.md).
+
+Phase 2.6 uses response reads of at most 256 KiB while preserving full-object verification on the same descriptor for every range. See [delivery costs and guarantees](PHASE_2_6_REVIEW.md#storage-and-integrity).

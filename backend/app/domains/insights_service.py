@@ -110,34 +110,27 @@ def get_dashboard_summary(db: Session) -> DashboardSummaryResponse:
         select(func.count()).select_from(Note).where(Note.deleted_at.is_(None))
     ) or 0
 
-    active_tasks = list(
-        db.scalars(
-            select(Task)
-            .where(Task.deleted_at.is_(None), Task.archived_at.is_(None))
-            .order_by(Task.due_date.asc().nulls_last(), Task.sort_order.asc(), Task.updated_at.desc())
-        ).all()
-    )
-    open_tasks = [t for t in active_tasks if t.status != "done"]
-    completed_tasks_count = len(active_tasks) - len(open_tasks)
-    priorities = [t for t in open_tasks if t.pinned_today][:4]
-    overdue_tasks = [t for t in open_tasks if t.due_date is not None and t.due_date < today_d]
-    today_tasks = [
-        t
-        for t in open_tasks
-        if not t.pinned_today and (t.due_date == today_d or t.scheduled_date == today_d)
-    ]
+    active = (Task.deleted_at.is_(None), Task.archived_at.is_(None))
+    unfinished = Task.status != "done"
+    overdue = Task.due_date < today_d
+    open_count, completed_tasks_count, overdue_count = db.execute(
+        select(func.count().filter(unfinished), func.count().filter(Task.status == "done"),
+               func.count().filter(unfinished, overdue)).select_from(Task).where(*active)
+    ).one()
+    queue = select(Task).where(*active, unfinished).order_by(
+        Task.due_date.asc().nulls_last(), Task.sort_order, Task.updated_at.desc(), Task.id)
+    priorities = db.scalars(queue.where(Task.pinned_today.is_(True)).limit(4)).all()
+    overdue_tasks = db.scalars(queue.where(overdue).limit(6)).all()
+    today_tasks = db.scalars(queue.where(
+        Task.pinned_today.is_(False), or_(Task.due_date == today_d, Task.scheduled_date == today_d)
+    ).limit(6)).all()
 
-    active_projs = list(
-        db.scalars(
-            select(Project)
-            .where(
-                Project.deleted_at.is_(None),
-                Project.archived_at.is_(None),
-                Project.status.in_(("active", "planning")),
-            )
-            .order_by(Project.updated_at.desc())
-        ).all()
+    projects = select(Project).where(
+        Project.deleted_at.is_(None), Project.archived_at.is_(None),
+        Project.status.in_(("active", "planning")),
     )
+    project_count = db.scalar(projects.with_only_columns(func.count(), maintain_column_froms=True))
+    active_projs = db.scalars(projects.order_by(Project.updated_at.desc(), Project.id).limit(4)).all()
     proj_ids = [p.id for p in active_projs]
     ms_by_proj: dict[uuid.UUID, list[ProjectMilestone]] = {pid: [] for pid in proj_ids}
     if proj_ids:
@@ -167,7 +160,7 @@ def get_dashboard_summary(db: Session) -> DashboardSummaryResponse:
             LearningTopic.next_revision_date.is_not(None),
             LearningTopic.next_revision_date <= next_week_d,
         )
-        .order_by(LearningTopic.next_revision_date.asc(), LearningTopic.sort_order.asc())
+        .order_by(LearningTopic.next_revision_date.asc(), LearningTopic.sort_order.asc(), LearningTopic.id).limit(6)
     ).all()
     due_rev_count = db.scalar(
         select(func.count())
@@ -281,10 +274,10 @@ def get_dashboard_summary(db: Session) -> DashboardSummaryResponse:
             inbox_unprocessed_count=int(inbox_unprocessed),
             vault_count=int(vault_count),
             notes_count=int(notes_count),
-            open_tasks_count=len(open_tasks),
+            open_tasks_count=open_count,
             completed_tasks_count=completed_tasks_count,
-            overdue_tasks_count=len(overdue_tasks),
-            active_projects_count=len(active_projs),
+            overdue_tasks_count=overdue_count,
+            active_projects_count=project_count,
             active_tracks_count=int(active_tracks_count),
             due_revision_count=int(due_rev_count),
             today_focus_minutes=int(round(today_focus_secs / 60)),
@@ -741,47 +734,38 @@ def get_analytics_overview(db: Session, *, window: str = "weekly") -> AnalyticsO
     lookback_days = 1 if window == "daily" else (7 if window == "weekly" else 30)
     cutoff_key = add_days_to_date_key(today_key, -lookback_days)
 
-    tasks = list(db.scalars(select(Task).where(Task.deleted_at.is_(None))).all())
-    completed_tasks = sum(1 for t in tasks if t.status == "done")
-    pending_tasks = len(tasks) - completed_tasks
-
-    resources = list(db.scalars(select(Resource).where(Resource.deleted_at.is_(None))).all())
-    consumed_resources = sum(1 for r in resources if r.status == "completed")
+    task_count, completed_tasks = db.execute(
+        select(func.count(), func.count().filter(Task.status == "done"))
+        .select_from(Task).where(Task.deleted_at.is_(None))
+    ).one()
+    pending_tasks = task_count - completed_tasks
+    resource_count = consumed_resources = 0
+    plat_counts: dict[str, int] = {}
+    col_counts: dict[str, int] = {}
+    distribution = (
+        select(Resource.source_platform, Resource.collection_id, Collection.name, func.count(),
+               func.count().filter(Resource.status == "completed"))
+        .outerjoin(Collection, Collection.id == Resource.collection_id)
+        .where(Resource.deleted_at.is_(None))
+        .group_by(Resource.source_platform, Resource.collection_id, Collection.name)
+    )
+    for platform, collection, name, count, consumed in db.execute(distribution):
+        resource_count += count
+        consumed_resources += consumed
+        plat_counts[platform] = plat_counts.get(platform, 0) + count
+        label = ("Other" if name is None else name) if collection else "Unassigned"
+        col_counts[label] = col_counts.get(label, 0) + count
 
     notes_cnt = db.scalar(select(func.count()).select_from(Note).where(Note.deleted_at.is_(None))) or 0
-
-    ls_rows = list(
-        db.scalars(
-            select(LearningSession)
-            .join(LearningTrack, LearningTrack.id == LearningSession.track_id)
-            .where(LearningTrack.deleted_at.is_(None))
-        ).all()
-    )
-    study_minutes = sum(
-        s.duration_minutes
-        for s in ls_rows
-        if s.start_time.astimezone(tz).date().isoformat() >= cutoff_key
-    )
-
-    fs_rows = list(db.scalars(select(FocusSession)).all())
-    focus_secs = sum(
-        s.elapsed_seconds
-        for s in fs_rows
-        if s.started_at.astimezone(tz).date().isoformat() >= cutoff_key
-    )
+    cutoff = datetime.fromisoformat(cutoff_key).replace(tzinfo=tz)
+    study_minutes = db.scalar(
+        select(func.sum(LearningSession.duration_minutes))
+        .join(LearningTrack, LearningTrack.id == LearningSession.track_id)
+        .where(LearningTrack.deleted_at.is_(None), LearningSession.start_time >= cutoff)
+    ) or 0
+    focus_secs = db.scalar(select(func.sum(FocusSession.elapsed_seconds)).where(
+        FocusSession.started_at >= cutoff)) or 0
     focus_minutes = int(round(focus_secs / 60))
-
-    plat_counts: dict[str, int] = {}
-    col_ids = {r.collection_id for r in resources if r.collection_id is not None}
-    col_names: dict[uuid.UUID, str] = {}
-    if col_ids:
-        for cid, cname in db.execute(select(Collection.id, Collection.name).where(Collection.id.in_(col_ids))).all():
-            col_names[cid] = cname
-    col_counts: dict[str, int] = {}
-    for r in resources:
-        plat_counts[r.source_platform] = plat_counts.get(r.source_platform, 0) + 1
-        label = col_names.get(r.collection_id, "Other") if r.collection_id else "Unassigned"
-        col_counts[label] = col_counts.get(label, 0) + 1
 
     bucket_days = min(lookback_days, 10)
     buckets: dict[str, int] = {}
@@ -807,19 +791,18 @@ def get_analytics_overview(db: Session, *, window: str = "weekly") -> AnalyticsO
     )
 
     tracks = list(db.scalars(select(LearningTrack).where(LearningTrack.deleted_at.is_(None))).all())
-    track_ids = [t.id for t in tracks]
-    topics_by_track: dict[uuid.UUID, list[LearningTopic]] = {tid: [] for tid in track_ids}
-    if track_ids:
-        for tp in db.scalars(select(LearningTopic).where(LearningTopic.track_id.in_(track_ids))).all():
-            topics_by_track[tp.track_id].append(tp)
-
+    topic_totals = {
+        key: (total, completed, mastered, score)
+        for key, total, completed, mastered, score in db.execute(
+            select(LearningTopic.track_id, func.count(), func.count().filter(LearningTopic.completed),
+                   func.count().filter(LearningTopic.competency_level >= 4),
+                   func.sum(LearningTopic.competency_level)).group_by(LearningTopic.track_id)
+        )
+    }
     track_summaries: list[AnalyticsTrackSummary] = []
     for tr in tracks:
-        tps = topics_by_track.get(tr.id, [])
-        tot_t = len(tps)
-        comp_t = sum(1 for x in tps if x.completed)
-        mast_t = sum(1 for x in tps if x.competency_level >= 4)
-        avg_c = round(sum(int(x.competency_level) for x in tps) / tot_t, 2) if tot_t > 0 else 0.0
+        tot_t, comp_t, mast_t, score = topic_totals.get(tr.id, (0, 0, 0, 0))
+        avg_c = round(score / tot_t, 2) if tot_t else 0.0
         track_summaries.append(
             AnalyticsTrackSummary(
                 id=tr.id,
@@ -832,7 +815,7 @@ def get_analytics_overview(db: Session, *, window: str = "weekly") -> AnalyticsO
             )
         )
 
-    has_any = (len(tasks) + len(resources) + int(notes_cnt) + len(tracks)) > 0
+    has_any = (task_count + resource_count + int(notes_cnt) + len(tracks)) > 0
     return AnalyticsOverviewResponse(
         window=window,  # type: ignore[arg-type]
         today_key=today_key,
@@ -840,7 +823,7 @@ def get_analytics_overview(db: Session, *, window: str = "weekly") -> AnalyticsO
         has_any_data=has_any,
         completed_tasks=completed_tasks,
         pending_tasks=pending_tasks,
-        resources_total=len(resources),
+        resources_total=resource_count,
         consumed_resources=consumed_resources,
         study_minutes=study_minutes,
         focus_minutes=focus_minutes,

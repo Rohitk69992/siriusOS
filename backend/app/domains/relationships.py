@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 import uuid
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import any_, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainValidationError
@@ -162,7 +162,7 @@ def fetch_relations_map(
             EntityRelation.relation_kind,
             EntityRelation.target_id,
         ).where(
-            EntityRelation.source_id.in_(source_ids),
+            EntityRelation.source_id == any_(list(source_ids)),
             EntityRelation.source_type == source_type,
             EntityRelation.relation_kind.in_(relation_kinds),
         )

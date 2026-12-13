@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 import uuid
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import any_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -129,7 +129,7 @@ def _hydrate_topics(db: Session, topic_rows: list[LearningTopic]) -> list[Learni
     acts_map: dict[uuid.UUID, list[LearningActivityRead]] = {tid: [] for tid in tids}
     for act in db.scalars(
         select(LearningActivity)
-        .where(LearningActivity.topic_id.in_(tids))
+        .where(LearningActivity.topic_id == any_(tids))
         .order_by(LearningActivity.topic_id, LearningActivity.sort_order.asc(), LearningActivity.id.asc())
     ).all():
         acts_map[act.topic_id].append(
@@ -148,7 +148,7 @@ def _hydrate_topics(db: Session, topic_rows: list[LearningTopic]) -> list[Learni
     q_map: dict[uuid.UUID, list[PracticeQuestionRead]] = {tid: [] for tid in tids}
     for q in db.scalars(
         select(LearningPracticeQuestion)
-        .where(LearningPracticeQuestion.topic_id.in_(tids))
+        .where(LearningPracticeQuestion.topic_id == any_(tids))
         .order_by(
             LearningPracticeQuestion.topic_id,
             LearningPracticeQuestion.sort_order.asc(),
@@ -168,7 +168,7 @@ def _hydrate_topics(db: Session, topic_rows: list[LearningTopic]) -> list[Learni
     rev_map: dict[uuid.UUID, list[RevisionAttemptRead]] = {tid: [] for tid in tids}
     for att in db.scalars(
         select(LearningRevisionAttempt)
-        .where(LearningRevisionAttempt.topic_id.in_(tids))
+        .where(LearningRevisionAttempt.topic_id == any_(tids))
         .order_by(LearningRevisionAttempt.topic_id, LearningRevisionAttempt.attempted_at.desc(), LearningRevisionAttempt.id.desc())
     ).all():
         rev_map[att.topic_id].append(
@@ -1444,75 +1444,36 @@ def get_revision_queue(
     if track_id is not None:
         stmt = stmt.where(LearningTopic.track_id == track_id)
 
-    raw_rows = db.execute(stmt).all()
-    if not raw_rows:
-        return RevisionQueueResponse(
-            today_key=today_key,
-            intervals_days=intervals,
-            due_count=0,
-            upcoming_count=0,
-            difficult_count=0,
-            total_count=0,
-            items=[],
-            limit=limit,
-            offset=offset,
-            has_more=False,
-        )
-
-    topic_objs = [r[0] for r in raw_rows]
-    hydrated = {tp.id: tp for tp in _hydrate_topics(db, topic_objs)}
-
-    due_count = 0
-    upcoming_count = 0
-    difficult_count = 0
-    filtered_items: list[RevisionQueueItemRead] = []
-
-    for topic, mod_title, track_name in raw_rows:
-        is_due = (topic.next_revision_date is None) or (topic.next_revision_date.isoformat() <= today_key)
-        is_upcoming = (topic.next_revision_date is not None) and (not is_due)
-        is_difficult = (
-            (topic.recall_confidence is not None and topic.recall_confidence <= 2)
-            or topic.competency_level <= 2
-        )
-        if is_due:
-            due_count += 1
-        if is_upcoming:
-            upcoming_count += 1
-        if is_difficult:
-            difficult_count += 1
-
-        include = (
-            filter_mode == "all"
-            or (filter_mode == "due" and is_due)
-            or (filter_mode == "upcoming" and is_upcoming)
-            or (filter_mode == "difficult" and is_difficult)
-        )
-        if include:
-            filtered_items.append(
-                RevisionQueueItemRead(
-                    track_id=topic.track_id,
-                    track_name=track_name,
-                    module_id=topic.module_id,
-                    module_title=mod_title,
-                    topic=hydrated[topic.id],
-                    is_due=is_due,
-                    is_upcoming=is_upcoming,
-                    is_difficult=is_difficult,
-                )
-            )
-
-    page_items = filtered_items[offset : offset + limit]
+    today = datetime.fromisoformat(today_key).date()
+    due = or_(LearningTopic.next_revision_date.is_(None), LearningTopic.next_revision_date <= today)
+    upcoming = LearningTopic.next_revision_date > today
+    difficult = or_(LearningTopic.recall_confidence <= 2, LearningTopic.competency_level <= 2)
+    counts = stmt.order_by(None).with_only_columns(
+        func.count(), func.count().filter(due), func.count().filter(upcoming),
+        func.count().filter(difficult), maintain_column_froms=True,
+    )
+    total, due_count, upcoming_count, difficult_count = db.execute(counts).one()
+    filters = {"due": (due, due_count), "upcoming": (upcoming, upcoming_count),
+               "difficult": (difficult, difficult_count)}
+    matched = total
+    if filter_mode in filters:
+        condition, matched = filters[filter_mode]
+        stmt = stmt.where(condition)
+    page = db.execute(stmt.order_by(LearningTopic.id).offset(offset).limit(limit)).all()
+    hydrated = {tp.id: tp for tp in _hydrate_topics(db, [row[0] for row in page])} if page else {}
+    items = []
+    for topic, mod_title, track_name in page:
+        is_due = topic.next_revision_date is None or topic.next_revision_date <= today
+        items.append(RevisionQueueItemRead(
+            track_id=topic.track_id, track_name=track_name, module_id=topic.module_id,
+            module_title=mod_title, topic=hydrated[topic.id], is_due=is_due, is_upcoming=not is_due,
+            is_difficult=(topic.recall_confidence is not None and topic.recall_confidence <= 2)
+                         or topic.competency_level <= 2,
+        ))
     return RevisionQueueResponse(
-        today_key=today_key,
-        intervals_days=intervals,
-        due_count=due_count,
-        upcoming_count=upcoming_count,
-        difficult_count=difficult_count,
-        total_count=len(raw_rows),
-        items=page_items,
-        limit=limit,
-        offset=offset,
-        has_more=(offset + len(page_items)) < len(filtered_items),
+        today_key=today_key, intervals_days=intervals, due_count=due_count, upcoming_count=upcoming_count,
+        difficult_count=difficult_count, total_count=total, items=items, limit=limit, offset=offset,
+        has_more=offset + len(items) < matched,
     )
 
 

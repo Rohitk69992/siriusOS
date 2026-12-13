@@ -193,7 +193,7 @@ class SecurityHeadersAndBodyLimitMiddleware:
                     extra={
                         "security_fields": {
                             "method": method,
-                            "path": sanitize_log_text(path, max_length=160),
+                            "path": sanitize_log_text(getattr(scope.get("route"), "path", "unmatched"), max_length=160),
                             "status": status_code,
                             "duration_ms": duration_ms,
                             "request_id": req_id,

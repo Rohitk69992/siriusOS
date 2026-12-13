@@ -43,3 +43,5 @@ If interrupted during preparation, rerun inventory, preview again and review the
 A rolled-back identity is terminal. Use a fresh isolated destination for another rehearsal. The CLI cannot execute a personal import. Neither the rehearsal flag nor a successful test is authorization to change the development schema or switch providers.
 
 A private staging directory can contain the incoming HTTP ZIP, interrupted parts and the next object. Preview checks the configured staging ceiling against current usage plus the largest incoming object. If blocked, review storage maintenance findings and reservation expiry before retry. Never manually delete pending objects or clear the workspace.
+
+The [capacity review](PHASE_2_6_REVIEW.md#migration-scalability) measures structured batching and independent readback. Statement batches share one logical transaction. Existing archive, staging and approval limits remain in force.

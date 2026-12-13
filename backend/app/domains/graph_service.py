@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from heapq import nsmallest
 from typing import Any
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import any_, delete, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -59,52 +60,123 @@ def _node_key(entity_type: str, entity_id: uuid.UUID) -> str:
     return f"{entity_type}:{entity_id}"
 
 
+def _incident_ids(db: Session, roots: set[uuid.UUID], depth: int, *, incoming=False) -> set[uuid.UUID]:
+    """Find candidate IDs only. Active node checks and exact traversal follow."""
+    seen = set(roots)
+    frontier = roots
+    for _ in range(depth):
+        if not frontier:
+            break
+        batch = list(frontier)
+        discovered = set()
+        for left, right in ((NoteLink.source_note_id, NoteLink.target_note_id),
+                            (EntityRelation.source_id, EntityRelation.target_id)):
+            predicate = right == any_(batch)
+            if not incoming:
+                predicate = or_(predicate, left == any_(batch))
+            for src, dst in db.execute(select(left, right).where(predicate)):
+                discovered.update((src, dst))
+        links = (Task.project_id, Task.goal_id, Task.learning_topic_id)
+        tests = [col == any_(batch) for col in links]
+        if not incoming:
+            tests.append(Task.id == any_(batch))
+        for task, *targets in db.execute(select(Task.id, *links).where(Task.deleted_at.is_(None), or_(*tests))):
+            discovered.add(task)
+            if task in frontier and not incoming:
+                discovered.update(x for x in targets if x)
+        frontier = discovered - seen
+        seen.update(frontier)
+    return seen
+
+
+def _browse_ids(db: Session, entity_types: list[str] | None, limit: int) -> tuple[set[uuid.UUID], int]:
+    """Preserve Python Unicode ordering without hydrating the entire workspace."""
+    statements = []
+    for kind, model, title in (
+        ("note", Note, Note.title), ("resource", Resource, Resource.title),
+        ("project", Project, Project.name), ("task", Task, Task.title),
+        ("goal", Goal, Goal.title), ("learning_topic", LearningTopic, LearningTopic.title),
+        ("attachment", Attachment, Attachment.name),
+    ):
+        if entity_types and kind not in entity_types:
+            continue
+        stmt = select(literal(kind), model.id, title)
+        if model is LearningTopic:
+            stmt = stmt.join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+            model = LearningTrack
+        statements.append(stmt.where(model.deleted_at.is_(None)))
+    if not statements:
+        return set(), 0
+
+    total = 0
+
+    def keys():
+        nonlocal total
+        for kind, uid, title in db.execute(union_all(*statements).execution_options(yield_per=512)):
+            total += 1
+            if kind == "note" and not title:
+                title = "Untitled note"
+            yield title.lower(), _node_key(kind, uid), uid
+
+    selected = nsmallest(limit, keys())
+    return {uid for _, _, uid in selected}, total
+
+
 def _load_active_graph_nodes(
-    db: Session,
+    db: Session, candidates: set[uuid.UUID] | None = None,
 ) -> tuple[dict[str, GraphNodeRead], dict[str, datetime]]:
+    def active(stmt, key):
+        return db.execute(stmt if candidates is None else stmt.where(key == any_(list(candidates))))
+
     nodes: dict[str, GraphNodeRead] = {}
     updated_map: dict[str, datetime] = {}
 
-    for nid, title, upd in db.execute(
-        select(Note.id, Note.title, Note.updated_at).where(Note.deleted_at.is_(None))
-    ).all():
+    for nid, title, upd in active(
+        select(Note.id, Note.title, Note.updated_at).where(Note.deleted_at.is_(None)),
+        Note.id,
+    ):
         k = _node_key("note", nid)
         nodes[k] = GraphNodeRead(key=k, id=nid, entity_type="note", title=title or "Untitled note", subtitle="Note")
         updated_map[k] = upd
 
-    for rid, title, plat, upd in db.execute(
-        select(Resource.id, Resource.title, Resource.source_platform, Resource.updated_at).where(Resource.deleted_at.is_(None))
-    ).all():
+    for rid, title, plat, upd in active(
+        select(Resource.id, Resource.title, Resource.source_platform, Resource.updated_at).where(Resource.deleted_at.is_(None)),
+        Resource.id,
+    ):
         k = _node_key("resource", rid)
         nodes[k] = GraphNodeRead(key=k, id=rid, entity_type="resource", title=title, subtitle=plat)
         updated_map[k] = upd
 
-    for pid, name, status, upd in db.execute(
-        select(Project.id, Project.name, Project.status, Project.updated_at).where(Project.deleted_at.is_(None))
-    ).all():
+    for pid, name, status, upd in active(
+        select(Project.id, Project.name, Project.status, Project.updated_at).where(Project.deleted_at.is_(None)),
+        Project.id,
+    ):
         k = _node_key("project", pid)
         nodes[k] = GraphNodeRead(key=k, id=pid, entity_type="project", title=name, subtitle=status)
         updated_map[k] = upd
 
-    for tid, title, status, upd in db.execute(
-        select(Task.id, Task.title, Task.status, Task.updated_at).where(Task.deleted_at.is_(None))
-    ).all():
+    for tid, title, status, upd in active(
+        select(Task.id, Task.title, Task.status, Task.updated_at).where(Task.deleted_at.is_(None)),
+        Task.id,
+    ):
         k = _node_key("task", tid)
         nodes[k] = GraphNodeRead(key=k, id=tid, entity_type="task", title=title, subtitle=status)
         updated_map[k] = upd
 
-    for gid, title, horizon, upd in db.execute(
-        select(Goal.id, Goal.title, Goal.horizon, Goal.updated_at).where(Goal.deleted_at.is_(None))
-    ).all():
+    for gid, title, horizon, upd in active(
+        select(Goal.id, Goal.title, Goal.horizon, Goal.updated_at).where(Goal.deleted_at.is_(None)),
+        Goal.id,
+    ):
         k = _node_key("goal", gid)
         nodes[k] = GraphNodeRead(key=k, id=gid, entity_type="goal", title=title, subtitle=horizon)
         updated_map[k] = upd
 
-    for top_id, title, comp, upd in db.execute(
+    for top_id, title, comp, upd in active(
         select(LearningTopic.id, LearningTopic.title, LearningTopic.competency_level, LearningTopic.updated_at)
         .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
-        .where(LearningTrack.deleted_at.is_(None))
-    ).all():
+        .where(LearningTrack.deleted_at.is_(None)),
+        LearningTopic.id,
+    ):
         k = _node_key("learning_topic", top_id)
         nodes[k] = GraphNodeRead(
             key=k,
@@ -115,11 +187,12 @@ def _load_active_graph_nodes(
         )
         updated_map[k] = upd
 
-    for att_id, name, kind, upd in db.execute(
+    for att_id, name, kind, upd in active(
         select(Attachment.id, Attachment.name, Attachment.file_kind, Attachment.updated_at).where(
             Attachment.deleted_at.is_(None)
-        )
-    ).all():
+        ),
+        Attachment.id,
+    ):
         k = _node_key("attachment", att_id)
         nodes[k] = GraphNodeRead(
             key=k,
@@ -170,7 +243,12 @@ def _collect_all_active_edges(db: Session, nodes: dict[str, GraphNodeRead]) -> l
             )
         )
 
-    for src_id, tgt_id in db.execute(select(NoteLink.source_note_id, NoteLink.target_note_id)).all():
+    ids = [node.id for node in nodes.values()]
+    if not ids:
+        return []
+    note_links = select(NoteLink.source_note_id, NoteLink.target_note_id).where(
+        NoteLink.source_note_id == any_(ids), NoteLink.target_note_id == any_(ids))
+    for src_id, tgt_id in db.execute(note_links):
         _add(
             edge_id=None,
             src_type="note",
@@ -182,7 +260,9 @@ def _collect_all_active_edges(db: Session, nodes: dict[str, GraphNodeRead]) -> l
             deletable=True,
         )
 
-    for rel in db.scalars(select(EntityRelation)).all():
+    relations = select(EntityRelation).where(
+        EntityRelation.source_id == any_(ids), EntityRelation.target_id == any_(ids))
+    for rel in db.scalars(relations):
         _add(
             edge_id=rel.id,
             src_type=rel.source_type,
@@ -196,7 +276,7 @@ def _collect_all_active_edges(db: Session, nodes: dict[str, GraphNodeRead]) -> l
 
     # Derived structural edges from task FKs
     for t_id, proj_id, goal_id, topic_id in db.execute(
-        select(Task.id, Task.project_id, Task.goal_id, Task.learning_topic_id).where(Task.deleted_at.is_(None))
+        select(Task.id, Task.project_id, Task.goal_id, Task.learning_topic_id).where(Task.deleted_at.is_(None), Task.id == any_(ids))
     ).all():
         if proj_id is not None:
             _add(edge_id=None, src_type="task", src_id=t_id, tgt_type="project", tgt_id=proj_id, kind="belongs_to", label="belongs to", deletable=False)
@@ -218,8 +298,16 @@ def get_knowledge_graph(
     search: str | None = None,
     limit: int = 250,
 ) -> KnowledgeGraphResponse:
-    all_nodes, _updated_map = _load_active_graph_nodes(db)
-    all_edges = _collect_all_active_edges(db, all_nodes)
+    candidates = None
+    browse_count = None
+    if focus_entity_type and focus_entity_id:
+        candidates = _incident_ids(db, {focus_entity_id}, max(1, min(depth, 3)))
+    elif not (search and search.strip()):
+        candidates, browse_count = _browse_ids(db, entity_types, limit)
+    all_nodes, _updated_map = _load_active_graph_nodes(db, candidates)
+    # Unfocused browsing needs edges only for nodes on the selected page.
+    needs_edges = browse_count is None
+    all_edges = _collect_all_active_edges(db, all_nodes) if needs_edges else []
 
     allowed_keys = set(all_nodes.keys())
     if entity_types:
@@ -262,10 +350,14 @@ def get_knowledge_graph(
         allowed_keys = expanded
 
     sorted_keys = sorted(allowed_keys, key=lambda k: (all_nodes[k].title.lower(), k))
-    truncated = len(sorted_keys) > limit
+    total = len(sorted_keys) if browse_count is None else browse_count
+    truncated = total > limit
     selected_keys = set(sorted_keys[:limit])
 
-    final_edges = [e for e in all_edges if e.source_key in selected_keys and e.target_key in selected_keys]
+    if needs_edges:
+        final_edges = [e for e in all_edges if e.source_key in selected_keys and e.target_key in selected_keys]
+    else:
+        final_edges = _collect_all_active_edges(db, {k: all_nodes[k] for k in selected_keys})
     degree_counts: dict[str, int] = {k: 0 for k in selected_keys}
     for e in final_edges:
         degree_counts[e.source_key] = degree_counts.get(e.source_key, 0) + 1
@@ -280,12 +372,12 @@ def get_knowledge_graph(
             subtitle=all_nodes[k].subtitle,
             degree=degree_counts.get(k, 0),
         )
-        for k in sorted(selected_keys, key=lambda item: (-degree_counts.get(item, 0), all_nodes[item].title.lower()))
+        for k in sorted(selected_keys, key=lambda item: (-degree_counts.get(item, 0), all_nodes[item].title.lower(), item))
     ]
     return KnowledgeGraphResponse(
         nodes=final_nodes,
         edges=final_edges,
-        total_nodes=len(sorted_keys),
+        total_nodes=total,
         total_edges=len(final_edges),
         truncated=truncated,
     )
@@ -298,7 +390,8 @@ def get_backlinks_for_entity(
     target_id: uuid.UUID,
 ) -> BacklinksResponse:
     ensure_target_exists_and_active(db, entity_id=target_id, expected_type=target_type)
-    all_nodes, updated_map = _load_active_graph_nodes(db)
+    candidates = _incident_ids(db, {target_id}, 1, incoming=True)
+    all_nodes, updated_map = _load_active_graph_nodes(db, candidates)
     all_edges = _collect_all_active_edges(db, all_nodes)
     tk = _node_key(target_type, target_id)
 

@@ -1,6 +1,7 @@
 """Plan graph edges and child rows before publishing any logical workspace records."""
 from collections import defaultdict
 from decimal import Decimal
+from itertools import groupby, islice
 import re
 from uuid import UUID, uuid5
 
@@ -217,17 +218,27 @@ def write_graph(conn, plan):
         parent = {"notes": "parent_id", "goals": "parent_goal_id"}.get(table.name)
         inserted = set()
         while pending:
-            waiting = []
+            waiting, ready = [], []
             for row in pending:
                 if parent and row.get(parent) and row[parent] not in inserted:
                     waiting.append(row)
-                    continue
-                saved = conn.execute(table.insert().values(**row).returning(table)).mappings().one()
-                for k, v in row.items():
-                    if isinstance(saved[k], Decimal) and isinstance(v, float):
-                        v = Decimal(str(v))
-                    require(saved[k] == v, "graph row mismatch")
-                inserted.add(row.get("id"))
+                else:
+                    ready.append(row)
+            # Only group equal input shapes. Omitted fields must still use server defaults.
+            for shape, group in groupby(ready, key=frozenset):
+                batch_size = 256 if "id" in shape else 1
+                while batch := list(islice(group, batch_size)):
+                    result = conn.execute(table.insert().returning(table), batch).mappings()
+                    if "id" in shape:
+                        by_id = {saved["id"]: saved for saved in result}
+                        require(len(by_id) == len(batch), "graph row count mismatch")
+                    for row in batch:
+                        saved = by_id[row["id"]] if "id" in shape else result.one()
+                        for k, v in row.items():
+                            if isinstance(saved[k], Decimal) and isinstance(v, float):
+                                v = Decimal(str(v))
+                            require(saved[k] == v, "graph row mismatch")
+                        inserted.add(row.get("id"))
             require(len(waiting) < len(pending), "cyclic or missing parent")
             pending = waiting
     with Session(bind=conn) as db:

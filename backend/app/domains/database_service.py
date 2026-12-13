@@ -1078,36 +1078,43 @@ def list_database_records(
             .order_by(CustomDatabaseProperty.sort_order.asc())
         ).all()
     )
-    records = list(
-        db.scalars(
-            select(CustomDatabaseRecord)
-            .where(CustomDatabaseRecord.database_id == database_id)
-            .order_by(CustomDatabaseRecord.sort_order.asc(), CustomDatabaseRecord.created_at.desc())
-        ).all()
-    )
-    hydrated = _hydrate_records(db, database_id=database_id, props=props, records=records)
-
-    if search and search.strip():
-        q = search.strip().lower()
-        hydrated = [
-            rec
-            for rec in hydrated
-            if any(q in ("" if v is None else str(v).lower()) for v in rec.values.values())
-        ]
-
-    if sort_by:
-        if sort_by not in {p.property_key for p in props}:
+    base = select(CustomDatabaseRecord).where(CustomDatabaseRecord.database_id == database_id)
+    ordered = base.order_by(CustomDatabaseRecord.sort_order, CustomDatabaseRecord.created_at.desc(),
+                            CustomDatabaseRecord.id)
+    query = (search or "").strip().lower()
+    if not query and not sort_by:
+        total = db.scalar(base.with_only_columns(func.count(), maintain_column_froms=True))
+        records = list(db.scalars(ordered.limit(limit).offset(offset)))
+    else:
+        # Preserve Python text matching and sorting of heterogeneous cell values.
+        # Stream projected cells and keep only IDs and sort keys until the page is known.
+        props_by_id = {p.id: p for p in props}
+        if sort_by and sort_by not in {p.property_key for p in props}:
             raise DomainValidationError(f"Unknown sortBy property key '{sort_by}'.")
-        hydrated.sort(
-            key=lambda r: (
-                r.values.get(sort_by) is None,
-                str(r.values.get(sort_by) or "").lower(),
-            ),
-            reverse=(sort_dir == "desc"),
-        )
-
-    total = len(hydrated)
-    return hydrated[offset : offset + limit], total
+        cell = CustomDatabaseRecordValue
+        stmt = select(*cell.__table__.columns).where(cell.database_id == database_id)
+        if not query:
+            stmt = stmt.where(cell.property_id == next(p.id for p in props if p.property_key == sort_by))
+        hits = set()
+        keys = {}
+        for value_row in db.execute(stmt.execution_options(yield_per=256)):
+            prop = props_by_id.get(value_row.property_id)
+            if prop is None:
+                continue
+            value = _extract_cell_value(value_row, prop)
+            if query and value is not None and query in str(value).lower():
+                hits.add(value_row.record_id)
+            if sort_by and prop.property_key == sort_by and value is not None:
+                keys[value_row.record_id] = (False, str(value or "").lower())
+        ids = [rid for rid in db.scalars(ordered.with_only_columns(CustomDatabaseRecord.id))
+               if not query or rid in hits]
+        if sort_by:
+            ids.sort(key=lambda rid: keys.get(rid, (True, "")), reverse=sort_dir == "desc")
+        total = len(ids)
+        page = ids[offset:offset + limit]
+        by_id = {rec.id: rec for rec in db.scalars(base.where(CustomDatabaseRecord.id.in_(page)))}
+        records = [by_id[rid] for rid in page if rid in by_id]
+    return _hydrate_records(db, database_id=database_id, props=props, records=records), total
 
 
 def create_database_record(

@@ -66,3 +66,5 @@ Documents all PostgreSQL indexes verified in `public` schema, categorized by acc
 | `tasks` | `ix_tasks_scheduled_active` | `scheduled_date` | BTREE WHERE `(deleted_at IS NULL)` | Today / Daily Planner scheduled task queries |
 | `workspace_entities` | `uq_workspace_entities_id_type` | `id, entity_type` | BTREE UNIQUE | Indexed lookup on `workspace_entities` |
 | `workspace_preferences` | `uq_workspace_preferences_singleton_key` | `singleton_key` | BTREE UNIQUE | Indexed lookup on `workspace_preferences` |
+
+For the current revision 0006 catalog, plan comparisons and decisions see the [Phase 2.6 index audit](POSTGRESQL_INDEXING_STRATEGY.md).

@@ -951,20 +951,19 @@ def differences(conn, documents, store) -> list[str]:
         if name == "custom_database_record_values":
             continue
         table = Base.metadata.tables[name]
-        actual = conn.execute(select(table)).mappings().all()
         wanted = expected[name]
-        if len(actual) != len(wanted):
-            errors.append(name + ".count")
-        if not wanted:
-            continue
         keys = [c.name for c in table.primary_key]
-        if "id" not in wanted[0] and keys == ["id"]:
+        if wanted and "id" not in wanted[0] and keys == ["id"]:
             keys = list(_SINGLE_COL_KEYS[name])
-        indexed = {tuple(row[key] for key in keys): row for row in actual}
-        for row in wanted:
-            target = indexed.pop(tuple(row[key] for key in keys), None)
-            if target is None:
-                errors.append(name + ".identity")
+        indexed = {tuple(row[key] for key in keys): row for row in wanted}
+        if len(indexed) != len(wanted):
+            errors.append(name + ".identity")
+        count = 0
+        for target in conn.execute(select(table).execution_options(yield_per=256)).mappings():
+            count += 1
+            row = indexed.pop(tuple(target[key] for key in keys), None)
+            if row is None:
+                errors.append(name + ".unexpected")
                 continue
             for column in table.c:
                 if column.nullable and column.name not in row and column.server_default is None and column.default is None:
@@ -974,7 +973,9 @@ def differences(conn, documents, store) -> list[str]:
                 if target[field] != value:
                     errors.append(name + "." + field)
         if indexed:
-            errors.append(name + ".unexpected")
+            errors.append(name + ".identity")
+        if count != len(wanted):
+            errors.append(name + ".count")
 
     # Verify all custom_database_record_values cells independently
     values_table = Base.metadata.tables["custom_database_record_values"]
