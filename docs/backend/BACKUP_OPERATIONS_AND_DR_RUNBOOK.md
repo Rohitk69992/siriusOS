@@ -141,18 +141,24 @@ Set-Location C:\SiriusOS\backend
 .\.venv\Scripts\python.exe -m app.cli backup pin <BACKUP_ID>
 # .\.venv\Scripts\python.exe -m app.cli backup unpin <BACKUP_ID>
 
-# Apply pruning explicitly (refuses if latest backup failed or if it would leave 0 usable recovery points)
+# Apply pruning explicitly: requires recovery credentials (--key-file / passphrase or SIRIUSOS_BACKUP_KEY_FILE),
+# freshly verifies retained points & >= 1 restore-verified floor, enforces backup-attempts.json failure guard,
+# and verifies live secondary media when --require-secondary-copy is supplied
 .\.venv\Scripts\python.exe -m app.cli backup retention apply --confirm-prune
+# Or enforcing live verified secondary copy check before pruning:
+# .\.venv\Scripts\python.exe -m app.cli backup retention apply --confirm-prune `
+#   --require-secondary-copy --secondary-root "E:\SiriusOS-Backups\secondary"
 ```
 
-Safeguards: automated and manual pruning preserve (a) the single latest usable verified backup, (b) every `pinned` backup, (c) non-verified/failed items needing investigation, (d) any backup lacking a verified secondary copy when `--require-secondary-copy` is passed, and (e) unrecognized folders outside `backups/<backupId>`.
+Safeguards: automated and manual pruning share identical protection (`catalog/backup-attempts.json` + fresh `verify_backup_set()` + `restoreVerified >= 1` floor + Level 1->2 `destination_lock()`). Pruning fails closed when the latest attempt failed/interrupted, when recovery credentials are unavailable (`BackupCryptoError`), when a retained recovery point fails fresh verification, or when `--require-secondary-copy` cannot reach or verify live secondary media. Pinned backups, unverified/failed sets, and unrecognized directories are always preserved.
 
 ### Step 17–19: Isolated Restore, Verification & Selective Record Recovery
 
 ```powershell
 Set-Location C:\SiriusOS\backend
 
-# 17-18. Restore into an isolated throwaway database + isolated storage root with full 57-table reconciliation & app smoke test
+# 17-18. Restore into a fresh new/empty isolated database + empty storage root with full 57-table reconciliation & smoke test
+# (Pass --register-disposable-target only in isolated test environments where future --drop-existing-isolated-db reuse is desired)
 $env:SIRIUSOS_RESTORE_MIGRATION_PASSWORD = "<ISOLATED_MIGRATOR_PASSWORD>"
 $env:SIRIUSOS_RESTORE_APP_PASSWORD       = "<ISOLATED_APP_PASSWORD>"
 $env:SIRIUSOS_RESTORE_ADMIN_PASSWORD     = "<POSTGRES_SUPERUSER_PASSWORD>"
@@ -183,7 +189,7 @@ $env:SIRIUSOS_RESTORE_ADMIN_PASSWORD     = "<POSTGRES_SUPERUSER_PASSWORD>"
 3. Verify it: `python -m app.cli backup verify <BACKUP_ID>` and transfer to secondary storage: `python -m app.cli backup transfer <BACKUP_ID>`.
 4. Obtain owner confirmation, run the migration (`alembic -x target=dev upgrade head`), run `alembic -x target=dev check`, and smoke-test `/api/v1/health`.
 
-**Preparing a future authorized restoration over an operational target:** Never overwrite an active database in place blindly. First back up the existing target if readable, stop backend API workers, restore and smoke-verify the intended backup into an **isolated** database first, obtain explicit owner confirmation, and only then pass **both** `--allow-operational-target` and `--confirm-target-db <exact_db_name>` to target a stopped operational environment with a documented rollback backup ready.
+**Future Supervised Recovery Into a Production / Operational Cutover (Destructive Overwrite Disabled in Phase 2.7):** Ordinary restore CLI execution is strictly non-destructive during Phase 2.7 (`allow_operational_target` and `confirm_target_db` are rejected fail-closed by `restore_backup()`, and occupied databases without verified two-factor SiriusOS disposable provenance cannot be dropped or modified). For future authorized operational recovery: first back up the existing operational state if readable, stop application workers, restore and reconcile the target backup into a **clean newly provisioned PostgreSQL database and fresh storage directory** first, complete `--verify-app-smoke`, obtain explicit owner approval, and only then repoint application configuration with the prior state retained for rollback.
 
 ---
 

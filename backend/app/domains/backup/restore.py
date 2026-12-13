@@ -27,13 +27,15 @@ from sqlalchemy import func, literal_column, select, text
 from app.core.config import AppSecuritySettings, DatabaseSettings, ResolvedDbTarget
 from app.database.base import Base
 from app.database.session import create_postgres_engine, create_session_factory, dispose_engine
-from app.domains.backup.catalog import load_catalog, upsert_catalog_entry
+from app.domains.backup.catalog import _load_catalog_unlocked, _upsert_catalog_entry_unlocked
 from app.domains.backup.crypto import BackupKeySpec, decrypt_file
 from app.domains.backup.destinations import (
     PgBinaries,
     ValidatedDestination,
     atomic_write_json,
+    destination_lock,
     resolve_pg_binaries,
+    revalidate_destination,
     validate_safe_external_path,
 )
 from app.domains.backup.engine import verify_backup_set
@@ -48,7 +50,268 @@ from app.domains.storage import Storage, Unavailable, canonical_storage_key, saf
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 _SUPPORTED_ALEMBIC_REVISIONS = frozenset({"0001", "0002", "0003", "0004", "0005", "0006"})
+_RECOVERY_MARKER_FORMAT = "siriusos-disposable-target-v1"
 _logger = logging.getLogger(__name__)
+
+
+def disposable_targets_registry_path(dest: ValidatedDestination) -> Path:
+    return dest.runtime_dir / "disposable-recovery-targets.json"
+
+
+def _load_disposable_registry(dest: ValidatedDestination) -> dict[str, Any]:
+    path = disposable_targets_registry_path(dest)
+    if path.exists():
+        st = safe_component(path)
+        if stat.S_ISREG(st.st_mode):
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and isinstance(doc.get("targets"), list):
+                    return doc
+            except (OSError, json.JSONDecodeError):
+                pass
+    return {"formatVersion": 1, "targets": []}
+
+
+def _record_disposable_target_marker(
+    *,
+    dest: ValidatedDestination,
+    admin_host: str,
+    admin_port: int,
+    migrator_user: str,
+    migrator_password: str,
+    target_db_name: str,
+    target_environment: str,
+    pg_system_identifier: str,
+    target_storage_root: Path | None = None,
+) -> dict[str, str]:
+    """Stamp an explicitly created isolated test database with a two-factor cryptographic disposable marker."""
+    target_id = str(uuid.uuid4())
+    proof_secret = secrets.token_hex(32)
+    proof_sha256 = hashlib.sha256(proof_secret.encode("ascii")).hexdigest()
+
+    tconn = psycopg.connect(
+        host=admin_host,
+        port=admin_port,
+        dbname=target_db_name,
+        user=migrator_user,
+        password=migrator_password,
+        autocommit=True,
+        connect_timeout=5,
+    )
+    try:
+        tconn.execute("CREATE SCHEMA IF NOT EXISTS _siriusos_recovery")
+        tconn.execute("REVOKE ALL ON SCHEMA _siriusos_recovery FROM PUBLIC")
+        tconn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS _siriusos_recovery.disposable_target_marker (
+                id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+                marker_format TEXT NOT NULL,
+                recovery_target_id TEXT NOT NULL,
+                pg_system_identifier TEXT NOT NULL,
+                database_name TEXT NOT NULL,
+                target_environment TEXT NOT NULL,
+                proof_sha256 TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        tconn.execute(
+            """
+            INSERT INTO _siriusos_recovery.disposable_target_marker
+                (id, marker_format, recovery_target_id, pg_system_identifier, database_name, target_environment, proof_sha256)
+            VALUES (1, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                marker_format = EXCLUDED.marker_format,
+                recovery_target_id = EXCLUDED.recovery_target_id,
+                pg_system_identifier = EXCLUDED.pg_system_identifier,
+                database_name = EXCLUDED.database_name,
+                target_environment = EXCLUDED.target_environment,
+                proof_sha256 = EXCLUDED.proof_sha256,
+                created_at = now()
+            """,
+            (
+                _RECOVERY_MARKER_FORMAT,
+                target_id,
+                pg_system_identifier,
+                target_db_name,
+                target_environment,
+                proof_sha256,
+            ),
+        )
+    finally:
+        tconn.close()
+
+    reg = _load_disposable_registry(dest)
+    entries = [
+        item
+        for item in reg["targets"]
+        if not (
+            isinstance(item, dict)
+            and item.get("databaseName") == target_db_name
+            and item.get("pgSystemIdentifier") == pg_system_identifier
+        )
+    ]
+    entries.append(
+        {
+            "format": _RECOVERY_MARKER_FORMAT,
+            "recoveryTargetId": target_id,
+            "pgSystemIdentifier": pg_system_identifier,
+            "databaseName": target_db_name,
+            "host": admin_host,
+            "port": admin_port,
+            "targetEnvironment": target_environment,
+            "proofSecret": proof_secret,
+            "targetStorageRoot": str(target_storage_root) if target_storage_root is not None else None,
+            "registeredAt": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    reg["targets"] = entries
+    reg["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    atomic_write_json(disposable_targets_registry_path(dest), reg, mode=0o600)
+    return {"recoveryTargetId": target_id, "pgSystemIdentifier": pg_system_identifier}
+
+
+def provision_disposable_recovery_database(
+    *,
+    dest: ValidatedDestination,
+    target_db: ResolvedDbTarget,
+    admin_user: str,
+    admin_password: str,
+    migrator_user: str,
+    migrator_password: str,
+    app_user: str,
+    app_password: str,
+    dev_db_cfg: DatabaseSettings,
+    sec_cfg: AppSecuritySettings,
+    target_environment: str = "test",
+) -> dict[str, str]:
+    """Explicitly create and register a disposable recovery database for isolated restoration rehearsals."""
+    if target_environment != "test":
+        raise BackupPreflightError("Disposable recovery target provisioning is restricted to 'test' targets.")
+    _ensure_not_operational_target(
+        target_db=target_db,
+        target_storage_root=dest.root.parent / f".unused-prov-{secrets.token_hex(4)}",
+        dev_db_cfg=dev_db_cfg,
+        sec_cfg=sec_cfg,
+    )
+    conn = psycopg.connect(
+        host=target_db.host,
+        port=target_db.port,
+        dbname="postgres",
+        user=admin_user,
+        password=admin_password,
+        autocommit=True,
+        connect_timeout=5,
+    )
+    try:
+        pg_sys_id = str(conn.execute("SELECT system_identifier::text FROM pg_control_system()").fetchone()[0])
+        if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (target_db.database,)).fetchone():
+            raise BackupPreflightError(
+                f"Refusing provisioning over pre-existing database {target_db.database!r}."
+            )
+    finally:
+        conn.close()
+
+    with destination_lock(dest, timeout=5.0, operation="provision disposable target"):
+        _ensure_target_database_and_roles(
+            admin_host=target_db.host,
+            admin_port=target_db.port,
+            admin_user=admin_user,
+            admin_password=admin_password,
+            target_db_name=target_db.database,
+            migrator_user=migrator_user,
+            migrator_password=migrator_password,
+            app_user=app_user,
+            app_password=app_password,
+            create_target_db=True,
+            drop_existing_isolated_db=False,
+        )
+        return _record_disposable_target_marker(
+            dest=dest,
+            admin_host=target_db.host,
+            admin_port=target_db.port,
+            migrator_user=migrator_user,
+            migrator_password=migrator_password,
+            target_db_name=target_db.database,
+            target_environment=target_environment,
+            pg_system_identifier=pg_sys_id,
+        )
+
+
+def _verify_positive_disposable_target_readonly(
+    *,
+    dest: ValidatedDestination | None,
+    tconn: psycopg.Connection[Any],
+    target_db_name: str,
+    target_environment: str,
+    pg_system_identifier: str,
+) -> dict[str, str]:
+    """Positively prove an existing database was explicitly provisioned as SiriusOS disposable test infrastructure."""
+    if target_environment == "production":
+        raise BackupPreflightError("Destructive drop of pre-existing production databases is prohibited.")
+    if dest is None:
+        raise BackupPreflightError(
+            "Automated drop of pre-existing databases requires a validated destination disposable-target registry."
+        )
+    reg = _load_disposable_registry(dest)
+    matching = [
+        item
+        for item in reg["targets"]
+        if isinstance(item, dict)
+        and item.get("databaseName") == target_db_name
+        and item.get("pgSystemIdentifier") == pg_system_identifier
+        and item.get("targetEnvironment") == "test"
+    ]
+    if not matching:
+        raise BackupPreflightError(
+            f"Refusing to drop database {target_db_name!r}: not present in SiriusOS disposable recovery target registry."
+        )
+
+    try:
+        marker_row = tconn.execute(
+            """
+            SELECT marker_format, recovery_target_id, pg_system_identifier,
+                   database_name, target_environment, proof_sha256
+            FROM _siriusos_recovery.disposable_target_marker
+            WHERE id = 1
+            """
+        ).fetchone()
+    except psycopg.Error as exc:
+        raise BackupPreflightError(
+            f"Refusing to drop database {target_db_name!r}: "
+            "target database lacks SiriusOS disposable target provenance marker."
+        ) from exc
+
+    if marker_row is None:
+        raise BackupPreflightError(
+            f"Refusing to drop database {target_db_name!r}: empty disposable recovery marker."
+        )
+
+    m_fmt, m_tid, m_sys, m_db, m_env, m_digest = [str(v) for v in marker_row]
+    current_db = str(tconn.execute("SELECT current_database()").fetchone()[0])
+    if (
+        m_fmt != _RECOVERY_MARKER_FORMAT
+        or m_sys != pg_system_identifier
+        or m_db != target_db_name
+        or current_db != target_db_name
+        or m_env != "test"
+    ):
+        raise BackupPreflightError(
+            f"Refusing to drop database {target_db_name!r}: disposable marker cluster/database identity mismatch."
+        )
+
+    for cand in matching:
+        secret = cand.get("proofSecret")
+        if (
+            isinstance(secret, str)
+            and cand.get("recoveryTargetId") == m_tid
+            and hashlib.sha256(secret.encode("ascii")).hexdigest() == m_digest
+        ):
+            return {"recoveryTargetId": m_tid, "pgSystemIdentifier": m_sys}
+
+    raise BackupPreflightError(
+        f"Refusing to drop database {target_db_name!r}: cryptographic disposable target proof verification failed."
+    )
 
 
 def _pg_env(password: str) -> dict[str, str]:
@@ -67,18 +330,16 @@ def _ensure_not_operational_target(
     target_storage_root: Path,
     dev_db_cfg: DatabaseSettings,
     sec_cfg: AppSecuritySettings,
-    allow_operational_target: bool = False,
-    confirm_target_db: str | None = None,
+    dest: ValidatedDestination | None = None,
+    backup_dir: Path | None = None,
 ) -> None:
     is_default_dev_db = (
         target_db.host == dev_db_cfg.db_host
         and target_db.port == dev_db_cfg.db_port
         and target_db.database == dev_db_cfg.db_name
-    ) or (target_db.port == 5435 and target_db.database == "siriusos")
+    ) or target_db.port == 5435 or target_db.database == "siriusos"
 
-    if is_default_dev_db and not (
-        allow_operational_target and confirm_target_db == target_db.database
-    ):
+    if is_default_dev_db:
         raise BackupPreflightError(
             "Refusing restoration targeting the operational development database "
             f"({target_db.host}:{target_db.port}/{target_db.database}). Use an isolated target."
@@ -93,13 +354,134 @@ def _ensure_not_operational_target(
         val = getattr(sec_cfg, attr, None)
         if val is not None:
             protected_roots.append(Path(val).resolve(strict=False))
+    if dest is not None:
+        protected_roots.append(dest.root.resolve(strict=False))
+    if backup_dir is not None:
+        protected_roots.append(backup_dir.resolve(strict=False))
 
     for p_root in protected_roots:
         if t_storage.is_relative_to(p_root) or p_root.is_relative_to(t_storage):
-            if not allow_operational_target:
-                raise BackupPreflightError(
-                    "Refusing restoration into active operational storage or backup directory."
-                )
+            raise BackupPreflightError(
+                "Refusing restoration into active operational storage or backup directory."
+            )
+
+
+def _preflight_target_cluster_readonly(
+    *,
+    admin_host: str,
+    admin_port: int,
+    admin_user: str,
+    admin_password: str,
+    target_db_name: str,
+    backup_pg_major: int,
+    required_extensions: list[str],
+    target_environment: str,
+    create_target_db: bool,
+    drop_existing_isolated_db: bool,
+    dest: ValidatedDestination | None,
+) -> dict[str, Any]:
+    """Run strictly read-only cluster, extension, occupancy, and disposable provenance checks before any DDL."""
+    try:
+        conn = psycopg.connect(
+            host=admin_host,
+            port=admin_port,
+            dbname="postgres",
+            user=admin_user,
+            password=admin_password,
+            autocommit=True,
+            options="-c default_transaction_read_only=on",
+            connect_timeout=5,
+        )
+    except psycopg.Error as exc:
+        raise BackupDatabaseError("Unable to connect read-only to target PostgreSQL maintenance database.") from exc
+
+    try:
+        server_num = int(conn.execute("SHOW server_version_num").fetchone()[0])
+        server_major = server_num // 10000
+        if server_major < 18:
+            raise BackupCompatibilityError(
+                f"Target PostgreSQL server major version {server_major} is unsupported; 18+ required."
+            )
+        if server_major < backup_pg_major:
+            raise BackupCompatibilityError(
+                f"Target PostgreSQL major {server_major} is older than backup version {backup_pg_major}."
+            )
+
+        avail_exts = {
+            str(r[0]) for r in conn.execute("SELECT name FROM pg_available_extensions").fetchall()
+        }
+        missing_exts = sorted(ext for ext in required_extensions if ext not in avail_exts)
+        if missing_exts:
+            raise BackupCompatibilityError(
+                f"Target PostgreSQL cluster is missing required backup extensions: {missing_exts}"
+            )
+
+        pg_sys_id = str(conn.execute("SELECT system_identifier::text FROM pg_control_system()").fetchone()[0])
+        db_exists = bool(
+            conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (target_db_name,)).fetchone()
+        )
+    finally:
+        conn.close()
+
+    if not db_exists:
+        if not create_target_db:
+            raise BackupPreflightError(
+                f"Target database {target_db_name!r} does not exist and create_target_db=False."
+            )
+        return {
+            "serverNum": server_num,
+            "pgSystemIdentifier": pg_sys_id,
+            "dbExists": False,
+            "disposableVerified": False,
+        }
+
+    # Connect read-only to existing target_db_name to verify emptiness or cryptographic disposable provenance
+    try:
+        tconn = psycopg.connect(
+            host=admin_host,
+            port=admin_port,
+            dbname=target_db_name,
+            user=admin_user,
+            password=admin_password,
+            autocommit=True,
+            options="-c default_transaction_read_only=on",
+            connect_timeout=5,
+        )
+    except psycopg.Error as exc:
+        raise BackupDatabaseError("Unable to connect read-only to target restoration database.") from exc
+
+    disposable_verified = False
+    try:
+        existing_tables = [
+            f"{r[0]}.{r[1]}"
+            for r in tconn.execute(
+                "SELECT schemaname, tablename FROM pg_tables "
+                "WHERE schemaname NOT IN ('pg_catalog', 'information_schema', '_siriusos_recovery')"
+            ).fetchall()
+        ]
+        if drop_existing_isolated_db:
+            _verify_positive_disposable_target_readonly(
+                dest=dest,
+                tconn=tconn,
+                target_db_name=target_db_name,
+                target_environment=target_environment,
+                pg_system_identifier=pg_sys_id,
+            )
+            disposable_verified = True
+        elif existing_tables:
+            raise BackupPreflightError(
+                f"Refusing restoration into occupied database {target_db_name!r} "
+                f"(found {len(existing_tables)} existing tables)."
+            )
+    finally:
+        tconn.close()
+
+    return {
+        "serverNum": server_num,
+        "pgSystemIdentifier": pg_sys_id,
+        "dbExists": True,
+        "disposableVerified": disposable_verified,
+    }
 
 
 def _check_supported_alembic_revision(rev: str) -> None:
@@ -287,27 +669,52 @@ def preflight_restore(
     dev_db_cfg: DatabaseSettings,
     sec_cfg: AppSecuritySettings,
     key_spec: BackupKeySpec | None = None,
+    dest: ValidatedDestination | None = None,
+    target_environment: str = "test",
+    admin_user: str | None = None,
+    admin_password: str | None = None,
+    create_target_db: bool = True,
+    drop_existing_isolated_db: bool = False,
+    register_disposable_target: bool = False,
     allow_operational_target: bool = False,
     confirm_target_db: str | None = None,
     min_free_bytes: int = 128 * 1024 * 1024,
 ) -> dict[str, Any]:
-    """Validate source backup integrity, schema compatibility, target safety, and storage readiness."""
+    """Validate source backup integrity, compatibility, target authorization, and storage isolation before any writes."""
+    if allow_operational_target or confirm_target_db is not None:
+        raise BackupPreflightError(
+            "Destructive operational database replacement is disabled during Phase 2.7; use an empty isolated recovery target."
+        )
+    if register_disposable_target and target_environment != "test":
+        raise BackupPreflightError("Only 'test' isolated targets may be registered as disposable recovery databases.")
+
+    forbidden_roots: list[Path] = [
+        Path(__file__).resolve().parents[4] / ".local" / "postgres-dev",
+        Path(__file__).resolve().parents[4] / ".local" / "postgres-test",
+        backup_dir,
+    ]
+    if dest is not None:
+        forbidden_roots.append(dest.root)
     validate_safe_external_path(
         target_storage_root,
         label="restore target storage root",
-        forbidden_roots=(
-            Path(__file__).resolve().parents[4] / ".local" / "postgres-dev",
-            Path(__file__).resolve().parents[4] / ".local" / "postgres-test",
-        ),
+        forbidden_roots=tuple(forbidden_roots),
     )
     _ensure_not_operational_target(
         target_db=target_db,
         target_storage_root=target_storage_root,
         dev_db_cfg=dev_db_cfg,
         sec_cfg=sec_cfg,
-        allow_operational_target=allow_operational_target,
-        confirm_target_db=confirm_target_db,
+        dest=dest,
+        backup_dir=backup_dir,
     )
+
+    if target_storage_root.exists():
+        st = safe_component(target_storage_root)
+        if not stat.S_ISDIR(st.st_mode):
+            raise BackupPreflightError("Target storage root exists and is not a directory.")
+        if any(target_storage_root.iterdir()):
+            raise BackupPreflightError("Refusing restoration into non-empty target storage directory.")
 
     pg_bins = resolve_pg_binaries()
     verified = verify_backup_set(backup_dir, key_spec=key_spec, pg_bins=pg_bins)
@@ -322,13 +729,6 @@ def preflight_restore(
             f"Installed pg_restore major {pg_bins.pg_dump_major} is older than backup PostgreSQL major {backup_pg_major}."
         )
 
-    if target_storage_root.exists():
-        st = safe_component(target_storage_root)
-        if not stat.S_ISDIR(st.st_mode):
-            raise BackupPreflightError("Target storage root exists and is not a directory.")
-        if any(target_storage_root.iterdir()):
-            raise BackupPreflightError("Refusing restoration into non-empty target storage directory.")
-
     check_parent = target_storage_root if target_storage_root.exists() else target_storage_root.parent
     while not check_parent.exists() and check_parent != check_parent.parent:
         check_parent = check_parent.parent
@@ -339,6 +739,22 @@ def preflight_restore(
             f"Insufficient free disk space at restoration target ({free_bytes} < {needed_bytes})."
         )
 
+    schema_doc = metadata["metadata/schema.json"]
+    req_exts = [str(e["name"]) for e in schema_doc.get("extensions", []) if isinstance(e, dict) and e.get("name")]
+    cluster_check = _preflight_target_cluster_readonly(
+        admin_host=target_db.host,
+        admin_port=target_db.port,
+        admin_user=admin_user or target_db.user,
+        admin_password=admin_password or target_db.password,
+        target_db_name=target_db.database,
+        backup_pg_major=backup_pg_major,
+        required_extensions=req_exts,
+        target_environment=target_environment,
+        create_target_db=create_target_db,
+        drop_existing_isolated_db=drop_existing_isolated_db,
+        dest=dest,
+    )
+
     return {
         "ok": True,
         "backupId": manifest["backupId"],
@@ -348,9 +764,10 @@ def preflight_restore(
         "objectCount": len(manifest["objects"]),
         "verified": verified,
         "pgBins": pg_bins,
-        "schemaDoc": metadata["metadata/schema.json"],
+        "schemaDoc": schema_doc,
         "rolesDoc": metadata["metadata/roles.json"],
         "inventoryDoc": metadata["metadata/recovery-inventory.json"],
+        "targetCluster": cluster_check,
     }
 
 
@@ -494,6 +911,7 @@ def restore_backup(
     key_spec: BackupKeySpec | None = None,
     create_target_db: bool = False,
     drop_existing_isolated_db: bool = False,
+    register_disposable_target: bool = False,
     revoke_restored_sessions: bool = True,
     upgrade_to_head: bool = False,
     allow_operational_target: bool = False,
@@ -502,257 +920,285 @@ def restore_backup(
     smoke_owner_password: str | None = None,
     stale_session_cookie: str | None = None,
     test_fault_hook: Callable[[str], None] | None = None,
+    lock_timeout: float = 0.0,
 ) -> dict[str, Any]:
     """Restore an encrypted or unencrypted SiriusOS backup into an isolated target and verify it."""
     total_start = time.perf_counter()
-    backup_dir = dest.backups_dir / backup_id
-    if not backup_dir.is_dir():
-        raise BackupPreflightError(f"Backup {backup_id!r} not found in destination.")
-
-    pre = preflight_restore(
-        backup_dir=backup_dir,
-        target_db=target_db_migrator,
-        target_storage_root=target_storage_root,
-        dev_db_cfg=dev_db_cfg,
-        sec_cfg=sec_cfg,
-        key_spec=key_spec,
-        allow_operational_target=allow_operational_target,
-        confirm_target_db=confirm_target_db,
-        min_free_bytes=sec_cfg.backup_min_free_bytes // 4,
-    )
-    pg_bins: PgBinaries = pre["pgBins"]
-    manifest: dict[str, Any] = pre["verified"]["manifest"]
-    schema_doc: dict[str, Any] = pre["schemaDoc"]
-    inventory_doc: dict[str, Any] = pre["inventoryDoc"]
-
     eff_admin_user = admin_user or target_db_migrator.user
     eff_admin_pw = admin_password or target_db_migrator.password
 
-    server_num = _ensure_target_database_and_roles(
-        admin_host=target_db_migrator.host,
-        admin_port=target_db_migrator.port,
-        admin_user=eff_admin_user,
-        admin_password=eff_admin_pw,
-        target_db_name=target_db_migrator.database,
-        migrator_user=target_db_migrator.user,
-        migrator_password=target_db_migrator.password,
-        app_user=target_db_app.user,
-        app_password=target_db_app.password,
-        create_target_db=create_target_db,
-        drop_existing_isolated_db=drop_existing_isolated_db,
-    )
-    if server_num // 10000 < int(manifest["postgres"]["major"]):
-        raise BackupCompatibilityError("Target PostgreSQL version is older than backup version.")
+    with destination_lock(dest, timeout=lock_timeout, operation="restore backup"):
+        dest = revalidate_destination(dest, min_free_bytes=0)
+        backup_dir = dest.backups_dir / backup_id
+        if not backup_dir.is_dir():
+            raise BackupPreflightError(f"Backup {backup_id!r} not found in destination.")
 
-    db_restore_start = time.perf_counter()
-    encrypted = bool(manifest["encryption"]["enabled"])
-    dump_rel = str(manifest["database"]["entry"])
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_root = Path(tmp_dir)
-        if encrypted:
-            if key_spec is None:
-                raise BackupRestoreError("Encryption key material is required to restore an encrypted database dump.")
-            dump_file = tmp_root / "restore.dump"
-            dec = decrypt_file(
-                backup_dir / dump_rel,
-                dump_file,
-                key_spec=key_spec,
-                expected_entry_name="database/workspace.dump",
-                expected_purpose="database-dump",
-            )
-            if dec["plaintext_sha256"] != manifest["database"]["plaintextSha256"]:
-                raise BackupRestoreError("Decrypted dump checksum mismatch before pg_restore.")
-        else:
-            dump_file = backup_dir / dump_rel
-
-        if test_fault_hook:
-            test_fault_hook("before_pg_restore")
-
-        cmd = [
-            str(pg_bins.pg_restore),
-            "--exit-on-error",
-            "--single-transaction",
-            "--no-owner",
-            "--no-privileges",
-            "-h",
-            target_db_migrator.host,
-            "-p",
-            str(target_db_migrator.port),
-            "-U",
-            target_db_migrator.user,
-            "-d",
-            target_db_migrator.database,
-            str(dump_file),
-        ]
-        proc = subprocess.run(
-            cmd,
-            env=_pg_env(target_db_migrator.password),
-            capture_output=True,
-            text=True,
-            timeout=sec_cfg.backup_pg_timeout_seconds,
+        pre = preflight_restore(
+            backup_dir=backup_dir,
+            target_db=target_db_migrator,
+            target_storage_root=target_storage_root,
+            dev_db_cfg=dev_db_cfg,
+            sec_cfg=sec_cfg,
+            key_spec=key_spec,
+            dest=dest,
+            target_environment=target_environment,
+            admin_user=eff_admin_user,
+            admin_password=eff_admin_pw,
+            create_target_db=create_target_db,
+            drop_existing_isolated_db=drop_existing_isolated_db,
+            register_disposable_target=register_disposable_target,
+            allow_operational_target=allow_operational_target,
+            confirm_target_db=confirm_target_db,
+            min_free_bytes=sec_cfg.backup_min_free_bytes // 4,
         )
-        if proc.returncode != 0:
-            err_line = (proc.stderr or proc.stdout or "").strip().splitlines()[:1]
-            raise BackupRestoreError(
-                f"pg_restore failed: {err_line[0][:160] if err_line else proc.returncode}"
-            )
-    db_restore_ms = (time.perf_counter() - db_restore_start) * 1000.0
+        pg_bins: PgBinaries = pre["pgBins"]
+        manifest: dict[str, Any] = pre["verified"]["manifest"]
+        schema_doc: dict[str, Any] = pre["schemaDoc"]
+        inventory_doc: dict[str, Any] = pre["inventoryDoc"]
+        target_sys_id: str = str(pre["targetCluster"]["pgSystemIdentifier"])
+        was_disposable_verified: bool = bool(pre["targetCluster"]["disposableVerified"])
 
-    _apply_least_privilege_grants(
-        host=target_db_migrator.host,
-        port=target_db_migrator.port,
-        database=target_db_migrator.database,
-        migrator_user=target_db_migrator.user,
-        migrator_password=target_db_migrator.password,
-        app_user=target_db_app.user,
-    )
-
-    files_start = time.perf_counter()
-    files_result = _restore_file_objects(
-        backup_dir=backup_dir,
-        manifest=manifest,
-        target_storage_root=target_storage_root,
-        target_env=target_environment,
-        key_spec=key_spec,
-        buffer_size=sec_cfg.backup_copy_buffer_bytes,
-        test_fault_hook=test_fault_hook,
-    )
-    files_restore_ms = (time.perf_counter() - files_start) * 1000.0
-
-    # Exact database + file reconciliation BEFORE session normalization or optional schema upgrade
-    reconcile_start = time.perf_counter()
-    target_db_settings = DatabaseSettings(
-        test_db_host=target_db_migrator.host,
-        test_db_port=target_db_migrator.port,
-        test_db_name=target_db_migrator.database,
-        test_db_migration_user=target_db_migrator.user,
-        test_db_migration_password=target_db_migrator.password,
-        test_db_app_user=target_db_app.user,
-        test_db_app_password=target_db_app.password,
-    )
-    app_engine = create_postgres_engine(target_db_settings, use_app_role=True, use_test_db=True)
-    try:
-        with app_engine.begin() as conn:
-            exact_reconcile = reconcile_restored_database(
-                conn,
-                expected_schema=schema_doc,
-                expected_inventory=inventory_doc,
-                allow_normalized_auth_delta=False,
+        server_num = _ensure_target_database_and_roles(
+            admin_host=target_db_migrator.host,
+            admin_port=target_db_migrator.port,
+            admin_user=eff_admin_user,
+            admin_password=eff_admin_pw,
+            target_db_name=target_db_migrator.database,
+            migrator_user=target_db_migrator.user,
+            migrator_password=target_db_migrator.password,
+            app_user=target_db_app.user,
+            app_password=target_db_app.password,
+            create_target_db=create_target_db or was_disposable_verified,
+            drop_existing_isolated_db=was_disposable_verified,
+        )
+        if register_disposable_target or was_disposable_verified:
+            _record_disposable_target_marker(
+                dest=dest,
+                admin_host=target_db_migrator.host,
+                admin_port=target_db_migrator.port,
+                migrator_user=target_db_migrator.user,
+                migrator_password=target_db_migrator.password,
+                target_db_name=target_db_migrator.database,
+                target_environment=target_environment,
+                pg_system_identifier=target_sys_id,
+                target_storage_root=target_storage_root,
             )
 
-        normalization_summary = None
-        normalized_reconcile = None
-        if revoke_restored_sessions:
+        if server_num // 10000 < int(manifest["postgres"]["major"]):
+            raise BackupCompatibilityError("Target PostgreSQL version is older than backup version.")
+
+        db_restore_start = time.perf_counter()
+        encrypted = bool(manifest["encryption"]["enabled"])
+        dump_rel = str(manifest["database"]["entry"])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            if encrypted:
+                if key_spec is None:
+                    raise BackupRestoreError("Encryption key material is required to restore an encrypted database dump.")
+                dump_file = tmp_root / "restore.dump"
+                dec = decrypt_file(
+                    backup_dir / dump_rel,
+                    dump_file,
+                    key_spec=key_spec,
+                    expected_entry_name="database/workspace.dump",
+                    expected_purpose="database-dump",
+                )
+                if dec["plaintext_sha256"] != manifest["database"]["plaintextSha256"]:
+                    raise BackupRestoreError("Decrypted dump checksum mismatch before pg_restore.")
+            else:
+                dump_file = backup_dir / dump_rel
+
+            if test_fault_hook:
+                test_fault_hook("before_pg_restore")
+
+            cmd = [
+                str(pg_bins.pg_restore),
+                "--exit-on-error",
+                "--single-transaction",
+                "--no-owner",
+                "--no-privileges",
+                "-h",
+                target_db_migrator.host,
+                "-p",
+                str(target_db_migrator.port),
+                "-U",
+                target_db_migrator.user,
+                "-d",
+                target_db_migrator.database,
+                str(dump_file),
+            ]
+            proc = subprocess.run(
+                cmd,
+                env=_pg_env(target_db_migrator.password),
+                capture_output=True,
+                text=True,
+                timeout=sec_cfg.backup_pg_timeout_seconds,
+            )
+            if proc.returncode != 0:
+                err_line = (proc.stderr or proc.stdout or "").strip().splitlines()[:1]
+                raise BackupRestoreError(
+                    f"pg_restore failed: {err_line[0][:160] if err_line else proc.returncode}"
+                )
+        db_restore_ms = (time.perf_counter() - db_restore_start) * 1000.0
+
+        _apply_least_privilege_grants(
+            host=target_db_migrator.host,
+            port=target_db_migrator.port,
+            database=target_db_migrator.database,
+            migrator_user=target_db_migrator.user,
+            migrator_password=target_db_migrator.password,
+            app_user=target_db_app.user,
+        )
+
+        files_start = time.perf_counter()
+        files_result = _restore_file_objects(
+            backup_dir=backup_dir,
+            manifest=manifest,
+            target_storage_root=target_storage_root,
+            target_env=target_environment,
+            key_spec=key_spec,
+            buffer_size=sec_cfg.backup_copy_buffer_bytes,
+            test_fault_hook=test_fault_hook,
+        )
+        files_restore_ms = (time.perf_counter() - files_start) * 1000.0
+
+        # Exact database + file reconciliation BEFORE session normalization or optional schema upgrade
+        reconcile_start = time.perf_counter()
+        target_db_settings = DatabaseSettings(
+            test_db_host=target_db_migrator.host,
+            test_db_port=target_db_migrator.port,
+            test_db_name=target_db_migrator.database,
+            test_db_migration_user=target_db_migrator.user,
+            test_db_migration_password=target_db_migrator.password,
+            test_db_app_user=target_db_app.user,
+            test_db_app_password=target_db_app.password,
+        )
+        app_engine = create_postgres_engine(target_db_settings, use_app_role=True, use_test_db=True)
+        try:
             with app_engine.begin() as conn:
-                normalization_summary = _normalize_restored_security_state(conn, backup_id=backup_id)
-            with app_engine.begin() as conn:
-                normalized_reconcile = reconcile_restored_database(
+                exact_reconcile = reconcile_restored_database(
                     conn,
                     expected_schema=schema_doc,
                     expected_inventory=inventory_doc,
-                    allow_normalized_auth_delta=True,
+                    allow_normalized_auth_delta=False,
                 )
 
-        # Verify runtime storage integrity via Storage.verify_integrity
-        target_sec_cfg = AppSecuritySettings(
-            environment=target_environment,
-            storage_root=target_storage_root,
-            allowed_origins=sec_cfg.allowed_origins,
-            trusted_hosts=sec_cfg.trusted_hosts,
-        )
-        target_store = Storage(target_sec_cfg)
-        sf = create_session_factory(app_engine)
-        with sf() as db:
-            storage_verify_report = target_store.verify_integrity(
-                db, limit=max(100, len(manifest["objects"]) + 10)
-            )
-            db.commit()
-        if storage_verify_report["missing"] or storage_verify_report["corrupted"]:
-            raise BackupRestoreError(
-                "Post-restore Storage.verify_integrity reported missing or corrupted objects."
-            )
+            normalization_summary = None
+            normalized_reconcile = None
+            if revoke_restored_sessions:
+                with app_engine.begin() as conn:
+                    normalization_summary = _normalize_restored_security_state(conn, backup_id=backup_id)
+                with app_engine.begin() as conn:
+                    normalized_reconcile = reconcile_restored_database(
+                        conn,
+                        expected_schema=schema_doc,
+                        expected_inventory=inventory_doc,
+                        allow_normalized_auth_delta=True,
+                    )
 
-        upgraded_revision = None
-        if upgrade_to_head:
-            alembic_env = dict(
-                os.environ,
-                SIRIUSOS_USE_TEST_DB="1",
-                SIRIUSOS_TEST_DB_HOST=target_db_migrator.host,
-                SIRIUSOS_TEST_DB_PORT=str(target_db_migrator.port),
-                SIRIUSOS_TEST_DB_NAME=target_db_migrator.database,
-                SIRIUSOS_TEST_DB_MIGRATION_USER=target_db_migrator.user,
-                SIRIUSOS_TEST_DB_MIGRATION_PASSWORD=target_db_migrator.password,
-                SIRIUSOS_TEST_DB_APP_USER=target_db_app.user,
-                SIRIUSOS_TEST_DB_APP_PASSWORD=target_db_app.password,
+            # Verify runtime storage integrity via Storage.verify_integrity
+            target_sec_cfg = AppSecuritySettings(
+                environment=target_environment,
+                storage_root=target_storage_root,
+                allowed_origins=sec_cfg.allowed_origins,
+                trusted_hosts=sec_cfg.trusted_hosts,
             )
-            upg = subprocess.run(
-                [sys.executable, "-m", "alembic", "-x", "target=test", "upgrade", "head"],
-                cwd=BACKEND_DIR,
-                env=alembic_env,
-                capture_output=True,
-                text=True,
-                timeout=90,
-            )
-            if upg.returncode != 0:
-                raise BackupRestoreError("Post-restore Alembic schema upgrade failed.")
-            chk = subprocess.run(
-                [sys.executable, "-m", "alembic", "-x", "target=test", "check"],
-                cwd=BACKEND_DIR,
-                env=alembic_env,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            if chk.returncode != 0:
-                raise BackupRestoreError("Post-upgrade alembic check detected drift.")
-            with app_engine.connect() as conn:
-                upgraded_revision = str(conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one())
+            target_store = Storage(target_sec_cfg)
+            sf = create_session_factory(app_engine)
+            with sf() as db:
+                storage_verify_report = target_store.verify_integrity(
+                    db, limit=max(100, len(manifest["objects"]) + 10)
+                )
+                db.commit()
+            if storage_verify_report["missing"] or storage_verify_report["corrupted"]:
+                raise BackupRestoreError(
+                    "Post-restore Storage.verify_integrity reported missing or corrupted objects."
+                )
 
-        app_smoke_report = None
-        if verify_app_smoke:
-            app_smoke_report = _run_restored_app_smoke(
-                db_settings=target_db_settings,
-                sec_cfg=target_sec_cfg,
-                engine=app_engine,
-                owner_password=smoke_owner_password,
-                stale_session_cookie=stale_session_cookie,
-                session_cookie_name=target_sec_cfg.resolved_session_cookie_name,
-            )
-    finally:
-        dispose_engine(app_engine)
+            upgraded_revision = None
+            if upgrade_to_head:
+                alembic_env = dict(
+                    os.environ,
+                    SIRIUSOS_USE_TEST_DB="1",
+                    SIRIUSOS_TEST_DB_HOST=target_db_migrator.host,
+                    SIRIUSOS_TEST_DB_PORT=str(target_db_migrator.port),
+                    SIRIUSOS_TEST_DB_NAME=target_db_migrator.database,
+                    SIRIUSOS_TEST_DB_MIGRATION_USER=target_db_migrator.user,
+                    SIRIUSOS_TEST_DB_MIGRATION_PASSWORD=target_db_migrator.password,
+                    SIRIUSOS_TEST_DB_APP_USER=target_db_app.user,
+                    SIRIUSOS_TEST_DB_APP_PASSWORD=target_db_app.password,
+                )
+                upg = subprocess.run(
+                    [sys.executable, "-m", "alembic", "-x", "target=test", "upgrade", "head"],
+                    cwd=BACKEND_DIR,
+                    env=alembic_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                )
+                if upg.returncode != 0:
+                    raise BackupRestoreError("Post-restore Alembic schema upgrade failed.")
+                chk = subprocess.run(
+                    [sys.executable, "-m", "alembic", "-x", "target=test", "check"],
+                    cwd=BACKEND_DIR,
+                    env=alembic_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                if chk.returncode != 0:
+                    raise BackupRestoreError("Post-upgrade alembic check detected drift.")
+                with app_engine.connect() as conn:
+                    upgraded_revision = str(conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one())
 
-    reconcile_ms = (time.perf_counter() - reconcile_start) * 1000.0
-    total_ms = (time.perf_counter() - total_start) * 1000.0
+            app_smoke_report = None
+            if verify_app_smoke:
+                app_smoke_report = _run_restored_app_smoke(
+                    db_settings=target_db_settings,
+                    sec_cfg=target_sec_cfg,
+                    engine=app_engine,
+                    owner_password=smoke_owner_password,
+                    stale_session_cookie=stale_session_cookie,
+                    session_cookie_name=target_sec_cfg.resolved_session_cookie_name,
+                )
+        finally:
+            dispose_engine(app_engine)
 
-    # Mark backup as restore-verified in catalog
-    verified_at = datetime.now(timezone.utc).isoformat()
-    catalog = load_catalog(dest)
-    for item in catalog["backups"]:
-        if item.get("backupId") == backup_id:
-            item["restoreVerified"] = True
-            item["lastRestoreVerifiedAt"] = verified_at
-            upsert_catalog_entry(dest, item)
-            break
+        reconcile_ms = (time.perf_counter() - reconcile_start) * 1000.0
+        total_ms = (time.perf_counter() - total_start) * 1000.0
 
-    return {
-        "ok": True,
-        "backupId": backup_id,
-        "targetDatabase": f"{target_db_migrator.host}:{target_db_migrator.port}/{target_db_migrator.database}",
-        "alembicRevision": upgraded_revision or manifest["postgres"]["alembicRevision"],
-        "upgradedToHead": bool(upgrade_to_head),
-        "exactReconciliation": exact_reconcile,
-        "securityNormalization": normalization_summary,
-        "postNormalizationReconciliation": normalized_reconcile,
-        "filesRestored": files_result,
-        "storageIntegrity": storage_verify_report,
-        "appSmoke": app_smoke_report,
-        "timingsMs": {
-            "pgRestore": round(db_restore_ms, 2),
-            "filesRestore": round(files_restore_ms, 2),
-            "reconcileAndVerify": round(reconcile_ms, 2),
-            "total": round(total_ms, 2),
-        },
-    }
+        # Mark backup as verify + restore-verified in catalog under already-held destination_lock
+        verified_at = datetime.now(timezone.utc).isoformat()
+        catalog = _load_catalog_unlocked(dest)
+        for item in catalog["backups"]:
+            if item.get("backupId") == backup_id:
+                item["verificationState"] = "verified"
+                item["lastVerifiedAt"] = item.get("lastVerifiedAt") or verified_at
+                item["restoreVerified"] = True
+                item["lastRestoreVerifiedAt"] = verified_at
+                item["failureCategory"] = None
+                _upsert_catalog_entry_unlocked(dest, item)
+                break
+
+        return {
+            "ok": True,
+            "backupId": backup_id,
+            "targetDatabase": f"{target_db_migrator.host}:{target_db_migrator.port}/{target_db_migrator.database}",
+            "alembicRevision": upgraded_revision or manifest["postgres"]["alembicRevision"],
+            "upgradedToHead": bool(upgrade_to_head),
+            "exactReconciliation": exact_reconcile,
+            "securityNormalization": normalization_summary,
+            "postNormalizationReconciliation": normalized_reconcile,
+            "filesRestored": files_result,
+            "storageIntegrity": storage_verify_report,
+            "appSmoke": app_smoke_report,
+            "timingsMs": {
+                "pgRestore": round(db_restore_ms, 2),
+                "filesRestore": round(files_restore_ms, 2),
+                "reconcileAndVerify": round(reconcile_ms, 2),
+                "total": round(total_ms, 2),
+            },
+        }
 
 
 def _run_restored_app_smoke(

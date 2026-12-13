@@ -52,7 +52,9 @@ try {
     'keys/backup.bkey',
     'keys/recovery.backup-key',
     'siriusos-backups/catalog/backup-catalog.json',
+    'siriusos-backups/catalog/backup-attempts.json',
     'siriusos-backups/runtime/scheduler-state.json',
+    'siriusos-backups/runtime/disposable-recovery-targets.json',
     'siriusos-backups/.siriusos-backup-dest.json',
     'backend/siriusos-restore-tmp/state.json'
   )

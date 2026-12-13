@@ -30,6 +30,7 @@ if str(_BACKEND_DIR) not in sys.path:
 
 from app.core.config import AppSecuritySettings, DatabaseSettings, ResolvedDbTarget
 from app.database.session import create_postgres_engine, create_session_factory, dispose_engine
+from app.domains.backup.catalog import apply_retention
 from app.domains.backup.crypto import generate_key_file, load_key_from_file
 from app.domains.backup.destinations import init_backup_destination
 from app.domains.backup.engine import create_backup, verify_backup_set
@@ -210,6 +211,16 @@ def run_profile(
                 host="127.0.0.1", port=cluster.port, database="bench_src", user="siriusos_migrator", password=mig_pw, role_kind="test"
             )
 
+            # Create one baseline backup so retention verification + pruning can be measured realistically
+            create_backup(
+                db_target=mig_target,
+                store=store,
+                dest=bk_dest,
+                sec_cfg=sec,
+                key_spec=key_spec,
+                require_encryption=True,
+            )
+
             tracemalloc.start()
             disk_before = shutil.disk_usage(root).free
             t0 = time.perf_counter()
@@ -259,12 +270,25 @@ def run_profile(
             _, peak_py_rest = tracemalloc.get_traced_memory()
             tracemalloc.stop()
 
+            ret_t0 = time.perf_counter()
+            ret_res = apply_retention(
+                bk_dest,
+                daily=1,
+                weekly=0,
+                monthly=0,
+                key_spec=key_spec,
+                confirm_prune=True,
+            )
+            retention_verify_ms = round((time.perf_counter() - ret_t0) * 1000.0, 2)
+            assert len(ret_res["prunedIds"]) == 1
+
             return {
                 "profile": name,
                 **seeded,
                 "finalBackupBytes": final_bk_bytes,
                 "backupTimingsMs": bk_res["timingsMs"],
                 "standaloneVerifyMs": standalone_verify_ms,
+                "retentionVerificationMs": retention_verify_ms,
                 "restoreTimingsMs": rest_res["timingsMs"],
                 "peakTracedPyBackupBytes": peak_py_bk,
                 "peakTracedPyRestoreBytes": peak_py_rest,

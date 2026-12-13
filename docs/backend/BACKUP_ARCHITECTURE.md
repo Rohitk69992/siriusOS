@@ -66,8 +66,8 @@ Every recoverable component is derived from the authoritative SQLAlchemy schema 
 | **Local Scheduled Backup Interval** | Every `24 hours` (configurable) | Missed runs (`> 1.25 * expected_interval_hours`) are surfaced honestly (`missedScheduleDetected=true`); never fabricated as current |
 | **Local RPO Target** | `<= 24 hours` | Applies only when scheduled runs execute cleanly; immediately before migrations/upgrades, an explicit pinned `pre_migration`/`pre_upgrade` backup narrows RPO to `0` |
 | **Secondary / Off-Site RPO** | Last verified transfer timestamp | Independent of primary local RPO; depends on external drive connection or manual encrypted transfer cadence |
-| **Target Medium-Workspace RTO** | `< 60 minutes` target window | Isolated restore + 57-table reconciliation of synthetic small/medium/large (201 MiB vault) workloads measured under `5 seconds` on local NVMe; cold replacement-machine OS/PostgreSQL setup adds human operator time (see [`BACKUP_TESTING_REPORT.md`](BACKUP_TESTING_REPORT.md)) |
-| **Minimum Retention Floor** | `>= 1` verified recovery point always | Pruning refuses deletion of the last usable verified backup, pinned backups, or unrecognized files |
+| **Target Medium-Workspace RTO** | `< 60 minutes` target window | Isolated restore + 57-table reconciliation of synthetic small/medium/large (192 MiB vault) workloads measured under `6 seconds` on local NVMe; cold replacement-machine OS/PostgreSQL setup adds human operator time (see [`BACKUP_TESTING_REPORT.md`](BACKUP_TESTING_REPORT.md)) |
+| **Minimum Retention Floor** | `>= 1` freshly verified & restorable recovery point always | Pruning acquires destination locks, checks durable attempt history (`backup-attempts.json`), freshly runs `verify_backup_set()` with recovery credentials over retained points, confirms `>= 1` restore-verified point remains, and re-verifies live secondary media when required before deleting eligible sets |
 
 ### 3.2 3-2-1 Strategy Compatibility (No Fake Compliance Claims)
 
@@ -93,25 +93,25 @@ SiriusOS uses **consistent full PostgreSQL custom-format logical backups (`pg_du
 flowchart LR
     OP["CLI / Scheduler / Pre-Change Hook"] --> LOCK1["1. backup-catalog & FileLock (backup.lock)"]
     LOCK1 --> LOCK2["2. PG Advisory Try-Locks<br/>siriusos:backup:worker<br/>siriusos:migration:worker<br/>siriusos:backup:deletion_hold"]
-    LOCK2 --> WIN["3. Short Quiesced Maintenance Window<br/>FileLock(publish.lock) + PG siriusos:library:publication"]
-    WIN --> SNAP["4. REPEATABLE READ Snapshot<br/>schema + roles + 57-table inventory + pre_fo_digest"]
-    SNAP --> DUMP["5. pg_dump -Fc -Z 6"]
-    DUMP --> CHK["6. Post-Dump file_objects Digest Check"]
-    CHK --> RELWIN["7. Release publish.lock & library:publication<br/>(deletion_hold & migration:worker stay held!)"]
-    RELWIN --> VAULT["8. Verify & Stream Content-Addressed Objects<br/>(verify(path, sha256, size) -> .senc / plain)"]
+    LOCK2 --> WIN["3. Storage Sync Window<br/>FileLock(publish.lock) + PG siriusos:library:publication"]
+    WIN --> SNAP["4. REPEATABLE READ READ ONLY Txn S<br/>SELECT pg_export_snapshot() + schema + roles + 57-table inventory + preflight files"]
+    SNAP --> RELWIN["5. Release publish.lock & library:publication<br/>(Txn S + deletion_hold stay open!)"]
+    RELWIN --> DUMP["6. pg_dump -Fc -Z 6 --snapshot=S<br/>--exclude-schema=_siriusos_recovery"]
+    DUMP --> CLOSESNAP["7. Rollback & close Txn S"]
+    CLOSESNAP --> VAULT["8. Verify & Stream Content-Addressed Objects<br/>(verify(path, sha256, size) -> .senc / plain)"]
     VAULT --> ENC["9. Encrypt Dump & Metadata -> Manifest & Envelope"]
     ENC --> VER["10. Full Pre-Publish verify_backup_set()"]
     VER --> PUB["11. os.replace(staging, backups/<id>) + fsync"]
-    PUB --> CAT["12. Update Disk-Backed backup-catalog.json"]
+    PUB --> CAT["12. Record attempt succeeded + Update backup-catalog.json"]
 ```
 
-### 4.1 Multi-Process Consistency Coordination
+### 4.1 Multi-Process Consistency Coordination & Lock Ordering
 
-`app.domains.backup.engine.create_backup()` prevents DB-vs-filesystem torn backups (such as PostgreSQL referencing a binary unlinked before copy or uploaded mid-snapshot) across separate processes without inventing distributed protocols:
+`app.domains.backup.engine.create_backup()` prevents DB-vs-filesystem torn backups and inventory-vs-dump snapshot skew across concurrent processes without blocking ordinary workspace writes:
 
-1. **Destination & Coordinator Locks:** Acquires non-overlapping `FileLock(dest.runtime_dir / "backup.lock")` and non-blocking PostgreSQL session advisory locks (`siriusos:backup:worker`, `siriusos:migration:worker`, and `siriusos:backup:deletion_hold`). Concurrent backup runs and active Phase 2.5 migrations immediately fail closed with `BackupConflictError`.
-2. **Deletion Hold Enforcement:** `app.domains.storage.guard_physical_cleanup()` checks `pg_try_advisory_lock_shared(hashtext('siriusos:backup:deletion_hold'))` (in addition to `migration:worker`). While backup holds the exclusive `deletion_hold` lock across both the snapshot and physical object streaming phases, permanent storage deletion defers physical file unlinking (`finalizedDeletion` deferred cleanly, never dropping bytes referenced by an active capture).
-3. **Bounded Quiesced Capture Window:** Acquires `FileLock(storage/runtime/publish.lock)` and `siriusos:library:publication`, runs a `REPEATABLE READ READ ONLY` transaction capturing all 57 table inventories and `file_objects` digest, runs `pg_dump -Fc -Z 6`, and verifies `file_objects` did not change (`post_fo_digest == pre_fo_digest`) before releasing `publish.lock`. Concurrent API writes wait briefly during the sub-second to ~1s window (`storage_timeout_seconds`) rather than racing object publication.
+1. **Deterministic Operation Lock Ordering:** Operations acquire multi-process `FileLock(dest.runtime_dir / "backup.lock")` via `destination_lock()` (`Level 1`: primary destination; `Level 2`: secondary destination when coordinating `transfer_to_secondary()` or `apply_retention()`), preventing recursive deadlocks and serializing capture, catalog rebuilds, pinning, verification, secondary transfers, and destructive pruning.
+2. **PostgreSQL Worker & Deletion Hold Locks:** Acquires non-blocking session advisory try-locks (`siriusos:backup:worker`, `siriusos:migration:worker`, `siriusos:backup:deletion_hold`). `app.domains.storage.guard_physical_cleanup()` checks shared access to `siriusos:backup:deletion_hold`, deferring physical object unlinking (`"Backup capture in progress. Retry storage maintenance later."`) across both snapshot and physical object streaming.
+3. **Exported PostgreSQL Snapshot (`pg_export_snapshot()`) Shared with `pg_dump`:** Inside the brief `publish.lock` + `siriusos:library:publication` window, `snap_conn` opens a `REPEATABLE READ READ ONLY` transaction `S`, calls `SELECT pg_export_snapshot()`, collects `schema.json`, `roles.json`, and all 57 table inventories (`recovery-inventory.json`), and validates referenced physical files and destination free space. `publish.lock` is then released immediately while transaction `S` stays open, and `pg_dump -Fc -Z 6 --snapshot=<id> --exclude-schema=_siriusos_recovery` executes on the exact same database snapshot `S` without blocking concurrent ordinary workspace writes. Concurrent commits after snapshot `S` remain live in PostgreSQL without corrupting or desynchronizing the backup inventory, dump, or captured objects. Transaction `S` rolls back cleanly in `finally`.
 
 ### 4.2 Atomic Publication Lifecycle & Failure Quarantine
 
@@ -140,9 +140,9 @@ stateDiagram-v2
     interrupted --> quarantined: Reconciled cleanly by next run/startup cleanup
 ```
 
-- **Zero Partial Exposure:** Staging directories live under `<backup_root>/staging/<backup_id>`. Any failure moves the incomplete directory to `<backup_root>/quarantine/failed-<backup_id>` with transient `.pgdump-*.tmp` scrubbed; crashed runs left in `staging/` are marked `interrupted` and quarantined by `reconcile_interrupted_staging()` before the next backup begins.
-- **No PostgreSQL SPOF for Catalog Discovery:** `backup-catalog.json` persists under `<backup_root>/catalog/` with atomic temp-write + `fsync` + `os.replace`. If the catalog file or original PostgreSQL server is lost, `rebuild_catalog()` reconstructs the complete inventory directly by scanning valid `backups/<id>/envelope.json` files on disk (`python -m app.cli backup list --rebuild-catalog`).
-- **Restore Verification Distinction:** Creation integrity sets `verificationState = "verified"`, whereas `restoreVerified = true` and `lastRestoreVerifiedAt` are recorded only after a full isolated `restore_backup()` passes `Storage.verify_integrity()` and independent 57-table reconciliation.
+- **Zero Partial Exposure & Attempt Ledger:** Staging directories live under `<backup_root>/staging/<backup_id>`. Every capture writes a durable attempt entry (`started`, `succeeded`, `failed`, `interrupted`) into `<backup_root>/catalog/backup-attempts.json` (shared identically by manual CLI and scheduled execution so a failed attempt blocks destructive retention across both paths). Incomplete runs move cleanly to `<backup_root>/quarantine/`.
+- **Catalog Discovery vs. Current Trust Boundary:** `backup-catalog.json` persists under `<backup_root>/catalog/` with atomic temp-write + `fsync` + `os.replace`. If the catalog or PostgreSQL is lost, `rebuild_catalog()` reconstructs entries from on-disk `backups/<id>/envelope.json`, preserving historical claims in `historicalVerificationState` while setting current `verificationState = "pending"` and `restoreVerified = false` until freshly verified with `verify_backup_set()` / `restore_backup()`.
+- **Restore Verification Floor:** Creation integrity sets `verificationState = "verified"`, whereas `restoreVerified = true` and `lastRestoreVerifiedAt` record isolated `restore_backup()` verification. Destructive retention refuses pruning unless fresh verification succeeds over retained points, `>= 1` restore-verified point remains (or an equivalent explicitly preserved recovery point floor), recovery credentials are present, latest attempt status succeeded, and live secondary copies pass check when `--require-secondary-copy` is enabled.
 
 ---
 

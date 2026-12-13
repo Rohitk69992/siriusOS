@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -13,9 +14,11 @@ import shutil
 import stat
 import subprocess
 import uuid
-from typing import Any
+from typing import Any, Iterator
 
-from app.domains.backup.exceptions import BackupCompatibilityError, BackupDestinationError
+from filelock import FileLock, Timeout
+
+from app.domains.backup.exceptions import BackupCompatibilityError, BackupConflictError, BackupDestinationError
 from app.domains.storage import Unavailable, safe_component
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -408,3 +411,47 @@ def open_validated_destination(
         catalog_dir=subdirs["catalog"],
         runtime_dir=subdirs["runtime"],
     )
+
+
+def revalidate_destination(
+    dest: ValidatedDestination,
+    *,
+    cfg: Any = None,
+    min_free_bytes: int = 0,
+) -> ValidatedDestination:
+    """Re-verify an already validated destination root, identity marker, and free space."""
+    return open_validated_destination(
+        dest.root,
+        expected_role=dest.role,
+        expected_environment=dest.environment,
+        expected_destination_id=dest.destination_id,
+        cfg=cfg,
+        min_free_bytes=min_free_bytes,
+    )
+
+
+@contextmanager
+def destination_lock(
+    dest: ValidatedDestination,
+    *,
+    timeout: float = 0.0,
+    operation: str = "backup operation",
+) -> Iterator[None]:
+    """Acquire destination backup.lock non-reentrantly (Level 1 primary -> Level 2 secondary order)."""
+    lock_path = dest.runtime_dir / "backup.lock"
+    if lock_path.exists() or lock_path.is_symlink():
+        try:
+            safe_component(lock_path)
+        except (Unavailable, OSError) as exc:
+            raise BackupDestinationError("Unsafe symlink or inaccessible backup destination lock.") from exc
+    lock = FileLock(lock_path, timeout=timeout, thread_local=False)
+    try:
+        lock.acquire()
+    except Timeout as exc:
+        raise BackupConflictError(
+            f"Another backup operation is already in progress on {dest.role} destination during {operation}."
+        ) from exc
+    try:
+        yield
+    finally:
+        lock.release()

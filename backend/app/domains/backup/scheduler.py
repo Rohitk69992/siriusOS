@@ -13,13 +13,12 @@ from app.core.config import AppSecuritySettings, ResolvedDbTarget
 from app.domains.backup.catalog import (
     apply_retention,
     load_catalog,
-    rebuild_catalog,
-    reconcile_interrupted_staging,
+    reconcile_interrupted_staging_unlocked,
 )
 from app.domains.backup.crypto import BackupKeySpec
 from app.domains.backup.destinations import ValidatedDestination, atomic_write_json, open_validated_destination
 from app.domains.backup.engine import create_backup, transfer_to_secondary
-from app.domains.backup.exceptions import BackupConflictError, BackupError
+from app.domains.backup.exceptions import BackupConflictError, BackupCryptoError, BackupError, BackupIntegrityError, BackupPreflightError
 from app.domains.storage import Storage
 
 DEFAULT_TASK_NAME = "SiriusOS-Backup-Daily"
@@ -113,6 +112,7 @@ def run_scheduled_backup(
     key_spec: BackupKeySpec | None,
     secondary_dest: ValidatedDestination | None = None,
     apply_retention_prune: bool = False,
+    require_secondary_copy: bool = False,
     expected_interval_hours: int = DEFAULT_INTERVAL_HOURS,
     require_encryption: bool = True,
 ) -> dict[str, Any]:
@@ -146,7 +146,7 @@ def run_scheduled_backup(
         }
     else:
         # Check staging safely while holding lock, then release before create_backup acquires it
-        reconcile_interrupted_staging(primary_dest)
+        reconcile_interrupted_staging_unlocked(primary_dest)
         probe_lock.release()
 
     state["lastAttemptAt"] = now_iso
@@ -178,15 +178,29 @@ def run_scheduled_backup(
             )
 
         retention_res = None
+        retention_refused_reason: str | None = None
         if apply_retention_prune:
-            retention_res = apply_retention(
-                primary_dest,
-                daily=sec_cfg.backup_retention_daily,
-                weekly=sec_cfg.backup_retention_weekly,
-                monthly=sec_cfg.backup_retention_monthly,
-                confirm_prune=True,
-                last_backup_failed=False,
-            )
+            try:
+                retention_res = apply_retention(
+                    primary_dest,
+                    daily=sec_cfg.backup_retention_daily,
+                    weekly=sec_cfg.backup_retention_weekly,
+                    monthly=sec_cfg.backup_retention_monthly,
+                    key_spec=key_spec,
+                    secondary_dest=secondary_dest,
+                    require_secondary_copy=require_secondary_copy,
+                    confirm_prune=True,
+                )
+            except (BackupPreflightError, BackupIntegrityError, BackupCryptoError) as ret_exc:
+                # Primary recovery point succeeded cleanly; do not record a fake backup failure if pruning
+                # safely refused due to missing restore-verification floor or retained-set policy checks.
+                retention_refused_reason = ret_exc.detail
+                retention_res = {
+                    "applied": False,
+                    "refused": True,
+                    "reason": ret_exc.detail,
+                    "prunedIds": [],
+                }
 
         completed_iso = datetime.now(timezone.utc).isoformat()
         state["lastSuccessAt"] = completed_iso
@@ -195,7 +209,8 @@ def run_scheduled_backup(
         state["lastFailureCategory"] = None
         state["consecutiveFailures"] = 0
         state["lastDurationMs"] = result["timingsMs"]["total"]
-        state["lastRetentionPrunedCount"] = len(retention_res["prunedIds"]) if retention_res else 0
+        state["lastRetentionPrunedCount"] = len(retention_res.get("prunedIds", [])) if retention_res else 0
+        state["lastRetentionRefusedReason"] = retention_refused_reason
         _save_scheduler_state(primary_dest, state)
 
         return {

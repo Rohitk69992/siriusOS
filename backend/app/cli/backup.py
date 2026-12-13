@@ -24,9 +24,9 @@ from app.domains.backup.catalog import (
     apply_retention,
     evaluate_retention,
     load_catalog,
+    mark_backup_verified,
     rebuild_catalog,
     set_backup_pinned,
-    upsert_catalog_entry,
 )
 from app.domains.backup.crypto import (
     BackupKeySpec,
@@ -188,12 +188,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     for bid in targets:
         bdir = dest.backups_dir / bid
         res = verify_backup_set(bdir, key_spec=key_spec, buffer_size=cfg.backup_copy_buffer_bytes)
-        for item in catalog["backups"]:
-            if item.get("backupId") == bid:
-                item["verificationState"] = "verified"
-                item["lastVerifiedAt"] = datetime.now(timezone.utc).isoformat()
-                upsert_catalog_entry(dest, item)
-                break
+        mark_backup_verified(dest, bid, verified=True)
         reports.append(
             {
                 "backupId": bid,
@@ -308,11 +303,29 @@ def _cmd_retention(args: argparse.Namespace) -> int:
     else:
         if not args.confirm_prune:
             raise BackupConfigurationError("Retention apply requires --confirm-prune.")
+        key_spec = _resolve_key_spec(args, cfg)
+        secondary = None
+        sec_root = getattr(args, "secondary_root", None) or cfg.backup_secondary_root
+        if args.require_secondary_copy or sec_root is not None:
+            if sec_root is None:
+                raise BackupConfigurationError(
+                    "Secondary destination (--secondary-root / SIRIUSOS_BACKUP_SECONDARY_ROOT) required when --require-secondary-copy is set."
+                )
+            secondary = open_validated_destination(
+                sec_root,
+                expected_role="secondary",
+                expected_environment=cfg.environment,
+                expected_destination_id=getattr(args, "secondary_marker_id", None) or cfg.backup_secondary_marker_id,
+                cfg=cfg,
+                min_free_bytes=0,
+            )
         res = apply_retention(
             dest,
             daily=daily,
             weekly=weekly,
             monthly=monthly,
+            key_spec=key_spec,
+            secondary_dest=secondary,
             require_secondary_copy=bool(args.require_secondary_copy),
             confirm_prune=True,
         )
@@ -394,10 +407,9 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         key_spec=key_spec,
         create_target_db=bool(args.create_target_db),
         drop_existing_isolated_db=bool(args.drop_existing_isolated_db),
+        register_disposable_target=bool(args.register_disposable_target),
         revoke_restored_sessions=not bool(args.no_revoke_sessions),
         upgrade_to_head=bool(args.upgrade_to_head),
-        allow_operational_target=bool(args.allow_operational_target),
-        confirm_target_db=args.confirm_target_db,
         verify_app_smoke=bool(args.verify_app_smoke),
     )
     if args.report_out:
@@ -599,10 +611,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ret.add_argument("--weekly", type=int, default=None)
     p_ret.add_argument("--monthly", type=int, default=None)
     p_ret.add_argument("--require-secondary-copy", action="store_true")
+    p_ret.add_argument("--secondary-root", type=Path, default=None)
+    p_ret.add_argument("--secondary-marker-id", default=None)
     p_ret.add_argument("--confirm-prune", action="store_true")
     _add_common_dest(p_ret)
+    _add_common_crypto(p_ret)
 
-    p_rest = sub.add_parser("restore", help="Restore a verified backup into an isolated database and vault")
+    p_rest = sub.add_parser("restore", help="Non-destructive restoration into a new or empty isolated database and vault")
     p_rest.add_argument("backup_id")
     _add_common_dest(p_rest)
     _add_common_crypto(p_rest)
@@ -615,12 +630,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_rest.add_argument("--target-storage-root", required=True, type=Path)
     p_rest.add_argument("--target-env", choices=("development", "test", "production"), default="test")
     p_rest.add_argument("--create-target-db", action="store_true")
-    p_rest.add_argument("--drop-existing-isolated-db", action="store_true")
+    p_rest.add_argument(
+        "--register-disposable-target",
+        action="store_true",
+        help="Register a newly created test recovery DB with a verifiable disposable provenance marker",
+    )
+    p_rest.add_argument(
+        "--drop-existing-isolated-db",
+        action="store_true",
+        help="Drop an existing DB ONLY if positively verified as a SiriusOS-registered disposable recovery target",
+    )
     p_rest.add_argument("--no-revoke-sessions", action="store_true")
     p_rest.add_argument("--upgrade-to-head", action="store_true")
     p_rest.add_argument("--verify-app-smoke", action="store_true")
-    p_rest.add_argument("--allow-operational-target", action="store_true")
-    p_rest.add_argument("--confirm-target-db", default=None)
     p_rest.add_argument("--report-out", type=Path, default=None)
 
     p_sel = sub.add_parser("selective-export", help="Restore into an ephemeral environment and export one selected record")

@@ -14,10 +14,12 @@ Each published recovery point under `<backup_root>/backups/<backup_id>/` (typica
 <backup_root>/
 ├── .siriusos-backup-dest.json           # Destination identity marker (UUID, role, env, deviceId)
 ├── catalog/
-│   └── backup-catalog.json              # Atomic disk cache rebuilt cleanly from backups/*/envelope.json
+│   ├── backup-catalog.json              # Disk catalog (historical vs current verified states)
+│   └── backup-attempts.json             # Authoritative attempt ledger (manual + scheduled outcomes)
 ├── runtime/
-│   ├── backup.lock                      # Multi-process FileLock coordinator
-│   └── scheduler-state.json             # Last attempt/success/failure/missed-run state
+│   ├── backup.lock                      # Multi-process FileLock coordinator (Level 1 / Level 2 order)
+│   ├── scheduler-state.json             # Last attempt/success/failure/missed-run state
+│   └── disposable-recovery-targets.json # Two-factor cryptographic provenance registry for test cleanup
 ├── staging/                             # Private active capture staging (quarantined if crashed)
 ├── quarantine/                          # Failed or interrupted incomplete backup runs
 └── backups/
@@ -37,7 +39,8 @@ Each published recovery point under `<backup_root>/backups/<backup_id>/` (typica
 
 ### 1.1 Envelope & Authenticated Manifest Model
 
-- **`envelope.json`** allows `list --rebuild-catalog` and `get_backup_diagnostics()` to inspect recovery point existence, `alembicRevision`, `encrypted` flag, `keyId`, `pinned` status, `completionState`, and `verificationState` without PostgreSQL and without loading plaintext personal records.
+- **`envelope.json` & Rebuilt Catalog Trust Separation:** `envelope.json` enables PostgreSQL-free inspection of existence, `alembicRevision`, `encrypted`, `keyId`, and `pinned` state. On `list --rebuild-catalog` (or missing `backup-catalog.json`), catalog reconstruction copies prior envelope fields into `historicalVerificationState` / `historicalRestoreVerified` while resetting active `verificationState = "pending"` and `restoreVerified = false`. Historical metadata never authorizes destructive retention without fresh verification.
+- **Retention Fresh Verification & Error Classification:** Before deleting any backup, `apply_retention()` re-validates destination locks, inspects `backup-attempts.json` + `scheduler-state.json`, runs fresh `verify_backup_set()` over the newest backup and retained GFS points (failing closed as `verification_unavailable` on `BackupCryptoError`/missing keys without misclassifying ciphertext as corrupted, or `corrupted` on `BackupError`), requires `>= 1` retained `restoreVerified` point, and re-verifies live secondary copies if `require_secondary_copy=True`.
 - **Treated as sensitive:** Even internal metadata (`schema.json`, `recovery-inventory.json`, `manifest.json`) is encrypted whenever backup encryption is enabled (`manifest.senc` / `*.json.senc`).
 - **Completeness enforcement:** `verify_backup_set()` builds the exact set of expected relative paths from `manifest` (`envelope.json`, manifest itself, database dump, 4 metadata entries, and every listed object path) and fails closed on either missing files OR unexpected extra files (`unexpected_entries`).
 
@@ -104,12 +107,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    REQ["Restore Request"] --> TARGET{"Target is dev PG 5435 / siriusos<br/>or active storage/backup path?"}
-    TARGET -->|"Yes & no explicit override/match"| REFUSE1["FAIL CLOSED: BackupPreflightError"]
-    TARGET -->|"Isolated or explicitly authorized"| VER["Run full verify_backup_set() + compatibility check<br/>(Alembic 0001..0006, PG major >= backup major, disk free)"]
-    VER --> EMPTY{"Target DB & target_storage_root empty?"}
-    EMPTY -->|"Occupied"| REFUSE2["FAIL CLOSED: Refuse overwrite"]
-    EMPTY -->|"Empty & clean"| RESTORE["pg_restore --exit-on-error --single-transaction<br/>--no-owner --no-privileges + least-privilege grants"]
+    REQ["Restore Request"] --> TARGET{"Target is dev PG 5435 / siriusos<br/>or overlaps vault/backup/repo path?"}
+    TARGET -->|"Yes (Phase 2.7: always blocked)"| REFUSE1["FAIL CLOSED: BackupPreflightError"]
+    TARGET -->|"Isolated path"| VER["Run full verify_backup_set() + compatibility check<br/>(Alembic 0001..0006, PG major >= 18 & backup major, disk free)"]
+    VER --> CLUSTER["Read-Only Cluster Preflight BEFORE any DDL:<br/>PG version, available extensions, pg_control_system(),<br/>target occupancy & two-factor disposable marker check"]
+    CLUSTER -->|"Occupied without verified disposable provenance"| REFUSE2["FAIL CLOSED: Refuse overwrite / drop"]
+    CLUSTER -->|"Clean new/empty DB (or verified disposable target)"| RESTORE["pg_restore --exit-on-error --single-transaction<br/>--no-owner --no-privileges + least-privilege grants"]
     RESTORE --> FILES["Stream-decrypt & atomic os.replace vault objects<br/>Verify final SHA-256 + byte size on disk"]
     FILES --> RECON1["Exact 57-table Pre-Normalization Reconciliation<br/>Schema, PL/pgSQL functions, triggers, indexes, per-table SHA-256 & FileObjects"]
     RECON1 --> NORM["Security State Normalization (unless --no-revoke-sessions)<br/>Revoke owner_sessions & bootstrap tokens; expire reservations;<br/>log security_events ('disaster_recovery_session_revocation')"]
@@ -118,9 +121,13 @@ flowchart TD
     RECON2 -->|"Optional --verify-app-smoke"| SMOKE["TestClient: /health, reject stale cookie (401),<br/>owner /auth/unlock, /notes & attachment SHA-256 readback"]
 ```
 
-### 4.1 Operational Target Safeguards
+### 4.1 Non-Destructive Default & Positive Disposable-Target Authorization
 
-By default, `restore_backup()` refuses any target matching `dev_db_cfg` (`db_host`/`db_port`/`db_name`), port `5435` + database `siriusos`, system databases (`postgres`, `template0`, `template1`), non-empty PostgreSQL `public` schemas, non-empty `target_storage_root` directories, or paths inside active `storage_*`/`backup_*`/`.local/postgres-*` trees. Overriding operational target checks requires **both** `--allow-operational-target` and exact `--confirm-target-db <db_name>`.
+Ordinary restoration in Phase 2.7 is strictly **non-destructive**:
+
+- **Operational Target Refusal:** `restore_backup()` unconditionally rejects targets matching `dev_db_cfg` (`db_host`/`db_port`/`db_name`), port `5435` + database `siriusos`, system databases (`postgres`, `template0`, `template1`), non-empty PostgreSQL schemas, non-empty `target_storage_root` directories, active vault paths, the destination `dest.root` / `backup_dir` subtree, or `.local/postgres-*` paths. In-place operational replacement options (`allow_operational_target`, `confirm_target_db`) were disabled in Phase 2.7 (`BackupPreflightError`) and removed from CLI flags.
+- **Read-Only Preflight Ordering:** `_preflight_target_cluster_readonly()` validates `server_version_num >= 180000` and `>= backup_pg_major * 10000`, `pg_available_extensions` (`pgcrypto`, `plpgsql`), `pg_control_system()`, target occupancy, and disposable provenance BEFORE creating roles, altering permissions, terminating backends, or issuing any DDL (`CREATE` / `DROP`).
+- **Two-Factor Cryptographic Disposable Provenance (`--drop-existing-isolated-db`):** Automated dropping of an existing database is restricted exclusively to test environments (`target_environment == "test"`) AND requires **both** factors to match independently: (1) an in-database marker `_siriusos_recovery.disposable_target_marker` matching the cluster's `pg_control_system()` `system_identifier` and target DB name, and (2) matching SHA-256 `secretHash` against `<dest>/runtime/disposable-recovery-targets.json` created by `provision_disposable_recovery_database()` / `--register-disposable-target`. Unrelated occupied DBs—even with SiriusOS-like names or active sessions—cannot be dropped or terminated. (`pg_dump` always passes `--exclude-schema=_siriusos_recovery`.)
 
 ### 4.2 Authentication Recovery Policy
 

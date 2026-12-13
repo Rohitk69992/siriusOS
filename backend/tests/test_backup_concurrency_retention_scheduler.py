@@ -33,7 +33,12 @@ from app.domains.backup.catalog import (
 from app.domains.backup.crypto import generate_key_file, load_key_from_file
 from app.domains.backup.destinations import atomic_write_json, init_backup_destination
 from app.domains.backup.engine import create_backup, verify_backup_set
-from app.domains.backup.exceptions import BackupConflictError, BackupDatabaseError, BackupPreflightError
+from app.domains.backup.exceptions import (
+    BackupConflictError,
+    BackupDatabaseError,
+    BackupIntegrityError,
+    BackupPreflightError,
+)
 from app.domains.backup.scheduler import (
     inspect_schedule_health,
     load_scheduler_state,
@@ -219,15 +224,34 @@ def _create_synthetic_catalog_point(
         "objectCount": 1,
     }
     atomic_write_json(bdir / "envelope.json", env_doc, mode=0o600)
-    catalog = load_catalog(dest)
-    for item in catalog["backups"]:
-        if item["backupId"] == backup_id:
-            if secondary_verified:
-                item["secondaryCopies"] = [{"destinationId": "sec-1", "verified": True, "verifiedAt": iso}]
-            from app.domains.backup.catalog import upsert_catalog_entry
+    from app.domains.backup.catalog import upsert_catalog_entry
 
-            upsert_catalog_entry(dest, item)
-            break
+    entry = {
+        "backupId": backup_id,
+        "formatVersion": 1,
+        "backupType": "scheduled",
+        "createdAt": iso,
+        "completedAt": iso,
+        "location": backup_id,
+        "alembicRevision": "0006",
+        "encrypted": True,
+        "keyId": "0123456789abcdef",
+        "completionState": "completed",
+        "historicalVerificationState": verification_state,
+        "verificationState": verification_state,
+        "lastVerifiedAt": iso if verification_state == "verified" else None,
+        "restoreVerified": False,
+        "lastRestoreVerifiedAt": None,
+        "pinned": pinned,
+        "note": None,
+        "totalBackupBytes": 4096,
+        "objectCount": 1,
+        "secondaryCopies": (
+            [{"destinationId": "sec-1", "verified": True, "verifiedAt": iso}] if secondary_verified else []
+        ),
+        "failureCategory": None,
+    }
+    upsert_catalog_entry(dest, entry)
 
 
 def test_gfs_retention_policy_and_safeguards(tmp_path: Path) -> None:
@@ -288,12 +312,12 @@ def test_gfs_retention_policy_and_safeguards(tmp_path: Path) -> None:
     with pytest.raises(BackupPreflightError, match="most recent backup attempt failed"):
         apply_retention(dest, daily=3, weekly=2, monthly=3, confirm_prune=True, last_backup_failed=True)
 
-    # Apply retention matches preview exactly & preserves pinned, last usable, and unknown directory
-    applied = apply_retention(dest, daily=3, weekly=2, monthly=3, confirm_prune=True, last_backup_failed=False)
-    assert applied["applied"] is True
-    assert set(applied["prunedIds"]) == prune_ids
+    # Envelope-only fake catalog entries MUST NOT pass fresh integrity verification during apply_retention!
+    with pytest.raises((BackupPreflightError, BackupIntegrityError)):
+        apply_retention(dest, daily=3, weekly=2, monthly=3, confirm_prune=True, last_backup_failed=False)
     assert (dest.backups_dir / "bkp-pinned-old").is_dir()
     assert (dest.backups_dir / "bkp-day-00").is_dir()
+    assert (dest.backups_dir / "bkp-no-sec").is_dir()
     assert (dest.backups_dir / "manual-external-notes" / "keep.txt").is_file()
 
     # Even with extreme 0/0/0 (daily=1, weekly=0, monthly=0), last usable backup is NEVER deleted

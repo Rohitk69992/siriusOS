@@ -120,7 +120,11 @@ migration-private/
 **/siriusos-restore-*/
 backup-catalog.json
 **/backup-catalog.json
+backup-attempts.json
+**/backup-attempts.json
 scheduler-state.json
 **/scheduler-state.json
+disposable-recovery-targets.json
+**/disposable-recovery-targets.json
 .siriusos-backup-dest.json
 **/.siriusos-backup-dest.json
