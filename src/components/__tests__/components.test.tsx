@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
+import { QUERY_KEYS } from '@/hooks/useWorkspaceData';
 import { MemoryRouter } from 'react-router-dom';
 import { Providers } from '@/app/Providers';
 import { AppRoutes } from '@/app/Router';
@@ -242,27 +244,110 @@ describe('SiriusOS Component Tests (Clean Empty Initial Workspace)', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('transitions cleanly from an unloaded workspace snapshot to a loaded snapshot in StorageAndDataPage without violating Rules of Hooks', async () => {
+  it('handles unavailable -> available -> migration export -> unavailable snapshot transitions in StorageAndDataPage without Rules of Hooks errors', async () => {
     const user = userEvent.setup();
     const loadedSnapshot = await workspaceService.getSnapshot();
-    let resolveSnapshot!: (value: typeof loadedSnapshot) => void;
-    const deferredSnapshot = new Promise<typeof loadedSnapshot>((resolve) => {
-      resolveSnapshot = resolve;
+    let resolveFirst!: (value: typeof loadedSnapshot) => void;
+    let resolveSecond!: (value: typeof loadedSnapshot) => void;
+    const firstPending = new Promise<typeof loadedSnapshot>((resolve) => {
+      resolveFirst = resolve;
     });
-    vi.spyOn(workspaceService, 'getSnapshot').mockReturnValueOnce(deferredSnapshot);
+    const secondPending = new Promise<typeof loadedSnapshot>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    const getSnapshotSpy = vi
+      .spyOn(workspaceService, 'getSnapshot')
+      .mockReturnValueOnce(firstPending)
+      .mockReturnValueOnce(secondPending);
     const consoleErrorSpy = vi.spyOn(console, 'error');
 
-    const { container } = renderWithProviders(<StorageAndDataPage defaultTab="backup" />);
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:sirius-migration-test');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    expect(container).toBeEmptyDOMElement();
-    expect(screen.queryByRole('heading', { name: /storage & backup/i })).not.toBeInTheDocument();
+    let queryClientRef!: QueryClient;
+    function QueryClientBridge() {
+      queryClientRef = useQueryClient();
+      return null;
+    }
 
-    resolveSnapshot(loadedSnapshot);
+    try {
+      const { container } = renderWithProviders(
+        <>
+          <QueryClientBridge />
+          <StorageAndDataPage defaultTab="backup" />
+        </>,
+      );
 
-    expect(await screen.findByRole('heading', { name: /storage & backup/i })).toBeInTheDocument();
-    const originInput = await screen.findByLabelText(/source origin/i);
-    await user.type(originInput, 'http://localhost');
-    expect(originInput).toHaveValue('http://localhost');
-    expect(consoleErrorSpy).not.toHaveBeenCalled();
+      // 1. Unavailable snapshot initially renders null cleanly before any conditional hooks run
+      expect(container).toBeEmptyDOMElement();
+      expect(screen.queryByRole('heading', { name: /storage & backup/i })).not.toBeInTheDocument();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+      // 2. Loaded snapshot transitions cleanly to rendered storage/migration interface
+      await act(async () => {
+        resolveFirst(loadedSnapshot);
+      });
+
+      expect(await screen.findByRole('heading', { name: /storage & backup/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /storage overview/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /import & export/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /backup & restore/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /private migration archive/i })).toBeInTheDocument();
+
+      // 3. Initialized migration export state & origin validation
+      const originInput = screen.getByLabelText(/source origin/i);
+      const downloadBtn = screen.getByRole('button', { name: /download migration archive/i });
+      expect(originInput).toHaveValue('');
+      expect(downloadBtn).toBeDisabled();
+      expect(screen.queryByText(/snapshot sha-256/i)).not.toBeInTheDocument();
+
+      await user.type(originInput, 'https://wrong.invalid');
+      expect(downloadBtn).toBeDisabled();
+
+      await user.clear(originInput);
+      await user.type(originInput, location.origin);
+      expect(downloadBtn).toBeEnabled();
+
+      // 4. Functional migration archive export & fingerprint verification
+      await user.click(downloadBtn);
+      const fingerprintLabel = await screen.findByText(/snapshot sha-256/i);
+      const fingerprintCode = fingerprintLabel.parentElement?.querySelector('code');
+      expect(fingerprintCode?.textContent).toMatch(/^[0-9a-f]{64}$/);
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+
+      const compareBtn = screen.getByRole('button', { name: /check for workspace changes/i });
+      await user.click(compareBtn);
+      await waitFor(() => {
+        expect(
+          useUIStore.getState().toasts.some((t) => /workspace matches the exported snapshot/i.test(t.title)),
+        ).toBe(true);
+      });
+
+      // Existing storage overview tab remains functional
+      await user.click(screen.getByRole('tab', { name: /storage overview/i }));
+      expect(await screen.findByText(/browser storage diagnostics/i)).toBeInTheDocument();
+
+      // 5. Reverse transition: available -> unavailable -> available on the same mounted component
+      await act(async () => {
+        void queryClientRef.resetQueries({ queryKey: QUERY_KEYS.snapshot });
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('heading', { name: /storage & backup/i })).not.toBeInTheDocument();
+      });
+
+      await act(async () => {
+        resolveSecond(loadedSnapshot);
+      });
+      expect(await screen.findByRole('heading', { name: /storage & backup/i })).toBeInTheDocument();
+      expect(getSnapshotSpy).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });

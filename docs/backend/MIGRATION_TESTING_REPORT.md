@@ -72,3 +72,14 @@ Bandit (`uvx bandit -q -r backend/app -f json`) scanned `25,664` LOC (`nosec=0`,
 - **Supplemental live recovery**: **`7 passed in 51.73s`**.
 - **Frontend verification**: `npm run typecheck` passed, `npm run build` (`3281` modules) passed, `npm test` (`15` files, `52` tests) passed, `npm audit --json` reported `0` vulnerabilities.
 - **Repository security gate (`scripts/verify_repo_security.ps1`)**: `git diff --check` clean; `0` ignored files in Git index; all `25` sensitive path classes ignored; all `11` legitimate asset paths trackable; Gitleaks `v8.30.1` scanned `16` reachable commits across `7` refs and `HEAD`, Git index blobs, working/untracked candidates, and production build artifacts cleanly with `0` leaks.
+
+## Final targeted corrections verification (post-e16afe0)
+
+Following commit `e16afe0`, backend Python code and Alembic migrations were not altered; the `102` backend tests, `7` supplemental live-recovery tests, `14` Playwright Chromium E2E tests, and `0006` clean `alembic check` above remain preserved as historical evidence for the unchanged backend implementation. The following checks ran after the targeted fixes in `StorageAndDataPage.tsx`, `components.test.tsx`, `backend/.dockerignore`, and the closure documentation:
+
+| Requirement | Implementation | Verification | Result |
+|---|---|---|---|
+| React Hook-order fix | Moved `exportFingerprint`, `migrationOrigin`, `exportingMigration` `useState` calls before `if (!snapshot) return null` in `src/features/storage/StorageAndDataPage.tsx` | `npx vitest run src/components/__tests__/components.test.tsx` (`unavailable -> available -> export -> unavailable -> available`, `console.error` spy) | **PASS** (`9 passed` in `8.03s`, targeted test `872ms`) |
+| Complete frontend suite & types | Frontend workspace and test suite | `npm run typecheck`, `npm test` (`15` files), `npm run build` (`3281` modules) | **PASS** (`typecheck` exit `0`, `53 passed` in `12.72s`, Vite build clean) |
+| Backend Docker exclusions | Added root + nested `siriusos-migration-*.zip`, `siriusos-backup-*.zip`, `migration-private/` to `backend/.dockerignore` | Synthetic context simulation (`12` excluded / `6` preserved) & `git check-ignore --no-index`; live `docker build` not executed (`docker` CLI absent) | **PASS (static + Git)** (`12/12` sensitive excluded, `6/6` core preserved) |
+| Security & Git hygiene gate | `.gitignore`, `.dockerignore`, `backend/.dockerignore`, `.gitleaks.toml`, `scan_public_tree.py`, `verify_repo_security.ps1` | `python scripts/test_security_gate.py` (`18` cases), `git diff --check`, post-doc `scripts/verify_repo_security.ps1` | **PASS** (`0` ignored tracked files, `25` ignored classes, `11` allowed, Gitleaks history/index/tree/`dist/` `0` leaks) |
