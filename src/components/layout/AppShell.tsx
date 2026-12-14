@@ -1,7 +1,8 @@
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { discardRecovery, useRecoveredDrafts } from '@/services/noteDraft';
-import type { TrackOutline } from '@/services/serverWorkspace';
-import { useEffect, useRef } from 'react';
+import { firstUnknown, observeOutcomes, resolveOutcome } from '@/services/workspaceApi';
+import { currentConflict, observeConflicts, releaseConflict, reviewConflict } from '@/services/serverWorkspace';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
@@ -128,17 +129,45 @@ export function AppShell() {
   );
 }
 
+function ConflictNotice({path, reset}:{path:string; reset:()=>void}) {
+  const [record,setRecord] = useState<Awaited<ReturnType<typeof reviewConflict>>>();
+  const [failed,setFailed] = useState(false);
+  const [busy,setBusy] = useState(false);
+  async function compare() {
+    setBusy(true);
+    try {
+      if (record) {
+        await releaseConflict(path,record);
+        reset();
+      } else setRecord(await reviewConflict(path));
+    } catch {
+      setRecord(undefined);
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <aside role="alert" className="p-3 border rounded">
+    <p>A record changed on the server. Copy unsaved edits before reloading this view.</p>
+    {record && <p>{record.title ?? record.name ?? 'Current record'} · version {record.version}</p>}
+    {failed && !record && <p>Unable to verify this version. Check the record before retrying.</p>}
+    <button disabled={busy} onClick={() => void compare()}>
+      {record ? 'Discard local edits and reload this view' : 'Compare current record'}
+    </button>
+  </aside>;
+}
+
 function ServerOutlet() {
+  const client = useQueryClient();
+  const [revision,setRevision] = useState(0);
+  const conflict = useSyncExternalStore(observeConflicts,currentConflict);
+  const unknown = useSyncExternalStore(observeOutcomes,firstUnknown);
   const recovery = useRecoveredDrafts();
-  const location = useLocation();
-  const { data: tracks } = useQuery<TrackOutline[]>({queryKey:['trackOutline'], queryFn:skipToken});
   const snapshot = useWorkspaceSnapshot();
   if (snapshot.isError && !snapshot.data) return (
     <div role="alert">Workspace unavailable. <button onClick={() => void snapshot.refetch()}>Retry</button></div>
   );
   if (!snapshot.data) return <div role="status">
-    {location.pathname.endsWith('/learning') && tracks?.filter(t=>!t.archivedAt).map(track =>
-      <p key={track.id}>{track.name} · {track.completedTopics} / {track.totalTopics} topics complete</p>)}
     Loading workspace…
   </div>;
   return <>
@@ -153,6 +182,15 @@ function ServerOutlet() {
       </details>)}
       <button onClick={discardRecovery}>Discard recovered drafts</button>
     </aside>}
-    <Outlet />
+    {unknown && <aside role="alert" className="p-3 border rounded">
+      <p>The server did not confirm a change in {unknown.split('/')[0]}. Check the saved records before submitting again.</p>
+      <button onClick={() => resolveOutcome(unknown)}>I checked the server result</button>
+    </aside>}
+    {conflict && <ConflictNotice key={conflict} path={conflict} reset={() => {
+      client.removeQueries({queryKey:['server']});
+      void client.resetQueries({queryKey:['workspace','snapshot']});
+      setRevision(n => n+1);
+    }} />}
+    <Outlet key={revision} />
   </>;
 }

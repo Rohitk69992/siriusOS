@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { request } from '@/services/workspaceApi';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Node as TiptapNode, mergeAttributes } from '@tiptap/core';
@@ -421,13 +424,17 @@ export function NoteEditor({
     );
   }, [editor, slashFilter]);
 
+  const matches = useQuery({
+    queryKey:['server','wiki',wikiQuery], enabled:serverMode && wikiOpen, retry:false, gcTime:0,
+    queryFn:({signal}) => request<{items:Note[]}>('notes?limit=100&search=' + encodeURIComponent(wikiQuery.slice(0,200)), {signal}),
+  });
   const matchingNotes = useMemo(() => {
     const q = wikiQuery.trim().toLowerCase();
-    return allNotes
+    return (serverMode ? matches.data?.items ?? [] : allNotes)
       .filter((n) => !n.deletedAt && n.id !== note.id)
       .filter((n) => !q || (n.title || '').toLowerCase().includes(q))
       .slice(0, 8);
-  }, [allNotes, wikiQuery, note.id]);
+  }, [allNotes, matches.data, wikiQuery, note.id]);
 
   if (!editor) return null;
 
@@ -623,7 +630,9 @@ export function NoteEditor({
                 {n.title || 'Untitled note'}
               </button>
             ))}
-            {wikiQuery.trim() && (
+            {serverMode && matches.isLoading && <p>Searching notes…</p>}
+            {serverMode && matches.isError && <button onClick={() => void matches.refetch()}>Retry search</button>}
+            {wikiQuery.trim() && (!serverMode || (matches.isSuccess && !matches.isFetching)) && (
               <button
                 type="button"
                 onClick={async () => {

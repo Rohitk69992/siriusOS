@@ -334,3 +334,77 @@ async def test_workflow_i_trash_restore_purge_imports_exports_snapshot_and_defer
         for path in ("/api/v1/backup/export", "/api/v1/backup/restore", "/api/v1/migration/indexeddb"):
             r_501 = await client.post(path, headers=hdrs)
             assert r_501.status_code == 501
+
+
+@pytest.mark.anyio
+async def test_atomic_batch_import(
+    clean_test_db: None,
+    app_engine: Engine,
+    test_settings: DatabaseSettings,
+) -> None:
+    app = create_app(db_settings=test_settings, security_settings=AppSecuritySettings(environment="test"), engine=app_engine)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        csrf = await _unlock_owner(app_engine, client)
+        headers = {"X-CSRF-Token": csrf, "Idempotency-Key": "fixture-batch"}
+        path = "/api/v1/imports/batch"
+        item = {"title": "batch note", "contentHtml": "<p><strong>Preserved</strong></p>"}
+        invalid = {**item, "collectionId": str(uuid.uuid4())}
+        failed = await client.post(path, headers=headers, json={"kind": "notes", "items": [item, invalid]})
+        assert failed.status_code in (404, 422, 409)
+        assert (await client.get("/api/v1/notes")).json()["total"] == 0
+        body = {"kind": "notes", "items": [item, item]}
+        # Stop a real worker after both rows and receipt reach PostgreSQL,
+        # before commit. A fresh worker must execute exactly once.
+        import asyncio
+        import subprocess
+        import sys
+        from pathlib import Path
+        worker = """
+import os, sys
+from sqlalchemy.orm import Session
+from app.core.config import AppSecuritySettings, get_database_settings
+from app.database.session import create_postgres_engine
+from app.domains.lifecycle_service import import_batch
+from app.schemas.workspace_lifecycle import NoteBatch
+cfg = get_database_settings()
+target = cfg.resolve_target(use_app_role=True, use_test_db=True)
+if (target.host, target.port, target.database, target.user) != ("127.0.0.1", 5436, "siriusos_test", "siriusos_app"):
+    sys.exit(2)
+engine = create_postgres_engine(cfg, use_app_role=True, use_test_db=True)
+with Session(engine) as db, db.begin():
+    import_batch(db, NoteBatch.model_validate_json(sys.stdin.read()), "fixture-batch",
+                 AppSecuritySettings(environment="test"))
+    db.flush()
+    os._exit(78)
+"""
+        import json
+        interrupted = subprocess.run([sys.executable, "-c", worker], input=json.dumps(body),
+                                     cwd=Path(__file__).resolve().parents[1],
+                                     text=True, capture_output=True, timeout=30)
+        assert interrupted.returncode == 78
+        assert (await client.get("/api/v1/notes")).json()["total"] == 0
+        results = await asyncio.gather(*(client.post(path, headers=headers, json=body) for _ in range(2)))
+        assert sorted(r.headers["x-idempotent-replay"] for r in results) == ["false", "true"]
+        first = results[0]
+        assert first.json() == results[1].json()
+        assert first.status_code == 201 and first.json()["imported"] == 2
+        replay = await client.post(path, headers=headers, json=body)
+        assert replay.headers["x-idempotent-replay"] == "true" and replay.json() == first.json()
+        assert (await client.get("/api/v1/notes")).json()["total"] == 2
+        detail = await client.get("/api/v1/notes/" + first.json()["createdIds"][0])
+        assert detail.json()["contentHtml"] == item["contentHtml"]
+        overview = (await client.get("/api/v1/workspace/snapshot?overview=true")).json()
+        assert overview["overviewNoteCount"] == 2
+        assert all("contentHtml" not in row and "revisions" not in row for row in overview["notes"])
+        assert overview["overviewTrashCount"] == 0
+        calendar = await client.get("/api/v1/learning/revision-calendar?start=2026-12-01&selected=2026-12-14")
+        assert calendar.status_code == 200 and calendar.json()["selected"] == []
+        resource = {"url": "https://example.org/reading", "title": "Reading"}
+        resources = {"kind": "resources", "items": [resource, resource]}
+        assert (await client.post(path, headers=headers, json=resources)).status_code == 409
+        headers["Idempotency-Key"] = "fixture-links"
+        saved = await client.post(path, headers=headers, json=resources)
+        assert saved.status_code == 201 and saved.json()["skippedIndexes"] == [1]
+        assert (await client.get("/api/v1/resources")).json()["total"] == 1
+        assert (await client.post(path, headers=headers, json={"kind": "notes", "items": [item]*101})).status_code == 422

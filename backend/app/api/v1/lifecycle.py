@@ -22,6 +22,7 @@ from app.database.session import transaction_scope
 from app.domains import lifecycle_service
 from app.schemas.common import PaginatedResponse
 from app.schemas.workspace_lifecycle import (
+    BatchResult, NoteBatch, ResourceBatch,
     BoundedSnapshotResponse,
     EmptyTrashResponse,
     MarkdownImportExecuteResponse,
@@ -147,6 +148,20 @@ def preview_resource_import_endpoint(
         return lifecycle_service.preview_resource_import(db, payload)
 
 
+@imports_router.post("/batch", response_model=BatchResult, status_code=201,
+                     dependencies=[Depends(require_api_mutation)])
+def import_batch_endpoint(
+    payload: ResourceBatch | NoteBatch,
+    idempotency_key: str | None = Depends(get_idempotency_key),
+    settings: AppSecuritySettings = Depends(get_settings_dep),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
+) -> JSONResponse:
+    with transaction_scope(session_factory) as db:
+        body, code, replayed = lifecycle_service.import_batch(db, payload, idempotency_key, settings)
+    return JSONResponse(content=body, status_code=code,
+                        headers={"X-Idempotent-Replay": str(replayed).lower()})
+
+
 @imports_router.post(
     "/resources",
     response_model=ResourceImportExecuteResponse,
@@ -255,12 +270,13 @@ def get_workspace_meta_endpoint(
 
 @workspace_router.get("/snapshot", response_model=BoundedSnapshotResponse, response_model_by_alias=True)
 def get_workspace_snapshot_endpoint(
+    overview: bool = Query(False),
     learning_summary: bool = Query(False, alias="learningSummary"),
     max_per_collection: int = Query(default=200, ge=1, le=200, alias="maxPerCollection"),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> BoundedSnapshotResponse:
     with transaction_scope(session_factory) as db:
-        return lifecycle_service.get_bounded_snapshot(db, max_per_collection=max_per_collection, learning_summary=learning_summary)
+        return lifecycle_service.get_bounded_snapshot(db, max_per_collection=max_per_collection, learning_summary=learning_summary or overview, overview=overview)
 
 
 @deferred_router.post("/backup/export", dependencies=[Depends(require_api_mutation)])

@@ -6327,6 +6327,59 @@
         }
       }
     },
+    "/api/v1/learning/revision-calendar": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Revision Calendar Endpoint",
+        "operationId": "revision_calendar_endpoint_api_v1_learning_revision_calendar_get",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "selected",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Selected"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionCalendar"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/learning/tracks": {
       "get": {
         "tags": [
@@ -6494,6 +6547,57 @@
               "type": "string",
               "format": "uuid",
               "title": "Track Id"
+            }
+          },
+          {
+            "name": "moduleId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Moduleid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "trackVersion",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trackversion"
             }
           },
           {
@@ -10581,6 +10685,73 @@
         }
       }
     },
+    "/api/v1/imports/batch": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import Batch Endpoint",
+        "operationId": "import_batch_endpoint_api_v1_imports_batch_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResourceBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoteBatch"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/imports/resources": {
       "post": {
         "tags": [
@@ -10855,6 +11026,16 @@
         "summary": "Get Workspace Snapshot Endpoint",
         "operationId": "get_workspace_snapshot_endpoint_api_v1_workspace_snapshot_get",
         "parameters": [
+          {
+            "name": "overview",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overview"
+            }
+          },
           {
             "name": "learningSummary",
             "in": "query",
@@ -12242,8 +12423,120 @@
         ],
         "title": "BackupDiagnosticsResponse"
       },
+      "BatchResult": {
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "title": "Imported"
+          },
+          "skippedDuplicates": {
+            "type": "integer",
+            "title": "Skippedduplicates"
+          },
+          "skippedIndexes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skippedindexes"
+          },
+          "createdIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Createdids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "imported",
+          "skippedDuplicates",
+          "skippedIndexes",
+          "createdIds"
+        ],
+        "title": "BatchResult"
+      },
       "BoundedSnapshotResponse": {
         "properties": {
+          "overviewNoteCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overviewnotecount"
+          },
+          "overviewInboxCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overviewinboxcount"
+          },
+          "overviewTrashCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overviewtrashcount"
+          },
+          "overviewResourceCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overviewresourcecount"
+          },
+          "collectionSizes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collectionsizes"
+          },
+          "overviewDueCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overviewduecount"
+          },
+          "recentTopics": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Recenttopics"
+          },
           "schemaVersion": {
             "type": "integer",
             "title": "Schemaversion"
@@ -17881,6 +18174,31 @@
         "type": "object",
         "title": "MilestoneUpdate"
       },
+      "NoteBatch": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "notes",
+            "title": "Kind"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteCreate"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "items"
+        ],
+        "title": "NoteBatch"
+      },
       "NoteCreate": {
         "properties": {
           "title": {
@@ -21063,6 +21381,31 @@
         ],
         "title": "RelationRead"
       },
+      "ResourceBatch": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resources",
+            "title": "Kind"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceCreate"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "items"
+        ],
+        "title": "ResourceBatch"
+      },
       "ResourceBulkRequest": {
         "properties": {
           "ids": {
@@ -22681,6 +23024,62 @@
           "nextRevisionDate"
         ],
         "title": "RevisionAttemptResponse"
+      },
+      "RevisionCalendar": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "selected": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionPreview"
+            },
+            "type": "array",
+            "title": "Selected"
+          },
+          "upcoming": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionPreview"
+            },
+            "type": "array",
+            "title": "Upcoming"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "selected",
+          "upcoming"
+        ],
+        "title": "RevisionCalendar"
+      },
+      "RevisionPreview": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "date"
+        ],
+        "title": "RevisionPreview"
       },
       "RevisionQueueItemRead": {
         "properties": {

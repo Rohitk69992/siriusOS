@@ -142,7 +142,7 @@ def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
 
 
 def publish_checked(engine, store, path, expected_snapshot, expected_origin, approval,
-                    validate_connection, review):
+                    validate_connection, review, *, issue_receipt=None, verified_hash=None):
     """Shared publication. Callers hold the coordinator lock and supply their own target policy."""
     documents = read_verified_archive(path)
     manifest = documents["manifest.json"]
@@ -165,8 +165,17 @@ def publish_checked(engine, store, path, expected_snapshot, expected_origin, app
             conn.execute(ledger.insert().values(id=run_id, source_format="zip_backup", notes="preparing"))
         else:
             require(state == "preparing", "unexpected import state")
-    with ZipFile(path) as archive:
-        objects = prepare_objects(archive, documents, store, create_session_factory(engine))
+    with path.open("rb") as source:
+        def check_source():
+            if verified_hash is not None:
+                source.seek(0)
+                require(hashlib.file_digest(source, "sha256").hexdigest() == verified_hash,
+                        "approved archive changed")
+
+        check_source()
+        with ZipFile(source) as archive:
+            objects = prepare_objects(archive, documents, store, create_session_factory(engine))
+        check_source()
     with engine.begin() as conn:
         validate_connection(conn)
         conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('siriusos:migration'))"))
@@ -182,6 +191,10 @@ def publish_checked(engine, store, path, expected_snapshot, expected_origin, app
         reconcile(conn, documents, store)
         count = sum(manifest["recordCounts"].values())
         conn.execute(ledger.update().where(ledger.c.id == run_id).values(notes=fingerprint(conn, store), imported_count=count))
+        # A failed receipt must roll back every workspace row and the
+        # completed marker. The test rehearsal never receives authority.
+        if issue_receipt is not None:
+            conn.execute(ledger.update().where(ledger.c.id == run_id).values(source_name=issue_receipt(conn)))
     return "imported"
 
 

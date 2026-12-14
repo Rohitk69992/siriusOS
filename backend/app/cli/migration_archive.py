@@ -16,6 +16,7 @@ learningSessions goals calendarEvents focusSessions databases activities savedVi
 STRUCTURED = {"workspace.json", "preferences.json", "blobs.json", "meta.json", "undefined.json"}
 OBJECT = re.compile(r"objects/[0-9a-f]{64}")
 MIB = 1024 * 1024
+MAX_ARCHIVE_BYTES = 680 * MIB
 
 
 class ArchiveError(ValueError):
@@ -34,7 +35,7 @@ def unique_object(pairs):
 
 
 def read_verified_archive(path: Path):
-    require(path.is_file() and path.stat().st_size <= 240 * MIB, "archive size")
+    require(path.is_file() and path.stat().st_size <= MAX_ARCHIVE_BYTES, "archive size")
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         names = set(archive.namelist())
@@ -52,7 +53,7 @@ def read_verified_archive(path: Path):
             limit = (128 if binary else 32) * MIB
             require(info.file_size <= limit, "entry limit exceeded")
             total += info.file_size
-            require(total <= 230 * MIB, "expanded archive limit exceeded")
+            require(total <= 672 * MIB, "expanded archive limit exceeded")
             digest = hashlib.sha256()
             body = bytearray()
             with archive.open(info) as stream:
@@ -120,11 +121,16 @@ def read_verified_archive(path: Path):
             require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids)), "invalid entity identity")
         files = {}
         referenced = set()
-        for entry in documents["blobs.json"]:
+        inventory = documents["blobs.json"]
+        require(isinstance(inventory, list) and len(inventory) <= 4096, "file count limit")
+        logical_bytes = 0
+        for entry in inventory:
             name = entry["archivePath"]
             require(entry["id"] not in files and name in names and OBJECT.fullmatch(name), "invalid file mapping")
             require(entry["sha256"] == hashes[name] and entry["sizeBytes"] == archive.getinfo(name).file_size,
                     "file metadata mismatch")
+            logical_bytes += archive.getinfo(name).file_size
+            require(logical_bytes <= 512 * MIB, "logical byte limit")
             files[entry["id"]] = entry
             referenced.add(name)
         require(referenced == {n for n in names if OBJECT.fullmatch(n)}, "unmapped object")

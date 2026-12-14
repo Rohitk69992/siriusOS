@@ -75,9 +75,10 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const widthPx = mobile ? 248 : compact ? 56 : (dragWidth ?? prefs?.sidebarWidth ?? 236);
   const collapsedGroups = prefs?.collapsedSidebarGroups ?? {};
 
-  const inboxCount =
+  const counts = snapshot as {overviewInboxCount?:number;overviewTrashCount?:number} | undefined;
+  const inboxCount = counts?.overviewInboxCount ??
     snapshot?.inbox.filter((i) => !i.deletedAt && i.status === 'unprocessed').length ?? 0;
-  const trashCount =
+  const trashCount = counts?.overviewTrashCount ??
     (snapshot?.resources.filter((x) => x.deletedAt).length ?? 0) +
     (snapshot?.notes.filter((x) => x.deletedAt).length ?? 0) +
     (snapshot?.tasks.filter((x) => x.deletedAt).length ?? 0) +

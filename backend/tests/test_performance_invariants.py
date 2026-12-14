@@ -77,7 +77,7 @@ def test_large_learning_outline_and_pages(clean_test_db, app_engine, app_session
         seed(conn, 10)
         module = conn.execute(select(Base.metadata.tables["learning_modules"])).first()
     start = 10
-    for size in (2500, 5000):
+    for size in (99, 2500, 5000):
         with app_engine.begin() as conn:
             conn.execute(Base.metadata.tables["workspace_entities"].insert(), [
                 dict(id=uid(6, i), entity_type="learning_topic") for i in range(start, size)
@@ -103,6 +103,12 @@ def test_large_learning_outline_and_pages(clean_test_db, app_engine, app_session
             assert full.model_dump(exclude={"modules"}) == outline.model_dump(exclude={"modules"})
             assert all(not m.topics for m in outline.modules)
             assert summary_size < full_size / 10
+            page, count = list_track_topics(db, module.track_id, 25, 0, module_id=module.id,
+                                             version=outline.version)
+            assert len(page) == 25 and count == size + 1
+            selected, count = list_track_topics(db, module.track_id, 25, 0,
+                                                 search=f"Topic {size-1}", version=outline.version)
+            assert count == 1 and selected[0].id == uid(6, size-1)
             ids = []
             for offset in range(0, size + 1, 100):
                 page, total = list_track_topics(db, module.track_id, 100, offset)

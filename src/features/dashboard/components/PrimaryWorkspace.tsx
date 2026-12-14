@@ -164,12 +164,18 @@ export function PrimaryWorkspace({
     ),
   );
 
-  const inboxCount = snapshot.inbox.filter(
+  const inboxCount = (snapshot as {overviewInboxCount?:number}).overviewInboxCount ?? snapshot.inbox.filter(
     (i) => !i.deletedAt && i.status === 'unprocessed',
   ).length;
-  const vaultCount = snapshot.resources.filter((r) => !r.deletedAt).length;
-  const notesCount = snapshot.notes.filter((n) => !n.deletedAt).length;
-  const dueRevisionCount = dueRevisions.filter((r) => compareDateKeys(r.date, todayKey) <= 0).length;
+  const overview = snapshot as WorkspaceSnapshot & {
+    overviewResourceCount?: number;
+    overviewNoteCount?: number;
+    overviewDueCount?: number;
+    recentTopics?: {id:string; title:string; trackId:string; competencyLevel:number; stamp:string}[];
+  };
+  const vaultCount = overview.overviewResourceCount ?? snapshot.resources.filter(r => !r.deletedAt).length;
+  const notesCount = overview.overviewNoteCount ?? snapshot.notes.filter((n) => !n.deletedAt).length;
+  const dueRevisionCount = overview.overviewDueCount ?? dueRevisions.filter((r) => compareDateKeys(r.date, todayKey) <= 0).length;
 
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,6 +233,16 @@ export function PrimaryWorkspace({
       trailingLabel: `p.${att.lastReadPage ?? 1}`,
       sortTime: att.lastOpenedAt ?? att.updatedAt,
       icon: <BookOpen className="w-4 h-4 text-[var(--status-info)] shrink-0" />,
+    });
+  }
+  for (const topic of overview.recentTopics ?? []) {
+    const track = activeTracks.find(t => t.id === topic.trackId);
+    if (track) continueEntries.push({
+      key: 'topic-' + topic.id, label: topic.title,
+      route: '/learning?track=' + track.id + '&topic=' + topic.id,
+      typeLabel: track.name, trailingLabel: 'L' + topic.competencyLevel,
+      sortTime: topic.stamp,
+      icon: <GraduationCap className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />,
     });
   }
   for (const tr of activeTracks) {
@@ -656,7 +672,7 @@ export function PrimaryWorkspace({
                   <div className="space-y-1.5">
                     <div className="text-[13px] text-[var(--text-secondary)]">Learning Tracks</div>
                     {activeTracks.slice(0, 2).map((tr) => {
-                      const tp = calculateTrackProgress(tr);
+                      const tp = overview.overviewNoteCount != null ? tr as typeof tr & ReturnType<typeof calculateTrackProgress> : calculateTrackProgress(tr);
                       return (
                         <Link key={tr.id} to="/learning" className="block space-y-1 group">
                           <div className="flex items-center justify-between text-[12.5px]">

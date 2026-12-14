@@ -113,7 +113,11 @@ export function ResourceModal({
     setError(null);
 
     if (mode === 'bulk' && !editing) {
-      const rows = parseUrlListImport(bulkUrlsText, snapshot?.resources ?? []);
+      const rows = parseUrlListImport(bulkUrlsText, serverMode ? [] : snapshot?.resources ?? []);
+      if (serverMode && rows.some(row => row.error)) {
+        setError('Correct the invalid URLs before importing. Nothing was sent.');
+        return;
+      }
       const validRows = rows.filter((r) => !r.error && !r.duplicateOfExistingId);
       if (validRows.length === 0) {
         setError('No new valid URLs detected in bulk input.');

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { serverSnapshot } from '@/services/serverWorkspace';
 import { serverMode, workspaceService } from '@/services/workspace';
@@ -11,13 +12,15 @@ export const QUERY_KEYS = {
 };
 
 export function useWorkspaceSnapshot() {
-  const client = useQueryClient();
+  const { pathname } = useLocation();
+  const scope = pathname.replace(/\/$/, '').replace(/^(\/knowledge\/(?:notes|vault)|\/execution\/projects)\/.+$/, '$1/detail') || '/';
   const unlocked = useAuthStore(s => s.unlocked);
   return useQuery({
     enabled: !serverMode || unlocked,
     retry: serverMode ? false : 1,
-    queryKey: QUERY_KEYS.snapshot,
-    queryFn: ({signal}) => serverMode ? serverSnapshot(signal, tracks => client.setQueryData(['trackOutline'], tracks)) : workspaceService.getSnapshot(),
+    queryKey: serverMode ? [...QUERY_KEYS.snapshot, scope] : QUERY_KEYS.snapshot,
+    gcTime: serverMode ? 0 : undefined,
+    queryFn: ({signal}) => serverMode ? serverSnapshot(signal, scope) : workspaceService.getSnapshot(),
     staleTime: 30_000,
   });
 }
@@ -50,11 +53,13 @@ export function useWorkspaceMutation<TArgs, TResult>(
       return mutationFn(args);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.snapshot });
-      if (serverMode) await queryClient.invalidateQueries({ queryKey: ['server'] });
-      if (options?.invalidatePreferences) {
-        await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.preferences });
-      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.snapshot }),
+        ...(serverMode ? [queryClient.invalidateQueries({ queryKey: ['server'] })] : []),
+        ...(options?.invalidatePreferences
+          ? [queryClient.invalidateQueries({ queryKey: QUERY_KEYS.preferences })]
+          : []),
+      ]);
       setSaveIndicator('saved');
       if (options?.successToast) {
         pushToast({ title: options.successToast, variant: 'success' });

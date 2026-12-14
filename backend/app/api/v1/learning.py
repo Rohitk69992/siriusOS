@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import JSONResponse
@@ -22,6 +23,7 @@ from app.database.session import transaction_scope
 from app.domains import learning_service
 from app.schemas.common import HardDeleteResponse, PaginatedResponse
 from app.schemas.learning_databases import (
+    RevisionCalendar,
     LearningActivityInput,
     LearningActivityRead,
     LearningActivityUpdate,
@@ -42,6 +44,15 @@ from app.schemas.learning_databases import (
 )
 
 router = APIRouter(prefix="/learning", tags=["learning"], route_class=PreBodyGuardedRoute)
+
+
+@router.get("/revision-calendar", response_model=RevisionCalendar)
+def revision_calendar_endpoint(
+    start: date, selected: date,
+    session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
+) -> RevisionCalendar:
+    with transaction_scope(session_factory) as db:
+        return learning_service.revision_calendar(db, start, selected)
 
 
 @router.get("/tracks", response_model=PaginatedResponse[LearningTrackRead], response_model_by_alias=True)
@@ -74,11 +85,15 @@ def list_learning_tracks_endpoint(
 @router.get("/tracks/{track_id}/topics", response_model=PaginatedResponse[LearningTopicRead])
 def list_track_topics_endpoint(
     track_id: uuid.UUID,
+    module_id: uuid.UUID | None = Query(None, alias="moduleId"),
+    search: str | None = Query(None, max_length=200),
+    version: int | None = Query(None, ge=1, alias="trackVersion"),
     page: PaginationParams = Depends(get_pagination_params),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> PaginatedResponse[LearningTopicRead]:
     with transaction_scope(session_factory) as db:
-        items, total = learning_service.list_track_topics(db, track_id, page.limit, page.offset)
+        items, total = learning_service.list_track_topics(
+            db, track_id, page.limit, page.offset, module_id=module_id, search=search, version=version)
     return PaginatedResponse[LearningTopicRead](
         items=items, total=total, limit=page.limit, offset=page.offset,
         has_more=page.offset + len(items) < total,

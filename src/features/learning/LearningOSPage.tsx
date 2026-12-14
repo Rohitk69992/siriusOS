@@ -17,15 +17,23 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/workspace';
+import { useQuery } from '@tanstack/react-query';
+import { request } from '@/services/workspaceApi';
+import type { LearningTopic } from '@/types/domain';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { CompetencyLevel, LearningTrack } from '@/types/domain';
 import { formatTimestamp, getTodayDateKey } from '@/utils/dates';
 import { COMPETENCY_LABELS, calculateTrackProgress } from '@/utils/progress';
 import { generateId } from '@/utils/uuid';
 
+type Topic = LearningTopic & {version: number};
+type Outline = LearningTrack & ReturnType<typeof calculateTrackProgress> & {version: number};
+const pageSize = 25;
+const progress = (track: LearningTrack) => serverMode ? track as Outline : calculateTrackProgress(track);
+
 export function LearningOSPage() {
-  const { data: snapshot } = useWorkspaceSnapshot();
+  const { data: snapshot, refetch } = useWorkspaceSnapshot();
   const { data: prefs } = useWorkspacePreferences();
   const pushToast = useUIStore((s) => s.pushToast);
 
@@ -64,14 +72,48 @@ export function LearningOSPage() {
       workspaceService.createLearningSession(p),
   );
 
-  if (!snapshot) return null;
-
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
-  const tracks = snapshot.learningTracks.filter((t) => !t.deletedAt && !t.archivedAt);
-  const topicId = params.get('topic');
-  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ??
-    (topicId ? tracks.find(t=>t.modules.some(m=>m.topics.some(topic=>topic.id===topicId))) : undefined) ?? tracks[0];
+  const tracks = (snapshot?.learningTracks ?? []).filter(t => !t.deletedAt && !t.archivedAt);
+  const [moduleId, setModuleId] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState('');
+  const [followLink, setFollowLink] = useState(true);
+  const topicId = followLink ? params.get('topic') : null;
+  const linked = useQuery({
+    queryKey: ['server', 'topic', topicId],
+    enabled: serverMode && !!topicId, gcTime: 0, retry: false,
+    queryFn: ({signal}) => request<Topic>('learning/topics/' + encodeURIComponent(topicId!), {signal}),
+  });
+  const outline = tracks.find(t => t.id === (linked.data?.trackId ?? selectedTrackId)) ??
+    (topicId ? tracks.find(t => t.modules.some(m => m.topics.some(topic => topic.id === topicId))) : undefined) ?? tracks[0];
+  const version = (outline as Outline | undefined)?.version;
+  const selected = moduleId || outline?.modules[0]?.id;
+  const filter: Record<string,string> = search.trim() ? {search: search.trim()} : {moduleId: selected ?? ''};
+  const page = useQuery({
+    queryKey: ['server', 'topics', outline?.id, version, filter, offset],
+    enabled: serverMode && !!selected && !topicId,
+    retry: false, gcTime: 0,
+    queryFn: ({signal}) => {
+      const query = new URLSearchParams({...filter, limit:String(pageSize), offset:String(offset), trackVersion:String(version)});
+      return request<{items:Topic[]; total:number}>('learning/tracks/' + outline!.id + '/topics?' + query, {signal});
+    },
+  });
+  const visible = topicId ? (linked.data ? [linked.data] : []) : page.data?.items ?? [];
+  const activeTrack = !serverMode || !outline ? outline : {
+    ...outline, modules: outline.modules.map(m => ({...m, topics: visible.filter(t => t.moduleId === m.id)})),
+  };
+  function browse(module = '', term = '') {
+    setFollowLink(false);
+    setModuleId(module);
+    setSearch(term);
+    setOffset(0);
+  }
+  const change = useWorkspaceMutation(({path, body, version, create}: {
+    path:string; body:object; version?:number; create?:boolean;
+  }) => request('learning/' + path, {method:create ? 'POST' : 'PATCH', version, body}));
+
+  if (!snapshot) return null;
 
   const handleCreateTrack = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,6 +137,7 @@ export function LearningOSPage() {
       noteIds: [],
       favorite: false,
     });
+    browse();
     setSelectedTrackId(created.id);
     setNewTrackName('');
     setNewTrackDesc('');
@@ -105,6 +148,11 @@ export function LearningOSPage() {
 
   const addModule = () => {
     if (!activeTrack || !newModuleTitle.trim()) return;
+    if (serverMode) {
+      change.mutate({path:'tracks/' + activeTrack.id + '/modules', create:true, version,
+        body:{title:newModuleTitle.trim()}}, {onSuccess:() => setNewModuleTitle('')});
+      return;
+    }
     updateTrack.mutate({
       id: activeTrack.id,
       patch: {
@@ -127,6 +175,12 @@ export function LearningOSPage() {
     if (!activeTrack) return;
     const title = (topicInputs[moduleId] ?? '').trim();
     if (!title) return;
+    if (serverMode) {
+      change.mutate({path:'tracks/' + activeTrack.id + '/modules/' + moduleId + '/topics', create:true,
+        body:{title, nextRevisionDate:getTodayDateKey(tz), revisionIntervalDays:prefs?.revisionIntervalsDays[0] ?? 1}},
+        {onSuccess:() => { browse(moduleId); setTopicInputs(prev => ({...prev, [moduleId]:''})); }});
+      return;
+    }
     updateTrack.mutate({
       id: activeTrack.id,
       patch: {
@@ -167,6 +221,14 @@ export function LearningOSPage() {
     patch: Partial<LearningTrack['modules'][number]['topics'][number]>,
   ) => {
     if (!activeTrack) return;
+    if (serverMode) {
+      const topic = visible.find(t => t.id === topicId);
+      if (!topic) return;
+      const activity = patch.activities?.find(a => topic.activities.some(old => old.id === a.id && old.completed !== a.completed));
+      change.mutate({path:'topics/' + topicId + (activity ? '/activities/' + activity.id : ''),
+        version:topic.version, body:activity ? {completed:activity.completed} : patch});
+      return;
+    }
     updateTrack.mutate({
       id: activeTrack.id,
       patch: {
@@ -222,20 +284,20 @@ export function LearningOSPage() {
       {tracks.length > 0 && (
         <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2.5">
           {tracks.map((tr) => {
-            const tp = calculateTrackProgress(tr);
+            const tp = progress(tr);
             const active = activeTrack?.id === tr.id;
             return (
               <button
                 key={tr.id}
                 type="button"
-                onClick={() => setSelectedTrackId(tr.id)}
+                onClick={() => { browse(); setSelectedTrackId(tr.id); }}
                 className={`rounded-[6px] px-3 py-1.5 text-left text-xs cursor-pointer transition-colors ${
                   active
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span>{tr.name}</span>
+                <span>{tr.name}{serverMode && ' · ' + tp.completedTopics + ' / ' + tp.totalTopics + ' topics complete'}</span>
                 <span className="ml-2 font-mono text-[10.5px] text-[var(--text-muted)]">
                   {tp.completionPct}% · L{tp.averageCompetency}
                 </span>
@@ -288,7 +350,7 @@ export function LearningOSPage() {
             </div>
 
             {(() => {
-              const tp = calculateTrackProgress(activeTrack);
+              const tp = progress(activeTrack);
               return (
                 <div className="flex flex-wrap items-center gap-x-8 gap-y-2 border-y border-[var(--border-subtle)] py-3">
                   <InlineMetric
@@ -308,6 +370,19 @@ export function LearningOSPage() {
             })()}
           </div>
 
+          {serverMode && <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Input aria-label="Search track topics" placeholder="Search all modules" maxLength={200}
+              value={search} onChange={e => browse('', e.target.value)} />
+            {(page.isError || linked.isError) && <p role="alert">Topics unavailable or changed.
+              <button onClick={async () => { await refetch(); await (topicId ? linked : page).refetch(); }}>Refresh</button>
+            </p>}
+            {topicId ? <Button onClick={() => browse(linked.data?.moduleId)}>Back to module</Button> :
+              page.data && <>
+                <Button disabled={!offset} onClick={() => setOffset(offset-pageSize)}>Previous topics</Button>
+                <span>{page.data.total ? offset+1 : 0}–{offset+visible.length} of {page.data.total}</span>
+                <Button disabled={offset+pageSize >= page.data.total} onClick={() => setOffset(offset+pageSize)}>Next topics</Button>
+              </>}
+          </div>}
           {/* Flat Outline Modules & Topics */}
           <div className="space-y-6">
             {activeTrack.modules.map((mod) => (
@@ -320,7 +395,8 @@ export function LearningOSPage() {
                     )}
                   </div>
                   <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {mod.topics.length} topics
+                    {serverMode ? <Button size="xs" onClick={() => browse(mod.id)}>View topics in {mod.title}</Button>
+                      : mod.topics.length + ' topics'}
                   </span>
                 </div>
 

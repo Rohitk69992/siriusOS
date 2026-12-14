@@ -53,3 +53,43 @@ The pool retained five steady connections, up to five overflow and a 30-second c
 The largest latency improvements coincide with reduced materialization. For some routes the query count increased because an inexpensive count or ID selection now precedes page hydration. Smaller reads and searches were slower in this paired run. Rare search rose 8.33 ms in the median. Both search p95s remained below 37 ms. These are single pairs on a shared desktop. They cannot distinguish runtime variance from small implementation effects. Timings include the first byte through complete body reception. Serialization and pool waiting were not separately isolated. Output sizes matched on 23 routes. Dashboard varied from 8,661 to 8,658 bytes across reseeded runs. The structural tests verify totals and list bounds independently of payload length.
 
 Simple reads met the 100 ms p95 goal, ordinary paged reads met 150 ms, search met 250 ms and dashboard, graph and typed filtering met 300 ms. The learning track list exceeded the ordinary page budget at 264.8 ms. Its single nested track included 2,501 topics and the response was 1,155,098 bytes. The double-volume median reached 352.62 ms. A separate summary projection or explicit child paging would require a client contract decision. No fields were removed to meet the target. The five-sample larger run is a capacity probe only. No p99 is inferred.
+
+
+## Phase 2.8 architectural closure measurements
+
+Measured on December 14, 2026 on Windows 11 against the isolated `siriusos_test` PostgreSQL 18 cluster (`127.0.0.1:5436`), loopback Uvicorn (`8417`), and Vite (`4175`) with Chromium (`Playwright`).
+
+### Route-scoped overview vs full hydration (`RUN_WORKSPACE_SCALE=1`)
+
+Fixture: `1,003` notes, `1,002` resources, `2,502` learning topics, `1` custom database (`tests/e2e/workspace-server.spec.ts`).
+
+| Probe | API requests | Decoded response bytes | Wall time ms | Sampled JS heap bytes | Loaded notes / DBs / topics |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `serverSnapshot` (`full`) | 1,074 | 5,844,905 | 8,525 | 20,249,364 | 1,003 / 1 / 2,502 |
+| `serverSnapshot` (`overview` `/`) | 1 | 30,993 | 60 | 16,688,368 | 12 / 0 / 0 |
+| Dashboard route reads | 8 | 64,665 | 1,144 | — | `0` topic pages |
+| Learning route reads | 6 | 31,564 | — | — | `1` topic page (`25` items) |
+
+Navigation across three cycles between Notes page 2 (`Scale note 999`) and Knowledge Vault page 2 without full page reload:
+- Cycle 0: Notes `1,252 ms`, Vault `1,134 ms`, retained heap `24,207,368` B.
+- Cycle 1: Notes `661 ms`, Vault `553 ms`, retained heap `23,214,960` B.
+- Cycle 2: Notes `596 ms`, Vault `509 ms`, retained heap `23,556,936` B (baseline `15,485,060` B -> end `23,556,836` B).
+
+### Learning service outline vs full hydration (`test_large_learning_outline_and_pages`)
+
+| Topics | Full median ms | Full JSON bytes | Outline median ms | Outline JSON bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 12.8 | 44,238 | 5.0 | 533 |
+| 2,501 | 395.9 | 1,084,173 | 5.3 | 536 |
+| 5,001 | 414.8 | 2,167,924 | 6.5 | 537 |
+
+### 256 MiB migration archive & replacement recovery
+
+- Standalone Chromium export (`RUN_MIGRATION_256=1 node tests/migration-source.mjs`, `8` distinct synthetic PDFs): `268,442,448` unique/logical bytes, `268,455,898`-byte `ZIP_STORED` archive, `1,491 ms` export duration, `169,259,929 B` initial -> `270,074,361 B` peak sampled JS heap (native Blob/browser memory excluded).
+- Earlier 48 MiB (`50,332,521` unique bytes) trade-off comparison: baseline `575 ms` (`556.8 MB` sampled heap peak) vs `Blob`-handle revision `886 ms` (`555.2 MB` sampled heap peak).
+- Consolidated `test_reviewed_publication` (`RUN_AUTHORITY_256=1`): `hash 0.193s`, `validate 0.345s`, `validation_heap 2,165,830 B` (`tracemalloc` peak), `publication 7.332s`, `review 4.632s`, `reassign 2.801s`.
+
+### Storage concurrent probes and single-stream medians (`test_storage_restart`)
+
+- Concurrent `48 MiB` (`50,332,178` B) PDF uploads: Uvicorn RSS `122,355,712` -> `176,283,648` bytes, staging peak `100,664,356` bytes, uploads `1,144.7 ms` & `1,035.4 ms`, `65` health probes (`max 155.5 ms`), `6` steady/max app DB connections, `109.7%` CPU across cores.
+- `8 MiB` (`8,388,608` B) file medians (`5` warm samples): hash `4.29 ms`, upload `142.42 ms`, metadata `6.58 ms`, TTFB `13.77 ms`, full verified download `32.63 ms`, `4 KiB` range `15.22 ms`, duplicate upload `128.80 ms`.

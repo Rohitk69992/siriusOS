@@ -1,3 +1,4 @@
+import { blobToArrayBuffer } from '../../utils/hash';
 import { describe, expect, it } from 'vitest';
 import { extractMigrationSource } from '../migrationSource';
 import { getSiriusDb, writeBlobRecord } from '../db';
@@ -23,7 +24,7 @@ describe('isolated migration source', () => {
       mimeType: 'text/plain', updatedAt: '2000-01-01' });
     const source = await extractMigrationSource(location.origin);
     expect(source.snapshot).toEqual(snapshot);
-    expect(Array.from(new Uint8Array(source.blobs[0].data))).toEqual([97, 98, 99]);
+    expect(Array.from(new Uint8Array(await blobToArrayBuffer(source.blobs[0].data)))).toEqual([97, 98, 99]);
     expect(await db.get('workspace', 'snapshot')).toEqual(snapshot);
   });
 });

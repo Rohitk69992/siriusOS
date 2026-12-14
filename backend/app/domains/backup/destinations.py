@@ -306,6 +306,7 @@ def open_validated_destination(
     cfg: Any = None,
     min_free_bytes: int = 0,
     allow_cloud_sync: bool = False,
+    read_only: bool = False,
 ) -> ValidatedDestination:
     """Validate an existing initialized backup destination without auto-creating missing external drives."""
     forbidden = _forbidden_roots_from_cfg(cfg) if cfg is not None else ()
@@ -366,7 +367,8 @@ def open_validated_destination(
     subdirs: dict[str, Path] = {}
     for sub in ("backups", "staging", "quarantine", "catalog", "runtime"):
         sp = root / sub
-        sp.mkdir(mode=0o700, exist_ok=True)
+        if not read_only:
+            sp.mkdir(mode=0o700, exist_ok=True)
         try:
             sp_st = safe_component(sp)
         except (Unavailable, OSError) as exc:
@@ -377,18 +379,19 @@ def open_validated_destination(
             raise BackupDestinationError("Backup staging directory must share filesystem device with backups.")
         subdirs[sub] = sp
 
-    # Verify writability using an exclusive temporary file
-    probe_path = subdirs["runtime"] / f".write-probe-{secrets.token_hex(6)}.tmp"
-    try:
-        fd = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(fd)
-    except OSError as exc:
-        raise BackupDestinationError(f"{expected_role.title()} backup destination is not writable.") from exc
-    finally:
+    if not read_only:
+        # Verify writability using an exclusive temporary file
+        probe_path = subdirs["runtime"] / f".write-probe-{secrets.token_hex(6)}.tmp"
         try:
-            probe_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+            fd = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+        except OSError as exc:
+            raise BackupDestinationError(f"{expected_role.title()} backup destination is not writable.") from exc
+        finally:
+            try:
+                probe_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     usage = shutil.disk_usage(root)
     if int(usage.free) < min_free_bytes:

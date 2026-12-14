@@ -49,8 +49,25 @@ All paths below use /api/v1. Reads also use the workspace snapshot unless indica
 | Trash | trash, trash/{type}/{id}, restore and empty operations | Server versions used on restore. File cleanup requires separate confirmation. |
 | Storage and backups | attachments/storage, backup/status | Read-only diagnostics. Backup creation, recovery, retention and import approval stay outside the UI. |
 
-## Consistency and limits
 
-The shared client supplies CSRF on mutations, If-Match for versioned writes, operation keys on selected creates and request cancellation on session changes. The provider serializes writes and reconciles mutation results into an in-memory snapshot. A stale version stops queued writes for that entity until reload. Save errors and network ambiguity require checking the server before retry. A network failure permits one immediate replay for a keyed operation with the original body, session and key. A new manual submission generates a new key. There is no durable offline write queue. Bulk imports issue individual calls and can partially succeed.
+## Route-specific reads
 
-A snapshot asks for up to 200 entries per collection. Truncated collections expand through list endpoints. Large notes and database lists still need detail reads. Learning outlines retain module order, prerequisites and totals. The application displays the outline while 100-topic pages load, verifies cardinality, unique topic IDs and module ownership, then enables editing. Page order is module ID, sort order and topic ID within the track. The existing full track response remains the default API behavior. Cross-page reads do not share a database snapshot. The client still assembles all topics for existing cross-module selectors. This limits startup and memory scalability.
+Server queries use route scope and discard inactive snapshots immediately. The shell requests an overview with a 40-row collection window, aggregate counts, recent and pinned candidates and track outlines. Selectors can expand collections and tags. A 42-day revision aggregate supplies the calendar with bounded selected-day and upcoming previews. Dashboard totals come from server counts. A preview length cannot stand in for a total.
+
+| Surface | Read boundary |
+| --- | --- |
+| Notes | Search and page summaries in groups of 40. Fetch the selected body and backlinks separately. Wiki suggestions use a bounded search. |
+| Vault | Search, filters and counts run on the server. Fetch 40 rows per page and open individual details. Explicit exports traverse matching pages. |
+| Learning | Keep module order and aggregate progress in the outline. Read 25 topics for the active module or track-wide search. Deep links resolve an individual topic. Check the track version and patch individual entities. |
+| Databases | List summaries with row counts. Read 40 records for the selected database. Diff visible records only. A schema edit can return a full database. |
+| Compatibility views | Dashboard expands tasks, projects, attachment metadata, events, goals, focus sessions and tracks as needed. Today, revision, skills, tasks, calendar, focus and project detail can still assemble entire topic sets. Project detail can load all notes. Storage and import/export duplicate detection expands resources. |
+
+See dependencies and topicConsumers in src/services/serverWorkspace.ts for exact scope. The full export path retains 200-row snapshot windows with follow-up reads. The client limits parallel requests to six, invalidates after mutations and cancels on session changes. Multi-request reads can span commits. The page walker rejects changed totals or repeated identities. These checks cannot detect every equal-size change. Memory still scales with selector inputs and explicitly exported data.
+
+## Writes and disconnection
+
+The server provider serializes writes. Origin, CSRF and version checks remain mandatory where applicable. Notes retain drafts in memory on failed saves. Session expiry allows the same owner five minutes to recover text without automatic resubmission. Explicit logout clears drafts. Compare the current server record before discarding a stale draft. Copy wanted edits before reloading a conflicted view and reapply them to the current version. There is no automatic merge.
+
+POST imports/batch accepts one kind and 1–100 items. Validation, inserts and the replay receipt share one transaction. Duplicate resource URLs are skipped and identified by zero-based index. Identical batches share a content-derived key within the server retention window, including intentional identical note imports. A replay reports the original result. Split larger inputs explicitly. Each accepted batch commits independently.
+
+Keyed creates allow one immediate network replay. Matching uncertain JSON submissions reuse the key in memory for up to 55 minutes. Check server state before retrying an unkeyed action or leaving the session. Reload, tab loss and expiry can lose this protection. Do not assume an interrupted write failed. There is no durable offline queue or automatic IndexedDB fallback.

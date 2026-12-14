@@ -13,7 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import text
 
-from app.cli.migration_archive import read_verified_archive, require
+from app.cli.migration_archive import MAX_ARCHIVE_BYTES, read_verified_archive, require
 from app.cli.migration_rehearsal import (
     destination_digest, empty_destination, fingerprint, lock_workspace, publish_checked,
 )
@@ -65,6 +65,7 @@ def digest(value):
 
 
 def archive_hash(path):
+    require(path.is_file() and path.stat().st_size <= MAX_ARCHIVE_BYTES, "archive size")
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
 
@@ -139,7 +140,12 @@ def checked_run(conn, store, snapshot, mode):
     run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + snapshot)
     row = conn.execute(text("SELECT notes,source_name FROM workspace_import_logs WHERE id=:id"),
                        {"id": run_id}).one()
-    require(row.notes.startswith("completed/") and row.source_name == receipt(conn, store, snapshot, mode),
+    if mode == "server" and (row.source_name or "").startswith("server/recovered/"):
+        from app.cli.recovery_authority import replacement_receipt
+        expected = replacement_receipt(conn, store, snapshot)
+    else:
+        expected = receipt(conn, store, snapshot, mode)
+    require(row.notes.startswith("completed/") and row.source_name == expected,
             "authority not approved for this workspace")
     return row.notes
 
@@ -198,7 +204,9 @@ def run(args):
     store = Storage(cfg)
     for path in (store.objects, store.staging):
         private(path)
+    reviewed_hash = archive_hash(args.archive)
     docs = read_verified_archive(args.archive)
+    require(archive_hash(args.archive) == reviewed_hash, "archive changed during verification")
     manifest = docs["manifest.json"]
     require(manifest["databaseVersion"] == 2, "frozen archive required")
     require((args.snapshot, args.origin) == (manifest["snapshotId"], manifest["sourceOrigin"]), "source mismatch")
@@ -216,7 +224,9 @@ def run(args):
                 return
 
             def review(conn, documents, vault):
-                return plan(conn, documents, vault, args.archive, proof)
+                result = plan(conn, documents, vault, args.archive, proof)
+                require(archive_hash(args.archive) == reviewed_hash, "archive changed during review")
+                return result
             with engine.begin() as conn:
                 approval = review(conn, docs, store)
             print("Empty target. Records:", sum(manifest["recordCounts"].values()), "Files:", len(docs["blobs.json"]))
@@ -226,15 +236,12 @@ def run(args):
             require(sys.stdin.isatty() and sys.stdout.isatty(), "interactive approval required")
             require(input("Type IMPORT and the previously reviewed digest: ") == "IMPORT " + approval,
                     "approval mismatch")
-            publish_checked(engine, store, args.archive, args.snapshot, args.origin, approval,
-                            lambda c: validate_target(c, args.target), review)
-            with engine.begin() as conn:
-                validate_target(conn, args.target)
-                lock_workspace(conn)
-                reconcile(conn, docs, store)
-                run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + args.snapshot)
-                conn.execute(text("UPDATE workspace_import_logs SET source_name=:name WHERE id=:id"),
-                             {"name": receipt(conn, store, args.snapshot, "server-review"), "id": run_id})
+            publish_checked(
+                engine, store, args.archive, args.snapshot, args.origin, approval,
+                lambda c: validate_target(c, args.target), review,
+                verified_hash=reviewed_hash,
+                issue_receipt=lambda conn: receipt(conn, store, args.snapshot, "server-review"),
+            )
             print("Reconciliation passed. Activation remains locked.")
     finally:
         engine.dispose()

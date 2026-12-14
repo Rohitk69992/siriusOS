@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File scripts/local_integration.ps1 -Action r
 ## Owner preparation requires separate approval
 
 1. Record the exact browser profile and source origin, including scheme, host and port. An empty view on a different origin is a different workspace. Stop all other clients. In the original profile use Storage and Data to download a full recovery ZIP and a private migration ZIP. Keep independent copies and the displayed snapshot digest outside Git. The migration archive contains plaintext. Check the digest again immediately before freezing. Verify recovery in an empty profile as described in [migration operations](MIGRATION_OPERATIONS.md).
-2. Verify source compatibility with the offline archive reader below. It supports version 2 migration archives and historical workspace schemas 0 through 2. Export reads at most 128 MiB of logical blobs and 4,096 blob records. The reader bounds the archive at 240 MiB, expansion at 230 MiB and each structured entry at 32 MiB. Fewer than 4,096 large files can still exceed capacity. Stop on any failure. Never split a relational workspace into ad hoc partial imports.
+2. Verify compatibility with the offline reader. Archive v2 uses stored ZIP entries and supports workspace schemas 0–2. Limits are 4,096 binary records, 128 MiB per binary, 512 MiB logical binary data, 32 MiB per structured entry, 672 MiB expanded and 680 MiB for the offline CLI archive. The test HTTP rehearsal keeps its separate 240 MiB request ceiling. The vault also enforces its configured per-file limit (default 50 MiB), quota, staging and free-space reserve. Stop on failure. Never split relational data into partial imports.
 3. Establish private primary and secondary destinations, an external protected key file and a separately recoverable key copy. Follow the [backup and recovery procedure](BACKUP_OPERATIONS_AND_DR_RUNBOOK.md). A configured path or successful backup alone is insufficient. Verify the encrypted set, restore it into a newly provisioned disposable database and empty vault, inspect reconciliation and validate the existing owner login. Do not use a live database as a restore target.
 4. Inspect the genuine revision only under separate authorization. Before any upgrade, obtain a pinned pre_migration recovery point, restore it and rehearse the upgrade on a copy. Follow the [development upgrade procedure](FILE_STORAGE_OPERATIONS.md). Do not start the integrated app on an older schema. Never run automated tests against the personal database.
 5. Obtain explicit approval for the source freeze. Close all other tabs, wait for saves and navigate the authenticated tab to /migration-preparation.html at the exact original Vite origin. Enter the origin and reviewed fingerprint. Only after validating recoverability, use the displayed freeze confirmation. This commits a version-only IndexedDB upgrade, leaving both stores and their data intact. A previously open client blocks preparation. A version 1 client cannot reopen the frozen source. There is no in-place downgrade. Keep the final downloaded ZIP separate and verify its fingerprint and recovery again.
@@ -61,7 +61,7 @@ Compare the exact origin, snapshot, target database, schema, vault location, app
 & $py -m app.cli.personal_migration import @identity
 ```
 
-The import checks the review again, records a durable run, publishes verified objects, reconciles relational records and files before commit, then reconciles again from a new transaction. On interruption, keep writers stopped, preserve both backups, the original profile, vault and import log. Inspect preparing and completed states before any further action. Do not rerun over a partially prepared operational target. The rehearsal rollback command is restricted to the isolated database.
+The import checks the review again, records a durable run, publishes verified objects, reconciles relational records and files and records the review receipt in the same transaction before commit. On interruption, keep writers stopped, preserve both backups, the original profile, vault and import log. Inspect preparing and completed states before any further action. Do not rerun over a partially prepared operational target. The rehearsal rollback command is restricted to the isolated database.
 
 For readback set SIRIUSOS_WORKSPACE_MODE to server-review in both terminals and SIRIUSOS_APPROVED_SNAPSHOT to the reviewed digest of the source snapshot in the backend terminal. Keep the isolated proxy flag unset. Use the approved private environment. In the backend terminal start Uvicorn as shown below. In a separate repository-root terminal use the corresponding Vite command with the original loopback host and port. Preserve the original allowed origin.
 
@@ -84,3 +84,19 @@ Enter ACTIVATE followed by the reviewed cutover digest only when approved. Use s
 ## Recovery boundary
 
 Before activation, preserve the imported state and investigate any mismatch against the frozen source. Restoration of the original source must use a separate blank profile. After activation, stop writes and capture the latest available database and vault first. Restore into a clean alternate destination. Compare the recovered copy with all newer writes before any separately approved repair. Receipts bind the database and vault identities and cannot simply be copied to a replacement target. A changed identity needs a reviewed reassignment procedure. Never switch back automatically, delete browser data, downgrade a populated schema, overwrite a newer workspace or prune recovery copies during investigation.
+
+## Inventory before any personal operation
+
+The health command above checks service availability. For metadata inventory, from backend with the isolated test profile and private synthetic configuration use the following.
+
+~~~powershell
+$env:SIRIUSOS_ENVIRONMENT='test'
+$env:SIRIUSOS_USE_TEST_DB='1'
+& ./.venv/Scripts/python.exe -m app.cli.readiness --target test
+~~~
+
+Obtain separate permission even for genuine read-only inspection. Only then use a clean terminal with the existing development configuration, development environment, explicit SIRIUSOS_USE_TEST_DB=0 and --target development. Confirm the exact original browser profile, host, scheme and port. Use only the inventory control on /migration-preparation.html. Record schema and database versions, record totals and logical and unique bytes privately. Missing figures remain unknown. Never open a frozen profile with a writer.
+
+The CLI checks the loopback application identity in a read-only transaction, revision, owner presence, private path access, markers, key readability, free space and cached pinned restore verification. Missing or unverified evidence blocks progression. Cached status does not establish fresh recoverability. Budget for source copies, staging, vault, database, encrypted points and a separate restoration. Do not extrapolate from ZIP size alone.
+
+Obtain distinct approvals for source protection and freeze, destination preparation including any schema upgrade after a pinned verified pre_migration point, protected publication after preview and verified pre_personal_migration recovery, and activation after readback and a fresh matching export. Key creation, scheduling, retention and emergency reassignment require their own decisions. See [replacement recovery](MIGRATION_RECOVERY_AND_ROLLBACK.md).

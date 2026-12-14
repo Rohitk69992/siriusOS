@@ -25,12 +25,17 @@ export function CollectionsManager({
   const [parentId, setParentId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
-  const createCol = useWorkspaceMutation((p: Parameters<typeof workspaceService.createCollection>[0]) =>
-    workspaceService.createCollection(p),
-  );
+  const createCol = useWorkspaceMutation(async (p: Parameters<typeof workspaceService.createCollection>[0]) => {
+    const created = await workspaceService.createCollection(p);
+    setModalOpen(false);
+    return created;
+  });
   const updateCol = useWorkspaceMutation(
-    ({ id, patch }: { id: string; patch: Parameters<typeof workspaceService.updateCollection>[1] }) =>
-      workspaceService.updateCollection(id, patch),
+    async ({ id, patch }: { id: string; patch: Parameters<typeof workspaceService.updateCollection>[1] }) => {
+      const updated = await workspaceService.updateCollection(id, patch);
+      setModalOpen(false);
+      return updated;
+    },
   );
   const deleteCol = useWorkspaceMutation((id: string) =>
     workspaceService.softDeleteCollection(id),
@@ -43,8 +48,9 @@ export function CollectionsManager({
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
   const activeResources = snapshot.resources.filter((r) => !r.deletedAt && !r.archivedAt);
-  const countByCol = new Map<string, number>();
-  for (const r of activeResources) {
+  const sizes = (snapshot as {collectionSizes?: Record<string,number>}).collectionSizes;
+  const countByCol = new Map<string, number>(Object.entries(sizes ?? {}));
+  if (!sizes) for (const r of activeResources) {
     if (r.collectionId) {
       countByCol.set(r.collectionId, (countByCol.get(r.collectionId) ?? 0) + 1);
     }
@@ -193,7 +199,7 @@ export function CollectionsManager({
         >
           <span>All Resources</span>
           <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-            {activeResources.length}
+            {sizes ? Object.values(sizes).reduce((a,b) => a+b,0) : activeResources.length}
           </span>
         </button>
 
@@ -208,7 +214,7 @@ export function CollectionsManager({
         >
           <span>Unassigned</span>
           <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-            {activeResources.filter((r) => !r.collectionId).length}
+            {sizes ? sizes.unassigned ?? 0 : activeResources.filter((r) => !r.collectionId).length}
           </span>
         </button>
 

@@ -13,7 +13,9 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/workspace';
+import { useQuery } from '@tanstack/react-query';
+import { loadResource } from '@/services/serverWorkspace';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, ResourceStatus } from '@/types/domain';
 import { formatTimestamp } from '@/utils/dates';
@@ -25,7 +27,11 @@ export function ResourceDetailPage() {
   const { data: prefs } = useWorkspacePreferences();
   const pushToast = useUIStore((s) => s.pushToast);
 
-  const resource = snapshot?.resources.find((r) => r.id === resourceId && !r.deletedAt);
+  const detail = useQuery({
+    queryKey:['server','resource',resourceId],enabled:serverMode && !!resourceId,gcTime:0,retry:false,
+    queryFn:({signal}) => loadResource(resourceId!,signal),
+  });
+  const resource = serverMode ? detail.data : snapshot?.resources.find((r) => r.id === resourceId && !r.deletedAt);
 
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -63,7 +69,8 @@ export function ResourceDetailPage() {
     workspaceService.restoreEntity('resource', id),
   );
 
-  if (!snapshot) return null;
+  if (!snapshot || detail.isLoading) return null;
+  if (detail.isError) return <Button onClick={() => void detail.refetch()}>Retry resource</Button>;
 
   if (!resource) {
     return (

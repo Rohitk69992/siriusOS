@@ -6,6 +6,11 @@ import { PriorityBadge, ResourceStatusBadge, TaskStatusBadge } from '@/component
 import { Badge } from '@/components/ui/Badge';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useWorkspacePreferences, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { loadResource } from '@/services/serverWorkspace';
+import { request } from '@/services/workspaceApi';
+import type { Note } from '@/types/domain';
 import { useUIStore } from '@/stores/useUIStore';
 import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
 import { formatDateKey, formatTimestamp } from '@/utils/dates';
@@ -18,6 +23,17 @@ export function RightInspector() {
   const setInspectorOpen = useUIStore((s) => s.setInspectorOpen);
   const { data: snapshot } = useWorkspaceSnapshot();
   const { data: prefs } = useWorkspacePreferences();
+
+  const resourceId = serverMode && inspectorOpen && inspectedItem?.type === 'resource' ? inspectedItem.id : null;
+  const resource = useQuery({
+    queryKey:['server','resource',resourceId],enabled:!!resourceId,gcTime:0,retry:false,
+    queryFn:({signal}) => loadResource(resourceId!,signal),
+  });
+  const noteId = serverMode && inspectorOpen && inspectedItem?.type === 'note' ? inspectedItem.id : null;
+  const detail = useQuery({
+    queryKey:['server','inspected-note',noteId], enabled:!!noteId, retry:false, gcTime:0,
+    queryFn:({signal}) => request<Note>('notes/' + encodeURIComponent(noteId!), {signal}),
+  });
 
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
@@ -45,7 +61,8 @@ export function RightInspector() {
     const colsMap = new Map(snapshot.collections.map((c) => [c.id, c.name]));
 
     if (inspectedItem.type === 'resource') {
-      const r = snapshot.resources.find((x) => x.id === inspectedItem.id);
+      if (serverMode && resource.isLoading) return <p>Loading resource…</p>;
+      const r = serverMode ? resource.data : snapshot.resources.find((x) => x.id === inspectedItem.id);
       if (!r) return <p className="text-xs text-[var(--text-muted)]">Resource no longer available.</p>;
       return (
         <div className="space-y-4">
@@ -129,7 +146,8 @@ export function RightInspector() {
     }
 
     if (inspectedItem.type === 'note') {
-      const n = snapshot.notes.find((x) => x.id === inspectedItem.id);
+      if (serverMode && detail.isLoading) return <p>Loading note…</p>;
+      const n = serverMode ? detail.data : snapshot.notes.find((x) => x.id === inspectedItem.id);
       if (!n) return <p className="text-xs text-[var(--text-muted)]">Note not found.</p>;
       return (
         <div className="space-y-4">

@@ -42,6 +42,20 @@ export function useRecoveredDrafts() {
     recovery.until > Date.now() ? recovery.items : undefined);
 }
 
+export function hasNoteDraft(id: string) { return drafts.has(id); }
+
+export function isCurrentDraft(id: string, draft?: Draft) {
+  return !!draft && drafts.get(id) === draft;
+}
+
+export function discardNoteDraft(id: string) {
+  replace(id, {});
+}
+
+export function hasStagedContent(id: string, html: string) {
+  return drafts.get(id)?.contentHtml === html;
+}
+
 export function stageNoteContent(id:string, contentHtml:string) {
   if (useAuthStore.getState().unlocked) replace(id,{...drafts.get(id),contentHtml});
 }

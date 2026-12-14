@@ -1,4 +1,5 @@
 """Synthetic browser archive + encrypted, restored baseline + reviewed publication."""
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -26,11 +27,15 @@ from tests.test_backup_restore_and_dr_rehearsal import _DisposablePgCluster
 from tests.test_migration_source import mixed_source
 
 
-def browser(mode, vault, pw, snapshot):
+def browser(mode, vault, pw, snapshot, replacement=None, phase="original"):
     backend = Path(__file__).resolve().parents[1]
     env = dict(os.environ, SIRIUSOS_WORKSPACE_MODE=mode, SIRIUSOS_APPROVED_SNAPSHOT=snapshot,
                SIRIUSOS_STORAGE_ROOT=str(vault), SIRIUSOS_USE_TEST_DB="1", SIRIUSOS_ENVIRONMENT="test",
                SIRIUSOS_ALLOWED_ORIGINS=json.dumps(["http://127.0.0.1:4175"]))
+    if replacement:
+        env.update(SIRIUSOS_TEST_DB_HOST=replacement.host, SIRIUSOS_TEST_DB_PORT=str(replacement.port),
+                   SIRIUSOS_TEST_DB_NAME=replacement.database, SIRIUSOS_TEST_DB_APP_PASSWORD=replacement.password,
+                   SIRIUSOS_RECOVERY_STAGE=phase)
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host",
                              "127.0.0.1", "--port", "8417", "--no-access-log"], cwd=backend, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -82,12 +87,28 @@ def test_reviewed_publication(clean_test_db, tmp_path, test_settings, app_engine
     migration.private(root)
     (root / "fixture.json").write_text(json.dumps(mixed_source()), encoding="utf8")
     subprocess.run(["node", "tests/migration-source.mjs"], cwd=Path(__file__).resolve().parents[2],
-                   env=dict(os.environ, SIRIUSOS_MIGRATION_FIXTURE_DIR=str(root), SIRIUSOS_FREEZE_FIXTURE="1"),
+                   env=dict(os.environ, SIRIUSOS_MIGRATION_FIXTURE_DIR=str(root), SIRIUSOS_FREEZE_FIXTURE="1",
+                            RUN_MIGRATION_256=os.getenv("RUN_AUTHORITY_256", "0")),
                    capture_output=True, check=True, timeout=120)
     archive = root / "synthetic.zip"
     if os.name != "nt":
         archive.chmod(0o600)
-    manifest = read_verified_archive(archive)["manifest.json"]
+    import tracemalloc
+    def measure(label, fn, *args):
+        start = time.perf_counter()
+        result = fn(*args)
+        with capsys.disabled():
+            print("authority-sample", label, round(time.perf_counter() - start, 3), flush=True)
+        return result
+
+    measure("hash", migration.archive_hash, archive)
+    tracemalloc.start()
+    try:
+        manifest = measure("validate", read_verified_archive, archive)["manifest.json"]
+        with capsys.disabled():
+            print("authority-sample validation_heap", tracemalloc.get_traced_memory()[1], flush=True)
+    finally:
+        tracemalloc.stop()
     sec = AppSecuritySettings(environment="test", storage_root=root / "vault",
                               backup_key_file=root / "test.bkey", backup_root=root / "backup")
     store = Storage(sec)
@@ -102,6 +123,12 @@ def test_reviewed_publication(clean_test_db, tmp_path, test_settings, app_engine
                            store=store, dest=dest, sec_cfg=sec, key_spec=key,
                            backup_type="pre_personal_migration", pinned=True)
     bid = result["backupId"]
+    from app.cli.readiness import assess
+    before = {p: p.stat().st_mtime_ns for p in root.rglob("*")}
+    inventory = assess("test", sec, test_settings)
+    assert inventory["ownerPresent"] and inventory["revision"] == "0006"
+    assert inventory["backup"] == inventory["vault"] == inventory["key"] == "readable"
+    assert before == {p: p.stat().st_mtime_ns for p in root.rglob("*")}
     args = SimpleNamespace(target="test", archive=archive, snapshot=manifest["snapshotId"],
                            origin=manifest["sourceOrigin"], backup=bid, action="preview")
     monkeypatch.setattr(migration, "get_security_settings", lambda: sec)
@@ -134,7 +161,8 @@ def test_reviewed_publication(clean_test_db, tmp_path, test_settings, app_engine
     with pytest.raises(ArchiveError, match="approval"):
         migration.run(args)
     archive.write_bytes(original)
-    migration.run(args)
+    del original
+    measure("publication", migration.run, args)
     with app_engine.begin() as conn:
         assert conn.scalar(text("SELECT id FROM owners")) == owner.id
         assert conn.scalar(text("SELECT COUNT(*) FROM workspace_import_logs WHERE notes LIKE 'completed/%'")) == 1
@@ -153,7 +181,7 @@ def test_reviewed_publication(clean_test_db, tmp_path, test_settings, app_engine
     if os.name != "nt":
         args.recheck.chmod(0o600)
     args.action = "review"
-    migration.run(args)
+    measure("review", migration.run, args)
     digest = capsys.readouterr().out.split("Cutover digest ")[-1].strip()
     args.action = "activate"
     with pytest.raises(ArchiveError, match="refused"):
@@ -173,8 +201,40 @@ def test_reviewed_publication(clean_test_db, tmp_path, test_settings, app_engine
         assert restore_backup(backup_id=post["backupId"], dest=dest,
                               target_db_migrator=target("siriusos_migrator", mig),
                               target_db_app=target("siriusos_app", app),
-                              target_storage_root=tmp_path / "post-recovered", target_environment="test",
+                              target_storage_root=root / "post-recovered", target_environment="test",
                               dev_db_cfg=DatabaseSettings(), sec_cfg=sec, admin_user=cluster.admin_user,
+                              admin_password=cluster.admin_pw, key_spec=key, create_target_db=True)["ok"]
+        from app.cli import recovery_authority
+        from app.database.session import create_postgres_engine
+        replacement = target("siriusos_app", app)
+        cfg = sec.model_copy(update={"storage_root": root / "post-recovered"})
+        replacement_db = DatabaseSettings(test_db_host=replacement.host, test_db_port=cluster.port,
+                                          test_db_name=replacement.database, test_db_app_password=app)
+        engine = create_postgres_engine(replacement_db, use_app_role=True, use_test_db=True)
+        vault = Storage(cfg)
+        try:
+            with pytest.raises(ArchiveError):
+                migration.startup_authority(engine, vault, "server", args.snapshot)
+            review = SimpleNamespace(target="test", backup=post["backupId"], snapshot=args.snapshot, action="review")
+            approval = recovery_authority.run(review, cfg, replacement_db)
+            review.action = "reassign"
+            with pytest.raises(ArchiveError, match="refused"):
+                recovery_authority.run(review, cfg, replacement_db)
+            monkeypatch.setattr("builtins.input", lambda _: "FENCED REASSIGN " + approval)
+            measure("reassign", recovery_authority.run, review, cfg, replacement_db)
+            migration.startup_authority(engine, vault, "server", args.snapshot)
+        finally:
+            engine.dispose()
+        browser("server", vault.root, pw, args.snapshot, replacement, "restored")
+        cluster.restart()
+        browser("server", vault.root, pw, args.snapshot, replacement, "restarted")
+        renewed = create_backup(db_target=target("siriusos_migrator", mig), store=vault, dest=dest,
+                                sec_cfg=cfg, key_spec=key, pinned=True)
+        assert restore_backup(backup_id=renewed["backupId"], dest=dest,
+                              target_db_migrator=replace(target("siriusos_migrator", mig), database="second_recovery"),
+                              target_db_app=replace(replacement, database="second_recovery"),
+                              target_storage_root=root / "second-recovered", target_environment="test",
+                              dev_db_cfg=DatabaseSettings(), sec_cfg=cfg, admin_user=cluster.admin_user,
                               admin_password=cluster.admin_pw, key_spec=key, create_target_db=True)["ok"]
     finally:
         cluster.stop()

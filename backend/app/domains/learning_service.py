@@ -399,17 +399,55 @@ def list_learning_tracks(
     return _hydrate_tracks(db, rows, summary=summary), int(total)
 
 
-def list_track_topics(db: Session, track_id: uuid.UUID, limit: int, offset: int):
+def revision_calendar(db: Session, start, selected):
+    from datetime import timedelta, date
+    from app.schemas.learning_databases import RevisionCalendar, RevisionPreview
+
+    day = LearningTopic.next_revision_date
+    active = (LearningTrack.archived_at.is_(None), LearningTrack.deleted_at.is_(None))
+    if start > date.max - timedelta(days=42):
+        raise DomainValidationError("Calendar range outside supported dates.")
+    counts = (select(day, func.count()).select_from(LearningTopic)
+              .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+              .where(*active, day.between(start, start + timedelta(days=41))).group_by(day))
+    rows = (select(LearningTopic.id, LearningTopic.title, day)
+            .join(LearningTrack, LearningTrack.id == LearningTopic.track_id)
+            .where(*active, day.is_not(None)).order_by(day, LearningTopic.id))
+
+    def preview(stmt):
+        return [RevisionPreview(id=key, title=title, date=due.isoformat())
+                for key, title, due in db.execute(stmt)]
+
+    result = {key.isoformat(): count for key, count in db.execute(counts)}
+    if selected.isoformat() not in result:
+        result[selected.isoformat()] = db.scalar(select(func.count()).select_from(rows.where(day == selected).subquery()))
+    return RevisionCalendar(counts=result, selected=preview(rows.where(day == selected).limit(4)),
+                            upcoming=preview(rows.limit(5)))
+
+
+def list_track_topics(db: Session, track_id: uuid.UUID, limit: int, offset: int, *,
+                      module_id: uuid.UUID | None = None, search: str | None = None,
+                      version: int | None = None):
     track = db.scalar(select(LearningTrack).where(
         LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)))
     if track is None:
         raise EntityNotFoundError("Learning track not found.")
+    check_version_precondition(current_version=track.version, expected_version=version, required=False)
     query = select(LearningTopic).where(LearningTopic.track_id == track_id)
+    if module_id is not None:
+        query = query.where(LearningTopic.module_id == module_id)
+    if search and search.strip():
+        query = query.where(LearningTopic.title.icontains(search.strip(), autoescape=True))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     rows = db.scalars(query.order_by(
         LearningTopic.module_id, LearningTopic.sort_order, LearningTopic.id
     ).offset(offset).limit(limit)).all()
-    return _hydrate_topics(db, list(rows)), int(total or 0)
+    items = _hydrate_topics(db, list(rows))
+    if version is not None:
+        latest = db.scalar(select(LearningTrack.version).where(LearningTrack.id == track_id))
+        if latest != version:
+            raise DomainConflictError("Track changed during paging. Refresh the outline.")
+    return items, int(total or 0)
 
 
 def create_learning_track(db: Session, payload: LearningTrackCreate) -> LearningTrackRead:
@@ -1030,6 +1068,10 @@ def update_learning_topic(
         )
 
     ensure_version_bumped(db, row, baseline_version=baseline_version)
+    # A title edit, move or reorder can change membership of a visible page.
+    if fields.intersection({"title", "sort_order", "module_id"}):
+        track = db.get(LearningTrack, row.track_id)
+        ensure_version_bumped(db, track, baseline_version=track.version)
     return _hydrate_topics(db, [row])[0]
 
 
@@ -1051,8 +1093,10 @@ def delete_learning_topic(
         current_version=row.version,
         if_match_version=if_match_version,
     )
+    track = db.get(LearningTrack, row.track_id)
+    before = track.version
     purge_workspace_entity(db, entity_type="learning_topic", entity_id=topic_id)
-    db.flush()
+    ensure_version_bumped(db, track, baseline_version=before)
     return topic_id
 
 

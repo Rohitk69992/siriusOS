@@ -246,3 +246,7 @@ flowchart TD
 - [ ] **Authenticate & Verify Archive:** Run `verify <BACKUP_ID>` using external keyfile/passphrase before attempting restore.
 - [ ] **Restore Isolated First:** Always restore into a clean new DB + new storage root and inspect `exactReconciliation.ok` and `Storage.verify_integrity()` clean status.
 - [ ] **Confirm Stale Sessions Revoked:** Ensure `--no-revoke-sessions` was **not** passed so leaked pre-incident session cookies return `401`.
+
+## Activated server recovery
+
+A successful restore preserves historical authority evidence. Serving a changed target requires [replacement review and reassignment](MIGRATION_RECOVERY_AND_ROLLBACK.md). Validation rolls back inspection-only verification timestamp changes to preserve comparison with the encrypted inventory. Keep writers and schedulers stopped across restore and reassignment. Preserve the pinned points and the independent copy. Do not bypass destination locks, recovery-floor checks, recent failure protection or per-candidate secondary verification. A successful reassignment does not authorize pruning.

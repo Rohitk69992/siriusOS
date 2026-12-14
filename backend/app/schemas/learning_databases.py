@@ -123,6 +123,18 @@ class LearningTopicUpdate(CamelModel):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+class RevisionPreview(CamelResponseModel):
+    id: uuid.UUID
+    title: str
+    date: str
+
+
+class RevisionCalendar(CamelResponseModel):
+    counts: dict[str, int]
+    selected: list[RevisionPreview]
+    upcoming: list[RevisionPreview]
+
+
 class LearningTopicRead(CamelResponseModel):
     id: uuid.UUID
     track_id: uuid.UUID

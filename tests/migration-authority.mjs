@@ -15,7 +15,7 @@ try {
   await page.getByRole('button',{name:'Lock Workspace',exact:true}).waitFor();
   await page.goto('http://127.0.0.1:4175/knowledge/notes');
   await page.getByRole('button',{name:'Synthetic reference',exact:true}).first().waitFor();
-  const verified = await page.evaluate(async mode=>{
+  const verified = await page.evaluate(async ({mode, stage})=>{
     const { workspaceService: api } = await import('/src/services/workspace.ts');
     const snapshot = await api.getSnapshot();
     const note = snapshot.notes.find(n => n.title === 'Synthetic reference');
@@ -26,11 +26,26 @@ try {
     if (mode === 'server-review') {
       const denied = await fetch('/api/v1/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if (denied.status!==403 || (await denied.json()).code!=='read_only') return false;
+    } else if (stage) {
+      if (!snapshot.tasks.some(t=>t.title==='Post-cutover work')) return false;
+      const later = snapshot.notes.find(n=>n.title==='Later reading');
+      if (!later?.attachmentIds.length) return false;
+      const restored = await api.getAttachmentBlob(later.attachmentIds[0]);
+      const {buildSamplePdfBytes} = await import('/src/test/samplePdf.ts');
+      const bytes = new Uint8Array(await restored.arrayBuffer());
+      const expected = new Uint8Array(buildSamplePdfBytes(['Later reading']));
+      if (bytes.length !== expected.length || !expected.every((v,i)=>bytes[i]===v)) return false;
+      if (stage==='restored') await api.createTask({title:'Replacement work'});
+      else if (!snapshot.tasks.some(t=>t.title==='Replacement work')) return false;
     } else {
+      const {buildSamplePdfBytes} = await import('/src/test/samplePdf.ts');
+      const pdf = new File([buildSamplePdfBytes(['Later reading'])],'later.pdf',{type:'application/pdf'});
+      const {attachment} = await api.uploadFile(pdf);
+      await api.createNote({title:'Later reading',contentHtml:'<p>New</p>',attachmentIds:[attachment.id]});
       await api.createTask({title:'Post-cutover work'});
     }
     return (await indexedDB.databases()).length===0;
-  },mode);
+  },{mode,stage:process.env.SIRIUSOS_RECOVERY_STAGE});
   assert.ok(verified);
   await page.reload();
   await page.getByRole('button',{name:'Synthetic reference',exact:true}).first().waitFor();

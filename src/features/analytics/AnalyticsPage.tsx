@@ -96,7 +96,7 @@ export function AnalyticsPage() {
       .filter((t) => !t.deletedAt)
       .map((t) => ({
         name: t.name,
-        ...calculateTrackProgress(t),
+        ...('totalTopics' in t ? t as typeof t & ReturnType<typeof calculateTrackProgress> : calculateTrackProgress(t)),
       }));
 
     return {

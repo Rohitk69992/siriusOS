@@ -62,3 +62,14 @@ Every method in [WorkspaceServiceContract](../../src/types/services.ts), every U
 | **Backup Diagnostics Status** | Redacted server backup health, destination readiness & recovery-point age | Settings / Admin diagnostics | `GET /api/v1/backup/status` | `backup/scheduler.get_backup_diagnostics` | Disk catalog (`backup-catalog.json`), `scheduler-state.json`, `.siriusos-backup-dest.json` | Owner session (`PreBodyGuardedRoute`); exposes zero keys, paths, or private filenames | `test_backup_concurrency_retention_scheduler.py` | Implemented Phase 2.7 read-only API |
 | **Backup ZIP & IndexedDB Migration** | Full ZIP backup/restore + IndexedDB-to-PostgreSQL import | `exportBackupArchive`, `parseBackupArchive`, `restoreBackupArchive` | Deferred contract (`POST /api/v1/backup/{export,restore}`, `POST /api/v1/migration/indexeddb`) | Deferred | `workspace_backup_metadata` (audit log table exists; endpoints deferred) | Out of scope for Phase 2.3 per Section 3.2/45/46; metadata-only exports clearly labeled non-backup | Documented in `FRONTEND_INTEGRATION_CONTRACT.md` | Deferred (Phase 2.5 Migration / Phase 2.7 Backup) |
 | **Phase 2.3.1 API & Repo Hardening** | Pre-body auth/CSRF/`415` order, streaming ASGI cap, `password_change` rate limit, `0005` record concurrency, HTML/MathML/XSS sanitization, frontend logout recovery, repo security gates | `useAuthStore.ts`, `sanitize.ts`, `PdfViewerModal.tsx` | All `/api/v1/*` protected routes (`119` paths / `174` ops) + `/api/v1/auth/*` | `PreBodyGuardedRoute`, `SecurityHeadersAndBodyLimitMiddleware`, `check_version_precondition`, `ensure_version_bumped`, `html_sanitizer.py`, `rate_limits.py` | Alembic `0005` (`custom_database_records`, `learning_modules`, `learning_topics` `version` + `trg_*_touch`) | Full Phase 2.3.1 review recorded in `PHASE_2_3_1_REVIEW.md` & `REPOSITORY_SECURITY.md`; zero `dev` DB mutation | `test_phase231_hardening.py` (7/7), full backend suite (65/65), `authFlows.test.tsx` (6/6), `verify_repo_security.ps1` | Complete & Verified |
+
+## Phase 2.8 scoped workspace
+
+| Private v1 route | Contract and evidence |
+| --- | --- |
+| GET workspace/snapshot | Optional overview and learningSummary. Aggregate counts and previews. Full reads remain available. See test_api_workspace_insights_lifecycle.py. |
+| GET learning/revision-calendar | Calendar counts and bounded previews by start and selected day. |
+| GET learning/tracks/{id}/topics | Optional moduleId, search and trackVersion with offset and limit. See test_performance_invariants.py. |
+| POST imports/batch | Session, origin, CSRF and Idempotency-Key. Typed note or resource items, createdIds and skippedIndexes. See lifecycle integration tests and workspace-server.spec.ts. |
+
+The generated OpenAPI document supplies exact parameter names and validation. Readiness and reassignment are local commands with no HTTP endpoint.

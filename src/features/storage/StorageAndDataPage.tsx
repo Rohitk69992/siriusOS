@@ -111,7 +111,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   );
 
   const ambiguousCandidates = useMemo(
-    () => (snapshot ? findAmbiguousLegacyCandidates(snapshot) : []),
+    () => (!serverMode && snapshot ? findAmbiguousLegacyCandidates(snapshot) : []),
     [snapshot],
   );
 
@@ -136,6 +136,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   };
 
   const handleExecuteResourceImport = async () => {
+    if (serverMode && previewRows.some(row => row.error)) {
+      setImportError('Correct the invalid rows before importing. Nothing was sent.');
+      return;
+    }
     const valid = previewRows.filter((r) => !r.error && !r.duplicateOfExistingId);
     if (valid.length === 0) {
       setImportError('No new valid non-duplicate records to import.');
@@ -145,7 +149,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
       valid.map((r) => toResourceCreationPayload(r, null)),
     );
     setImportSummary(
-      `Imported ${res.imported} resource(s). Skipped ${res.skippedDuplicates} duplicate(s).`,
+      `Imported ${res.imported} resource(s). Skipped ${res.skippedDuplicates + previewRows.filter(row => row.duplicateOfExistingId).length} duplicate(s).`,
     );
     setPreviewRows([]);
     setImportText('');
@@ -156,6 +160,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
     setImportError(null);
     setImportSummary(null);
 
+    if (serverMode && (files.length > 100 || Array.from(files).reduce((sum,f) => sum + f.size,0) > 10 * 1024 ** 2)) {
+      setImportError('Select at most 100 files and 10 MiB per import. Nothing was sent.');
+      return;
+    }
     if (importFormat === 'markdown') {
       const drafts = [];
       for (const f of Array.from(files)) {
@@ -171,6 +179,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
       try {
         const raw = JSON.parse(await files[0].text());
         if (Array.isArray(raw.resources)) {
+          if (serverMode && raw.resources.some((r:{url?:string}) => !r?.url)) {
+            setImportError('Every resource needs a URL. Nothing was sent.');
+            return;
+          }
           const validRows = raw.resources
             .filter((r: { url?: string }) => Boolean(r.url))
             .map((r: { title?: string; url: string; description?: string }) =>
@@ -195,7 +207,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           );
         }
       } catch {
-        setImportError('Invalid JSON file.');
+        setImportError('Could not complete import. Check the JSON and verify server records before retrying.');
       }
       return;
     }
@@ -476,14 +488,14 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                 size="sm"
                 variant="secondary"
                 icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() =>
+                onClick={async () =>
                   triggerTextDownload(
                     `siriusos-metadata-${new Date().toISOString().slice(0, 10)}.json`,
                     JSON.stringify(
                       {
                         exportedAt: new Date().toISOString(),
                         note: 'Metadata-only JSON export. Binary files are excluded; use .zip backup for full restoration.',
-                        snapshot,
+                        snapshot: serverMode ? await workspaceService.getSnapshot() : snapshot,
                       },
                       null,
                       2,

@@ -1,3 +1,4 @@
+import { blobToArrayBuffer } from '../utils/hash';
 import { openDB } from 'idb';
 import { DB_NAME, DB_VERSION, type RawBlobRecord, type SiriusDBSchema } from './db';
 
@@ -22,16 +23,18 @@ export async function extractMigrationSource(expectedOrigin: string) {
     const tx = db.transaction(['workspace', 'blobs'], 'readonly');
     const workspace = tx.objectStore('workspace');
     const readBlobs = async () => {
-      const records: RawBlobRecord[] = [];
+      // Capture immutable browser-managed handles while the cursor transaction is
+      // live. Awaiting Web Crypto here would allow IndexedDB to auto-commit.
+      const records: (Omit<RawBlobRecord, 'data'> & { data: Blob })[] = [];
       let bytes = 0;
       let cursor = await tx.objectStore('blobs').openCursor();
       while (cursor) {
         const record = cursor.value;
         bytes += record.data.byteLength;
-        if (bytes > 128 * 1024 ** 2 || records.length >= 4096) {
+        if (Object.prototype.toString.call(record.data) !== '[object ArrayBuffer]' || record.data.byteLength > 128 * 1024 ** 2 || bytes > 512 * 1024 ** 2 || records.length >= 4096) {
           throw new Error('Workspace exceeds bounded migration export size');
         }
-        records.push(record);
+        records.push({ ...record, data: new Blob([record.data]) });
         cursor = await cursor.continue();
       }
       return records;
@@ -47,4 +50,27 @@ export async function extractMigrationSource(expectedOrigin: string) {
   } finally {
     db.close();
   }
+}
+
+/** Read-only inventory. Never opens a writer or constructs an archive. */
+export async function assessSource(origin: string) {
+  const source = await extractMigrationSource(origin);
+  const seen = new Set<string>();
+  let logicalBytes = 0, uniqueBytes = 0, largestFile = 0;
+  for (const {data, sizeBytes} of source.blobs) {
+    if (sizeBytes !== data.size) throw new Error('Invalid source size');
+    const hash = await crypto.subtle.digest('SHA-256', await blobToArrayBuffer(data));
+    const key = Array.from(new Uint8Array(hash)).join(',');
+    logicalBytes += sizeBytes;
+    largestFile = Math.max(largestFile, sizeBytes);
+    if (!seen.has(key)) uniqueBytes += sizeBytes;
+    seen.add(key);
+  }
+  return {
+    origin, databaseVersion: source.databaseVersion, schemaVersion: source.snapshot.schemaVersion,
+    records: Object.fromEntries(Object.entries(source.snapshot)
+      .filter(([,value]) => Array.isArray(value)).map(([name,value]) => [name,value.length])),
+    logicalBytes, uniqueBytes, largestFile, binaryLimit: 512 * 1024 ** 2,
+    fileCount: source.blobs.length, uniqueFiles: seen.size,
+  };
 }

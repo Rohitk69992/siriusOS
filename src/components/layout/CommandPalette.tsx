@@ -1,3 +1,4 @@
+import { routes } from '@/utils/entityRoutes';
 import { useQuery } from '@tanstack/react-query';
 import { serverMode } from '@/services/workspace';
 import { request } from '@/services/workspaceApi';
@@ -36,12 +37,6 @@ interface CommandAction {
   run: () => void;
 }
 
-const routes: Record<EntityType,string> = {
-  note:'/knowledge/notes/',resource:'/knowledge/vault/',project:'/execution/projects/',
-  task:'/execution/tasks?task=',goal:'/learning/goals?goal=',learning_topic:'/learning?topic=',
-  learning_track:'/learning?track=',database:'/knowledge/databases?db=',attachment:'/knowledge/library?item=',
-  calendar_event:'/execution/calendar?event=',inbox:'/inbox?item=',collection:'/knowledge/vault?collection=',
-};
 type Match = {entityType: EntityType; entityId:string; title:string; subtitle?:string; snippet?:string};
 
 export function CommandPalette() {

@@ -6,6 +6,8 @@ import uuid
 
 from pydantic import Field
 
+from app.schemas.knowledge import ResourceCreate
+from app.schemas.notes_library import NoteCreate
 from app.schemas.common import CamelModel, CamelResponseModel, EntityRefDto
 
 ThemeLiteral = Literal["dark", "light", "system"]
@@ -411,6 +413,23 @@ class ResourceImportPreviewResponse(CamelResponseModel):
     rows: list[ResourceImportRowRead]
 
 
+class ResourceBatch(CamelModel):
+    kind: Literal["resources"]
+    items: list[ResourceCreate] = Field(min_length=1, max_length=100)
+
+
+class NoteBatch(CamelModel):
+    kind: Literal["notes"]
+    items: list[NoteCreate] = Field(min_length=1, max_length=100)
+
+
+class BatchResult(CamelResponseModel):
+    imported: int
+    skipped_duplicates: int
+    skipped_indexes: list[int]
+    created_ids: list[uuid.UUID]
+
+
 class ResourceImportExecuteRequest(CamelModel):
     mode: Literal["urls", "csv"] = "urls"
     raw_text: str = Field(min_length=1, max_length=5_000_000)
@@ -460,6 +479,13 @@ class WorkspaceMetaResponse(CamelResponseModel):
 
 
 class BoundedSnapshotResponse(CamelResponseModel):
+    overview_note_count: int | None = None
+    overview_inbox_count: int | None = None
+    overview_trash_count: int | None = None
+    overview_resource_count: int | None = None
+    collection_sizes: dict[str, int] | None = None
+    overview_due_count: int | None = None
+    recent_topics: list[dict[str, Any]] = Field(default_factory=list)
     schema_version: int
     bounded: bool = True
     max_per_collection: int

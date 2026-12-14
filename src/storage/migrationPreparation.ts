@@ -1,19 +1,25 @@
 import { getAuthStatus } from '../services/auth/authApi';
 import { createMigrationArchive, freezeReviewedSource } from './migrationArchive';
 import { DB_NAME } from './db';
-import { FROZEN_VERSION } from './migrationSource';
+import { assessSource, FROZEN_VERSION } from './migrationSource';
 
 const output = document.querySelector('output')!;
 const input = (name:string) => document.querySelector<HTMLInputElement>('#' + name)!.value.trim();
 const buttons = document.querySelectorAll('button');
-async function prepare(freeze:boolean) {
+async function prepare(action:string) {
+  const freeze = action === 'freeze';
   buttons.forEach(b=>b.disabled=true);
   try {
     const origin = input('origin');
     const snapshot = input('snapshot');
     if (!import.meta.env.DEV || window.top !== window.self || origin !== location.origin ||
-        !/^[a-f0-9]{64}$/.test(snapshot) || !(await getAuthStatus()).authenticated) {
+        (action !== 'inventory' && !/^[a-f0-9]{64}$/.test(snapshot)) || !(await getAuthStatus()).authenticated) {
       throw new Error('Check authentication, exact source origin and reviewed fingerprint.');
+    }
+    if (action === 'inventory') {
+      output.textContent = 'Measuring the source without changing it…';
+      output.textContent = JSON.stringify(await assessSource(origin));
+      return;
     }
     if (!freeze && !(await indexedDB.databases()).some(d=>d.name===DB_NAME && d.version===FROZEN_VERSION))
       throw new Error('Frozen source required.');
@@ -33,4 +39,4 @@ async function prepare(freeze:boolean) {
     buttons.forEach(b=>b.disabled=false);
   }
 }
-buttons.forEach(b=>b.addEventListener('click',()=>void prepare(b.id==='freeze')));
+buttons.forEach(b=>b.addEventListener('click',()=>void prepare(b.id)));

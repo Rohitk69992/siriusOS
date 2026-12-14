@@ -51,3 +51,9 @@ A private staging directory can contain the incoming HTTP ZIP, interrupted parts
 The [capacity review](PHASE_2_6_REVIEW.md#migration-scalability) measures structured batching and independent readback. Statement batches share one logical transaction. Existing archive, staging and approval limits remain in force.
 
 Before any authorized Phase 2.8 personal workspace migration executes, retain independent browser `.zip` exports alongside a pinned server recovery point (`python -m app.cli backup create --type pre_personal_migration --pin`); Phase 2.7 backup workers and Phase 2.5/2.8 migration workers coordinate exclusively on `siriusos:migration:worker` so neither runs concurrently with the other.
+
+## Phase 2.8 capacity and authority
+
+Archive v2 uses stored ZIP entries and supports workspace schemas 0–2. Limits are 4,096 binary records, 128 MiB per binary, 512 MiB logical binary data, 32 MiB per structured entry, 672 MiB expanded and 680 MiB for the offline CLI archive. The test HTTP rehearsal keeps its separate 240 MiB request ceiling. The vault also enforces its configured per-file limit (default 50 MiB), quota, staging and free-space reserve.
+
+Use [inventory and approval gates](LOCAL_FULL_STACK_OPERATIONS.md) first. One read-only IndexedDB transaction captures records and immutable Blob handles. Hash and emit one binary at a time into stored ZIP parts with fflate. The final Blob, browser backing store, JSON and source recovery reader still need space. Do not assume constant memory or safety at the configured ceiling. See [measured workloads](PHASE_2_8_REVIEW.md). A changed archive invalidates review. The publisher verifies the open archive around streaming and commits reconciliation, completion and receipt together. Preserve interrupted preparation for inspection. Never retry against a dirty destination.

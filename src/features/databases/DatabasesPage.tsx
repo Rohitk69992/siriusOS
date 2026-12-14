@@ -19,7 +19,10 @@ import { Input, NativeSelect } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/workspace';
+import { useQuery } from '@tanstack/react-query';
+import { databaseOutlines, databasePage, updateDatabasePage } from '@/services/serverWorkspace';
+import { request } from '@/services/workspaceApi';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type {
   CustomDatabase,
@@ -55,17 +58,19 @@ export function DatabasesPage() {
   const createDb = useWorkspaceMutation((p: Parameters<typeof workspaceService.createDatabase>[0]) =>
     workspaceService.createDatabase(p),
   );
-  const updateDb = useWorkspaceMutation(
-    ({ id, patch }: { id: string; patch: Partial<CustomDatabase> }) =>
-      workspaceService.updateDatabase(id, patch),
-  );
+  const outlines = useQuery({
+    queryKey:['server','databases'], enabled:serverMode, retry:false, gcTime:0,
+    queryFn:({signal}) => databaseOutlines(signal),
+  });
+  const [offset,setOffset] = useState(0);
+  const [noteFilter,setNoteFilter] = useState('');
   const deleteDb = useWorkspaceMutation((id: string) =>
     workspaceService.softDeleteDatabase(id),
   );
 
   const activeDbs = useMemo(
-    () => (snapshot?.databases ?? []).filter((d) => !d.deletedAt && !d.archivedAt),
-    [snapshot?.databases],
+    () => serverMode ? outlines.data ?? [] : (snapshot?.databases ?? []).filter((d) => !d.deletedAt && !d.archivedAt),
+    [snapshot?.databases, outlines.data],
   );
 
   useEffect(() => {
@@ -77,10 +82,36 @@ export function DatabasesPage() {
     }
   }, [searchParams, activeDbs, selectedDbId]);
 
-  const activeDb = activeDbs.find((d) => d.id === selectedDbId) ?? activeDbs[0];
+  const selected = activeDbs.find(d => d.id === selectedDbId) ?? activeDbs[0];
+  const query = new URLSearchParams({search, sortDir, limit:'40', offset:String(offset)});
+  if (sortPropId) query.set('sortBy',sortPropId);
+  const page = useQuery({
+    queryKey:['server','records',selected?.id,query.toString()], enabled:serverMode && !!selected,
+    retry:false, gcTime:0, queryFn:({signal}) => databasePage(selected,query.toString(),signal),
+  });
+  const activeDb = serverMode && selected ? {...selected,records:page.data?.items ?? []} : selected;
+  const [resourceFilter,setResourceFilter] = useState('');
+  const hasResourceLinks = activeDb?.properties.some(p => p.type === 'relation' && p.relationTarget === 'resources');
+  const resourceChoices = useQuery({
+    queryKey:['server','relation-resources',resourceFilter],enabled:serverMode && !!hasResourceLinks,retry:false,gcTime:0,
+    queryFn:({signal}) => request<{items:{id:string;title:string}[]}>(
+      'resources?includeArchived=true&limit=100&search=' + encodeURIComponent(resourceFilter),{signal}),
+  });
+  const hasNoteLinks = activeDb?.properties.some(p => p.relationTarget === 'notes');
+  const choices = useQuery({
+    queryKey:['server','relation-notes',noteFilter], enabled:serverMode && !!hasNoteLinks, retry:false, gcTime:0,
+    queryFn:({signal}) => request<{items:{id:string;title:string}[]}>(
+      'notes?includeArchived=true&limit=100&search=' + encodeURIComponent(noteFilter),{signal}),
+  });
+  const updateDb = useWorkspaceMutation(async ({id,patch}:{id:string;patch:Partial<CustomDatabase>}) => {
+    if (!serverMode) return workspaceService.updateDatabase(id,patch);
+    if (!activeDb || activeDb.id !== id || !page.data) throw new Error('Reload this page before editing.');
+    return updateDatabasePage(activeDb,patch);
+  });
 
   const filteredRecords = useMemo(() => {
     if (!activeDb) return [];
+    if (serverMode) return activeDb.records;
     const q = search.trim().toLowerCase();
     const list = activeDb.records.filter((rec) => {
       if (!q) return true;
@@ -261,8 +292,8 @@ export function DatabasesPage() {
         prop.relationTarget === 'projects'
           ? snapshot.projects.map((p) => ({ id: p.id, label: p.name }))
           : prop.relationTarget === 'notes'
-            ? snapshot.notes.map((n) => ({ id: n.id, label: n.title }))
-            : snapshot.resources.map((r) => ({ id: r.id, label: r.title }));
+            ? (serverMode ? choices.data?.items ?? [] : snapshot.notes).map((n) => ({ id: n.id, label: n.title }))
+            : (serverMode ? resourceChoices.data?.items ?? [] : snapshot.resources).map((r) => ({ id: r.id, label: r.title }));
       return (
         <select
           value={String(val ?? '')}
@@ -270,6 +301,7 @@ export function DatabasesPage() {
           className="h-7 rounded border border-[var(--border-primary)] bg-[var(--bg-app)] px-1.5 text-xs text-[var(--text-primary)] max-w-[160px]"
         >
           <option value="">Unlinked</option>
+          {val && !items.some(item => item.id === val) && <option value={String(val)}>Current link</option>}
           {items.map((it) => (
             <option key={it.id} value={it.id}>
               {it.label}
@@ -334,6 +366,7 @@ export function DatabasesPage() {
         }
       />
 
+      {serverMode && outlines.isError && <button onClick={() => void outlines.refetch()}>Retry databases</button>}
       {/* Flat Database Switcher Tabs */}
       {activeDbs.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
@@ -341,7 +374,7 @@ export function DatabasesPage() {
             <button
               key={db.id}
               type="button"
-              onClick={() => setSelectedDbId(db.id)}
+              onClick={() => { setSelectedDbId(db.id); setOffset(0); setSortPropId(''); setSearch(''); }}
               className={`rounded-[6px] px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
                 activeDb?.id === db.id
                   ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
@@ -350,7 +383,7 @@ export function DatabasesPage() {
             >
               {db.name}{' '}
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                ({db.records.length})
+                ({(db as CustomDatabase & {recordCount?:number}).recordCount ?? db.records.length})
               </span>
             </button>
           ))}
@@ -369,6 +402,16 @@ export function DatabasesPage() {
         />
       ) : (
         <div className="space-y-4">
+          {serverMode && <div className="flex gap-2 items-center text-xs">
+            <Button disabled={!offset} onClick={() => setOffset(offset-40)}>Previous records</Button>
+            {page.isError ? <button onClick={() => void page.refetch()}>Retry records</button>
+              : page.data ? <span>{page.data.total} matching records · page {offset/40+1}</span> : 'Loading records…'}
+            <Button disabled={!page.data || offset+40 >= page.data.total} onClick={() => setOffset(offset+40)}>Next records</Button>
+            {hasResourceLinks && <Input aria-label="Filter resource links" placeholder="Find a resource to link" maxLength={200}
+              value={resourceFilter} onChange={e => setResourceFilter(e.target.value)} />}
+            {hasNoteLinks && <Input aria-label="Filter note links" placeholder="Find a note to link" maxLength={200}
+              value={noteFilter} onChange={e => setNoteFilter(e.target.value)} />}
+          </div>}
           {/* Flat Active DB Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
             <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -376,7 +419,7 @@ export function DatabasesPage() {
                 <Input
                   placeholder={`Search ${activeDb.name}…`}
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  maxLength={200} onChange={(e) => {setOffset(0); setSearch(e.target.value);}}
                 />
               </div>
               <NativeSelect

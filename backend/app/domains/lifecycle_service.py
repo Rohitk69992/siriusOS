@@ -26,6 +26,7 @@ from app.domains.shared import (
     acquire_domain_lock,
     check_version_precondition,
     detect_platform_and_type,
+    get_today_date_key,
     normalize_url_for_dedupe,
     purge_workspace_entity,
     record_activity,
@@ -43,9 +44,10 @@ from app.models.library import Attachment, FileObject
 from app.models.notes import Note
 from app.models.owner import Owner
 from app.models.planning import CalendarEvent, FocusSession, Goal
-from app.models.workspace import ActivityRecord, SavedCustomView, WorkspaceImportLog
+from app.models.workspace import PinnedItem, ActivityRecord, SavedCustomView, WorkspaceImportLog
 from app.schemas.knowledge import TagCreate
 from app.schemas.workspace_lifecycle import (
+    BatchResult, NoteBatch, ResourceBatch,
     BoundedSnapshotResponse,
     EmptyTrashResponse,
     MarkdownImportExecuteResponse,
@@ -521,6 +523,37 @@ def _ensure_tag_id(db: Session, name: str) -> uuid.UUID:
     return tag_dto.id
 
 
+def import_batch(db: Session, batch: ResourceBatch | NoteBatch, key: str | None, settings: AppSecuritySettings):
+    if not key:
+        raise DomainValidationError("Idempotency-Key required for batch import.")
+
+    def work(tx: Session):
+        created = []
+        skipped = []
+        if isinstance(batch, ResourceBatch):
+            acquire_domain_lock(tx, "resource:urls")
+            for index, resource in enumerate(batch.items):
+                url = validate_safe_url(resource.url)
+                if not url.valid or not url.normalized_url:
+                    raise DomainValidationError(f"Invalid URL in row {index + 1}.")
+                if tx.scalar(select(Resource.id).where(
+                    Resource.normalized_url == url.normalized_url, Resource.deleted_at.is_(None)
+                )) is not None:
+                    skipped.append(index)
+                    continue
+                row, _, _ = knowledge_service.create_resource(tx, resource, settings=settings)
+                created.append(row["id"])
+        else:
+            for note in batch.items:
+                created.append(notes_service.create_note(tx, note).id)
+        result = BatchResult(imported=len(created), skipped_duplicates=len(skipped),
+                             skipped_indexes=skipped, created_ids=created)
+        return result.model_dump(mode="json", by_alias=True), 201
+
+    return run_idempotent(db, scope_key="POST:/api/v1/imports/batch", idempotency_key=key,
+                          payload=batch.model_dump(mode="json"), settings=settings, work_fn=work)
+
+
 def execute_resource_import(
     db: Session,
     payload: ResourceImportExecuteRequest,
@@ -818,7 +851,7 @@ def get_workspace_meta(db: Session) -> WorkspaceMetaResponse:
     )
 
 
-def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per_collection: int = 200) -> BoundedSnapshotResponse:
+def get_bounded_snapshot(db: Session, *, overview: bool = False, learning_summary: bool = False, max_per_collection: int = 200) -> BoundedSnapshotResponse:
     prefs = ensure_preferences_row(db, lock=False)
     cap = max(1, min(max_per_collection, 200))
     truncated: list[str] = []
@@ -832,20 +865,69 @@ def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per
         return _dump(items)
 
     inbox_items, inbox_tot = knowledge_service.list_inbox_items(db, limit=cap, offset=0)
-    res_items, res_tot = knowledge_service.list_resources(db, include_archived=True, limit=cap, offset=0)
+    collection_sizes = None
+    if overview:
+        live = Resource.deleted_at.is_(None)
+        active_resources = (live, Resource.archived_at.is_(None))
+        res_tot = db.scalar(select(func.count()).select_from(Resource).where(live))
+        collection_sizes = {
+            str(key) if key else "unassigned": count for key, count in db.execute(
+                select(Resource.collection_id, func.count()).where(*active_resources).group_by(Resource.collection_id))
+        }
+        pinned = select(PinnedItem.entity_id).where(PinnedItem.entity_type == "resource")
+        recent_resources = (select(Resource.id).where(*active_resources)
+                            .order_by(Resource.updated_at.desc(), Resource.id).limit(12))
+        reading = (select(Resource.id).where(*active_resources,
+                   (Resource.status == "in_progress") | Resource.last_opened_at.is_not(None))
+                   .order_by(func.coalesce(Resource.last_opened_at, Resource.updated_at).desc(), Resource.id).limit(6))
+        resources = db.scalars(select(Resource).where(live, Resource.pinned | Resource.id.in_(pinned)
+                               | Resource.id.in_(recent_resources) | Resource.id.in_(reading))
+                               .order_by(Resource.updated_at.desc(), Resource.id)).all()
+        res_items = knowledge_service._hydrate_resources(db, list(resources))
+    else:
+        res_items, res_tot = knowledge_service.list_resources(db, include_archived=True, limit=cap, offset=0)
     col_items, col_tot = knowledge_service.list_collections(db, include_archived=True, limit=cap, offset=0)
     tag_items = knowledge_service.list_tags(db)
     if len(tag_items) > cap:
         truncated.append("tags")
         tag_items = tag_items[:cap]
 
-    note_rows = list(
-        db.scalars(
-            select(Note).where(Note.deleted_at.is_(None)).order_by(Note.updated_at.desc()).limit(cap)
-        ).all()
-    )
     note_tot = db.scalar(select(func.count()).select_from(Note).where(Note.deleted_at.is_(None))) or 0
-    note_items = notes_service._hydrate_notes(db, note_rows, include_revisions=True)
+    recent_topics = []
+    due_count = None
+    if overview:
+        # Pinned navigation and six continue-reading slots need no editor data.
+        recent = (select(Note.id).where(Note.deleted_at.is_(None), Note.archived_at.is_(None))
+                  .order_by(func.coalesce(Note.last_opened_at, Note.updated_at).desc(), Note.id).limit(6))
+        pins = select(PinnedItem.entity_id).where(PinnedItem.entity_type == "note")
+        candidates = (select(Note.id).where(Note.deleted_at.is_(None), Note.archived_at.is_(None),
+                                           ~Note.pinned, Note.id.not_in(pins))
+                      .order_by(Note.updated_at.desc(), Note.id).limit(12))
+        note_items = [dict(id=str(row.id), title=row.title, pinned=row.pinned, version=row.version,
+                           updatedAt=row.updated_at.isoformat(),
+                           archivedAt=row.archived_at.isoformat() if row.archived_at else None,
+                           lastOpenedAt=row.last_opened_at.isoformat() if row.last_opened_at else None)
+                      for row in db.execute(select(Note.id, Note.title, Note.pinned, Note.version, Note.updated_at,
+                                                   Note.archived_at, Note.last_opened_at)
+                                            .where(Note.deleted_at.is_(None), Note.pinned | Note.id.in_(recent) | Note.id.in_(pins) | Note.id.in_(candidates))
+                                            .order_by(Note.updated_at.desc(), Note.id))]
+        topic = LearningTopic
+        track = LearningTrack
+        active = (track.deleted_at.is_(None), track.archived_at.is_(None))
+        due_count = db.scalar(select(func.count()).select_from(topic).join(track, track.id == topic.track_id)
+                              .where(*active, topic.next_revision_date <= datetime.fromisoformat(
+                                  get_today_date_key(prefs.timezone)).date()))
+        latest = (select(topic.id, topic.title, topic.track_id, topic.competency_level,
+                         func.coalesce(topic.last_revised_at, track.updated_at).label("stamp"))
+                  .join(track, track.id == topic.track_id)
+                  .where(*active, ~topic.completed | topic.last_revised_at.is_not(None))
+                  .order_by(func.coalesce(topic.last_revised_at, track.updated_at).desc(), topic.id).limit(6))
+        recent_topics = [dict(id=str(r.id), title=r.title, trackId=str(r.track_id),
+                              competencyLevel=r.competency_level, stamp=r.stamp.isoformat()) for r in db.execute(latest)]
+    else:
+        note_rows = list(db.scalars(select(Note).where(Note.deleted_at.is_(None))
+                                    .order_by(Note.updated_at.desc(), Note.id).limit(cap)))
+        note_items = notes_service._hydrate_notes(db, note_rows, include_revisions=True)
 
     att_items, att_tot = library_service.list_attachments(db, include_archived=True, limit=cap, offset=0)
     task_items, task_tot = execution_service.list_tasks(db, include_archived=True, limit=cap, offset=0)
@@ -856,7 +938,7 @@ def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per
     cal_items, cal_tot = planning_service.list_calendar_events(db, limit=cap, offset=0)
     fs_items, fs_tot = planning_service.list_focus_sessions(db, limit=cap, offset=0)
 
-    db_rows = list(
+    db_rows = [] if overview else list(
         db.scalars(
             select(CustomDatabase)
             .where(CustomDatabase.deleted_at.is_(None))
@@ -887,10 +969,21 @@ def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per
         max_per_collection=cap,
         truncated_collections=truncated,
         inbox=_check_cap("inbox", inbox_items, inbox_tot),
-        resources=_check_cap("resources", res_items, res_tot),
+        overview_inbox_count=db.scalar(select(func.count()).select_from(InboxItem).where(
+            InboxItem.deleted_at.is_(None), InboxItem.status == "unprocessed")) if overview else None,
+        overview_trash_count=db.scalar(select(sum(
+            select(func.count()).select_from(model).where(model.deleted_at.is_not(None)).scalar_subquery()
+            for model, _ in SOFT_DELETABLE_MODELS.values()
+        ))) if overview else None,
+        overview_resource_count=res_tot if overview else None,
+        collection_sizes=collection_sizes,
+        resources=_dump(res_items) if overview else _check_cap("resources", res_items, res_tot),
         collections=_check_cap("collections", col_items, col_tot),
         tags=_dump(tag_items),
-        notes=_check_cap("notes", note_items, int(note_tot)),
+        overview_note_count=note_tot if overview else None,
+        overview_due_count=due_count,
+        recent_topics=recent_topics,
+        notes=note_items if overview else _check_cap("notes", note_items, int(note_tot)),
         attachments=_check_cap("attachments", att_items, att_tot),
         tasks=_check_cap("tasks", task_items, task_tot),
         projects=_check_cap("projects", proj_items, proj_tot),
@@ -899,7 +992,7 @@ def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per
         goals=_check_cap("goals", goal_items, goal_tot),
         calendar_events=_check_cap("calendarEvents", cal_items, cal_tot),
         focus_sessions=_check_cap("focusSessions", fs_items, fs_tot),
-        databases=_check_cap("databases", db_items, int(db_tot)),
+        databases=[] if overview else _check_cap("databases", db_items, int(db_tot)),
         activities=_check_cap("activities", act_items, int(act_tot)),
         saved_views=_check_cap("savedViews", sv_items, int(sv_tot)),
     )

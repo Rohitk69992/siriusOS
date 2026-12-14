@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import { blobToArrayBuffer } from '../utils/hash';
+import { Zip, ZipPassThrough } from 'fflate';
 import { DB_NAME, DB_VERSION } from './db';
 import { FROZEN_VERSION, extractMigrationSource } from './migrationSource';
 import { CURRENT_SCHEMA_VERSION } from './migrations';
@@ -34,13 +35,29 @@ export async function createMigrationArchive(expectedOrigin: string) {
   if (![0, 1, CURRENT_SCHEMA_VERSION].includes(source.snapshot.schemaVersion)) {
     throw new Error('Unsupported workspace schema for migration export');
   }
-  const zip = new JSZip();
+  // STORE entries are synchronous. Keep only Blob handles after each entry.
+  // Never expose a download until the central directory has been emitted.
+  const parts: Blob[] = [];
+  let complete = false;
+  let expanded = 0;
+  const zip = new Zip((error, chunk, final) => {
+    if (error) throw error;
+    parts.push(new Blob([chunk as Uint8Array<ArrayBuffer>]));
+    complete = final;
+  });
+  const append = (name: string, bytes: Uint8Array) => {
+    expanded += bytes.byteLength;
+    if (expanded > 672 * 1024 ** 2) throw new Error('Expanded archive exceeds limit');
+    const entry = new ZipPassThrough(name);
+    zip.add(entry);
+    entry.push(bytes, true);
+  };
   const checksums: Record<string, string> = {};
   const addJson = async (path: string, value: unknown) => {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     if (bytes.byteLength > 32 * 1024 ** 2) throw new Error('Structured payload exceeds export limit');
     checksums[path] = await digest(bytes.buffer);
-    zip.file(path, bytes);
+    append(path, bytes);
   };
   const undefinedPaths: Record<string, (string | number)[][]> = {};
   for (const [name, value] of Object.entries({
@@ -52,11 +69,12 @@ export async function createMigrationArchive(expectedOrigin: string) {
   await addJson('undefined.json', undefinedPaths);
   const files = [];
   for (const record of source.blobs) {
-    if (record.sizeBytes !== record.data.byteLength) throw new Error('Stored binary size mismatch');
-    const sha256 = await digest(record.data);
+    if (record.sizeBytes !== record.data.size) throw new Error('Stored binary size mismatch');
+    const bytes = await blobToArrayBuffer(record.data);
+    const sha256 = await digest(bytes);
     const archivePath = 'objects/' + sha256;
     if (!checksums[archivePath]) {
-      zip.file(archivePath, record.data, { createFolders: false });
+      append(archivePath, new Uint8Array(bytes));
       checksums[archivePath] = sha256;
     }
     files.push({ id: record.id, archivePath, updatedAt: record.updatedAt,
@@ -65,15 +83,17 @@ export async function createMigrationArchive(expectedOrigin: string) {
   await addJson('blobs.json', files);
   const identity = new TextEncoder().encode(JSON.stringify(Object.entries(checksums).sort()));
   const snapshotId = await digest(identity.buffer);
-  zip.file('manifest.json', JSON.stringify({
+  await addJson('manifest.json', {
     format: 'siriusos-backup-zip', formatVersion: 2, purpose: 'migration',
     sourceOrigin: source.origin, databaseVersion: source.databaseVersion,
     workspaceSchemaVersion: source.snapshot.schemaVersion, snapshotId,
     exportedAt: new Date().toISOString(), checksums,
     recordCounts: Object.fromEntries(Object.entries(source.snapshot)
       .filter(([, value]) => Array.isArray(value)).map(([name, value]) => [name, value.length])),
-  }));
-  return { blob: await zip.generateAsync({ type: 'blob', compression: 'STORE' }), snapshotId };
+  });
+  zip.end();
+  if (!complete) throw new Error('Incomplete migration archive');
+  return { blob: new Blob(parts, { type: 'application/zip' }), snapshotId };
 }
 
 

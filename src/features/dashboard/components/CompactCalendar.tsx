@@ -7,6 +7,7 @@ import { MOTION_SPRINGS } from '@/styles/motion';
 import type { WorkspaceSnapshot } from '@/types/domain';
 import type { WorkspacePreferences } from '@/types/settings';
 import { formatDateKey, getMonthGridDates, parseDateOnly } from '@/utils/dates';
+import { useRevisionCalendar, revisionItem } from '../utils/useRevisionCalendar';
 import { buildWorkspaceSchedule } from '../utils/scheduleItems';
 
 const WEEKDAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -72,7 +73,10 @@ export function CompactCalendar({
     onSelectDate(todayKey);
   };
 
-  const selectedAgenda = schedule.byDate.get(selectedDate) ?? [];
+  const revisions = useRevisionCalendar(monthGrid[0],selectedDate);
+  const itemsForDay = schedule.byDate.get(selectedDate) ?? [];
+  const selectedAgenda = [...itemsForDay,...(revisions.data?.selected ?? []).map(revisionItem)];
+  const dayCount = itemsForDay.length + (revisions.data?.counts[selectedDate] ?? 0);
   const todayParts = parseDateOnly(todayKey);
   const showingTodayMonth =
     todayParts && todayParts.year === viewYear && todayParts.month === viewMonth;
@@ -130,7 +134,7 @@ export function CompactCalendar({
           const isToday = dateKey === todayKey;
           const isSelected = dateKey === selectedDate;
           const items = schedule.byDate.get(dateKey) ?? [];
-          const hasRevision = items.some((i) => i.source === 'revision');
+          const hasRevision = !!revisions.data?.counts[dateKey] || items.some((i) => i.source === 'revision');
           const hasSchedule = items.some((i) => i.source !== 'revision');
 
           return (
@@ -200,6 +204,7 @@ export function CompactCalendar({
           </Link>
         </div>
 
+        {revisions.isError && <button onClick={() => void revisions.refetch()}>Retry calendar revisions</button>}
         {selectedAgenda.length === 0 ? (
           <p className="text-[12px] text-[var(--text-muted)]">No scheduled items for this day.</p>
         ) : (
@@ -230,12 +235,12 @@ export function CompactCalendar({
                 )}
               </Link>
             ))}
-            {selectedAgenda.length > 4 && (
+            {dayCount > 4 && (
               <Link
                 to="/execution/calendar"
                 className="block px-1.5 text-[11px] text-[var(--accent-primary)] hover:underline"
               >
-                +{selectedAgenda.length - 4} more on Calendar
+                +{dayCount - 4} more on Calendar
               </Link>
             )}
           </div>

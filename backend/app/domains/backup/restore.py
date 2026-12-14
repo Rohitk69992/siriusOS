@@ -1109,7 +1109,9 @@ def restore_backup(
                 storage_verify_report = target_store.verify_integrity(
                     db, limit=max(100, len(manifest["objects"]) + 10)
                 )
-                db.commit()
+                # Integrity probing updates verified_at. Retain the independently
+                # reconciled database image for subsequent authority review.
+                db.rollback()
             if storage_verify_report["missing"] or storage_verify_report["corrupted"]:
                 raise BackupRestoreError(
                     "Post-restore Storage.verify_integrity reported missing or corrupted objects."
