@@ -33,6 +33,11 @@ import { useUIStore } from '@/stores/useUIStore';
 import type { Attachment, FileKind } from '@/types/domain';
 import { formatTimestamp } from '@/utils/dates';
 import { triggerBlobDownload } from '@/utils/export';
+import {
+  ACCEPTED_FILE_INPUT_ATTR,
+  SUPPORTED_FILES_DESCRIPTION,
+  validateUploadFile,
+} from '@/utils/filePolicy';
 import { formatBytes } from '@/utils/hash';
 
 const LazyPdfViewerModal = lazy(() =>
@@ -110,6 +115,15 @@ export function DigitalLibraryPage() {
         });
         continue;
       }
+      const policy = validateUploadFile(file);
+      if (!policy.valid) {
+        pushToast({
+          title: 'Unsupported file',
+          description: policy.reason,
+          variant: 'error',
+        });
+        continue;
+      }
       try {
         const res = await uploadFile.mutateAsync(file);
         setUploadProgress({ completed: idx + 1, total: list.length, fileName: file.name });
@@ -138,6 +152,15 @@ export function DigitalLibraryPage() {
       setActiveBlob(null);
       setActiveAttachment(att);
       setPdfModalOpen(true);
+      return;
+    }
+    if (serverMode && att.fileKind === 'other') {
+      if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+      setActiveAttachment(att);
+      setActiveBlob(null);
+      setActiveObjectUrl(null);
+      setActiveTextContent('');
+      setGenericPreviewOpen(true);
       return;
     }
     const blob = await workspaceService.getAttachmentBlob(att.id);
@@ -233,6 +256,7 @@ export function DigitalLibraryPage() {
               <input
                 type="file"
                 multiple
+                accept={ACCEPTED_FILE_INPUT_ATTR}
                 className="sr-only"
                 onChange={(e) => void handleUploadFiles(e.target.files)}
               />
@@ -259,7 +283,7 @@ export function DigitalLibraryPage() {
             : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)] hover:border-[var(--border-primary)]'
         }`}
       >
-        Drop PDFs, images, Markdown, or documents here to store locally (50 MB max per file)
+        Drop {SUPPORTED_FILES_DESCRIPTION} here to store privately
       </div>
 
       {/* Transient upload progress indicator */}
@@ -313,9 +337,7 @@ export function DigitalLibraryPage() {
           <option value="image">Images</option>
           <option value="markdown">Markdown</option>
           <option value="text">Text</option>
-          <option value="doc">Word Docs</option>
-          <option value="presentation">Presentations</option>
-          <option value="spreadsheet">Spreadsheets</option>
+          <option value="other">ZIP Archives &amp; Other</option>
         </NativeSelect>
         <NativeSelect
           aria-label="Filter by collection"
@@ -338,7 +360,7 @@ export function DigitalLibraryPage() {
               ? 'No documents uploaded.'
               : 'No files match your filter'
           }
-          description="Upload PDFs, images, Markdown files, or documents to store and inspect them locally."
+          description={`Upload ${SUPPORTED_FILES_DESCRIPTION} to store privately.`}
           action={
             <label className="inline-flex h-8.5 items-center gap-1.5 rounded-[6px] bg-[var(--accent-primary)] px-3 text-[13px] font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)] cursor-pointer">
               <FileUp className="w-4 h-4" />
@@ -346,6 +368,7 @@ export function DigitalLibraryPage() {
               <input
                 type="file"
                 multiple
+                accept={ACCEPTED_FILE_INPUT_ATTR}
                 className="sr-only"
                 onChange={(e) => void handleUploadFiles(e.target.files)}
               />

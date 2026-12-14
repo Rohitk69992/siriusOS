@@ -233,7 +233,7 @@ class AppSecuritySettings(BaseSettings):
     storage_retention_hours: int = Field(default=24, ge=1)
     storage_reservation_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     storage_max_multipart_fields: int = Field(default=6, ge=1, le=20)
-    storage_types: str = "pdf,png,jpg,jpeg,txt,md"
+    storage_types: str = "pdf,png,jpg,jpeg,txt,md,zip"
     max_upload_request_bytes: int = Field(
         default=51 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
     )
@@ -381,7 +381,7 @@ class AppSecuritySettings(BaseSettings):
         if self.resolved_preauth_cookie_name.startswith("__Host-") and not self.resolved_cookie_secure:
             raise ValueError("__Host- preauth CSRF cookie requires Secure=True.")
 
-        supported_types = {"pdf", "png", "jpg", "jpeg", "txt", "md"}
+        supported_types = {"pdf", "png", "jpg", "jpeg", "txt", "md", "zip"}
         parsed_types = [t.strip().lower() for t in self.storage_types.split(",") if t.strip()]
         if not parsed_types:
             raise ValueError("storage_types must contain at least one allowed extension.")

@@ -2,6 +2,7 @@ import type { WorkspaceServiceContract } from '@/types/services';
 import type { WorkspaceSnapshot, CustomDatabase, Note, LearningTrack, Task, Attachment } from '@/types/domain';
 import type { WorkspacePreferences } from '@/types/settings';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { validateUploadFile } from '@/utils/filePolicy';
 import { extractLinkedNoteIdsFromHtml } from '@/utils/graph';
 import { fields, type ServerLearningTrackRead } from './workspaceFields.generated';
 import { hasNoteDraft } from './noteDraft';
@@ -428,6 +429,10 @@ export const serverWorkspace: WorkspaceServiceContract = {
   updateNote: (id, patch, options) => notes.update(id, {...noteBody(patch), ...options}),
   softDeleteNote: notes.remove,
   uploadFile: (file, options) => serialized(async () => {
+    const policy = validateUploadFile(file);
+    if (!policy.valid) {
+      throw new Error(policy.reason);
+    }
     const form = new FormData();
     form.append('file',file);
     if (options?.collectionId) form.append('collectionId',options.collectionId);

@@ -3374,7 +3374,7 @@
           "attachments"
         ],
         "summary": "Upload Attachment",
-        "description": "Owner session, trusted Origin and X-CSRF-Token required. Streams multipart file to private storage.\nAccepted defaults are PDF, PNG, JPEG, UTF-8 TXT and MD. Retry safely with Idempotency-Key.",
+        "description": "Owner session, trusted Origin and X-CSRF-Token required. Streams multipart file to private storage.\nAccepted defaults are PDF, PNG, JPEG, UTF-8 TXT, MD, and ZIP. Retry safely with Idempotency-Key.",
         "operationId": "upload_attachment_api_v1_attachments_upload_post",
         "parameters": [
           {
@@ -3522,6 +3522,18 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-zip-compressed": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -3552,6 +3564,18 @@
                 }
               },
               "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-zip-compressed": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3670,6 +3694,18 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-zip-compressed": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -3700,6 +3736,18 @@
                 }
               },
               "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-zip-compressed": {
                 "schema": {
                   "type": "string",
                   "format": "binary"

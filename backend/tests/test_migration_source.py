@@ -781,3 +781,279 @@ def test_chromium_tiptap_math_and_undefined_roundtrip(clean_test_db, app_engine,
     assert execute(app_engine, store, archive, manifest["snapshotId"], manifest["sourceOrigin"], approval=approval) == "imported"
     with app_engine.connect() as conn:
         assert differences(conn, docs, store) == []
+
+
+def _build_migration_archive_with_attachments(path, attachments_spec, *, origin="http://127.0.0.1:4175"):
+    import hashlib
+    import json
+    from zipfile import ZipFile
+
+    docs = mixed_source()
+    ws = docs["workspace.json"]
+    note_id = ws["notes"][0]["id"]
+    col_id = ws["collections"][0]["id"]
+    tag_id = ws["tags"][0]["id"]
+    db = ws["databases"][0]
+    times = {"createdAt": "2020-01-01T00:00:00Z", "updatedAt": "2021-01-01T00:00:00Z"}
+
+    blobs = []
+    entries = {}
+    first_att_id = None
+    for spec in attachments_spec:
+        att_id = str(uuid4())
+        if first_att_id is None:
+            first_att_id = att_id
+        raw = spec["bytes"]
+        sha = hashlib.sha256(raw).hexdigest()
+        obj_path = "objects/" + sha
+        entries[obj_path] = raw
+        row = {
+            **times,
+            "id": att_id,
+            "name": spec["name"],
+            "originalName": spec["originalName"],
+            "mimeType": spec["mimeType"],
+            "sizeBytes": len(raw),
+            "fileKind": spec["fileKind"],
+            "contentHash": sha,
+            "collectionId": col_id if spec.get("link_collection", True) else None,
+            "tagIds": [tag_id] if spec.get("link_tag", True) else [],
+            "favorite": bool(spec.get("favorite", False)),
+            "lastOpenedAt": times["updatedAt"],
+        }
+        ws["attachments"].append(row)
+        blobs.append(
+            {
+                "id": att_id,
+                "archivePath": obj_path,
+                "updatedAt": times["updatedAt"],
+                "sizeBytes": len(raw),
+                "mimeType": spec["mimeType"],
+                "sha256": sha,
+            }
+        )
+
+    if first_att_id is not None:
+        ws["notes"][0]["attachmentIds"] = [first_att_id]
+        db["properties"].append({"id": "p-file", "name": "Attachment", "type": "file"})
+        db["records"][0]["values"]["p-file"] = first_att_id
+
+    entries.update(
+        {
+            "workspace.json": json.dumps(ws).encode(),
+            "preferences.json": json.dumps(docs["preferences.json"]).encode(),
+            "meta.json": json.dumps({"initialized": True, "createdAt": times["createdAt"]}).encode(),
+            "blobs.json": json.dumps(blobs).encode(),
+            "undefined.json": json.dumps({"workspace.json": [], "preferences.json": [], "meta.json": []}).encode(),
+        }
+    )
+    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()}
+    snapshot_id = hashlib.sha256(json.dumps(sorted(hashes.items()), separators=(",", ":")).encode()).hexdigest()
+    manifest = {
+        "format": "siriusos-backup-zip",
+        "formatVersion": 2,
+        "purpose": "migration",
+        "sourceOrigin": origin,
+        "databaseVersion": 1,
+        "workspaceSchemaVersion": 2,
+        "snapshotId": snapshot_id,
+        "exportedAt": times["updatedAt"],
+        "checksums": hashes,
+        "recordCounts": {k: len(v) for k, v in ws.items() if isinstance(v, list)},
+    }
+    with ZipFile(path, "x") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+        archive.writestr("manifest.json", json.dumps(manifest))
+    return snapshot_id, ws["attachments"]
+
+
+def test_zip_attachment_migration_preserves_metadata_relationships_and_bytes(
+    clean_test_db, app_engine, app_session_factory, test_settings, tmp_path
+):
+    import io
+    import secrets
+    from zipfile import ZIP_DEFLATED, ZipFile
+    from fastapi.testclient import TestClient
+    from pypdf import PdfWriter
+    from app.auth.password import Argon2PasswordService
+    from app.auth.service import initialize_owner
+    from app.cli.migration_archive import read_verified_archive
+    from app.cli.migration_inventory import destination_inventory
+    from app.core.config import AppSecuritySettings
+    from app.domains.migration_reconcile import differences
+    from app.domains.migration_source import rows_for_workspace
+    from app.domains.storage import Storage
+    from app.main import create_app
+    from app.api.v1.migration_rehearsal import router
+
+    pdf_buf = io.BytesIO()
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=72, height=72)
+    pdf.write(pdf_buf)
+    pdf_bytes = pdf_buf.getvalue()
+
+    zip_buf = io.BytesIO()
+    with ZipFile(zip_buf, mode="w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("folder/notes.txt", b"Preserved ZIP attachment bytes")
+    zip_bytes = zip_buf.getvalue()
+
+    archive = tmp_path / "zip-migration.zip"
+    origin = "http://127.0.0.1:4175"
+    snapshot_id, expected_atts = _build_migration_archive_with_attachments(
+        archive,
+        [
+            {
+                "name": "Project Archive Bundle",
+                "originalName": "bundle.zip",
+                "mimeType": "application/x-zip-compressed",
+                "fileKind": "other",
+                "bytes": zip_bytes,
+                "favorite": True,
+            },
+            {
+                "name": "Reference PDF",
+                "originalName": "paper.pdf",
+                "mimeType": "application/pdf",
+                "fileKind": "pdf",
+                "bytes": pdf_bytes,
+                "link_collection": False,
+                "link_tag": False,
+            },
+        ],
+        origin=origin,
+    )
+    zip_att_id = expected_atts[0]["id"]
+
+    docs = read_verified_archive(archive)
+    store = Storage(AppSecuritySettings(environment="test", storage_root=tmp_path / "vault"))
+    rows_for_workspace(docs, allowed_extensions=store.types)
+    assert destination_inventory(archive, store)["mappingBlocked"] is False
+
+    pw = secrets.token_urlsafe(24)
+    sec = AppSecuritySettings(environment="test", storage_root=store.root, allowed_origins=[origin])
+    initialize_owner(
+        app_session_factory,
+        username="owner",
+        display_name="Owner",
+        password=pw,
+        confirm_password=pw,
+        password_service=Argon2PasswordService(),
+        settings=sec,
+    )
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    app.include_router(router)
+    headers = {"Origin": origin, "Content-Type": "application/zip", "X-Source-Snapshot": snapshot_id}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        pre = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+        headers["X-CSRF-Token"] = client.post(
+            "/api/v1/auth/unlock", json={"password": pw}, headers={"Origin": origin, "X-CSRF-Token": pre}
+        ).json()["csrf_token"]
+        preview = client.post("/api/v1/imports/migration/preview", headers=headers, content=archive.read_bytes())
+        assert preview.status_code == 200
+        preview_body = preview.json()
+        assert preview_body["mappingBlocked"] is False and "approval" in preview_body
+
+        exec_res = client.post(
+            "/api/v1/imports/migration/execute",
+            headers={
+                **headers,
+                "X-Confirm-Migration": "isolated-rehearsal",
+                "X-Migration-Plan": preview_body["approval"],
+            },
+            content=archive.read_bytes(),
+        )
+        assert exec_res.status_code == 200 and exec_res.json()["result"] == "imported"
+
+        with app_engine.connect() as conn:
+            assert differences(conn, docs, store) == []
+
+        meta = client.get(f"/api/v1/attachments/{zip_att_id}").json()
+        assert meta["name"] == "Project Archive Bundle"
+        assert meta["originalName"] == "bundle.zip"
+        assert meta["fileKind"] == "other"
+        assert meta["mimeType"] == "application/x-zip-compressed"
+        assert meta["favorite"] is True
+        assert meta["collectionId"] is not None
+        assert len(meta["tagIds"]) == 1
+
+        dl = client.get(f"/api/v1/attachments/{zip_att_id}/download")
+        assert dl.status_code == 200 and dl.content == zip_bytes
+        assert dl.headers["content-type"].startswith("application/x-zip-compressed")
+        assert dl.headers["content-disposition"].startswith("attachment; filename=")
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"name": "Tool", "originalName": "tool.exe", "mimeType": "application/x-msdownload", "fileKind": "other"},
+        {"name": "FakeMime", "originalName": "bad.zip", "mimeType": "text/plain", "fileKind": "other"},
+        {"name": "WrongKind", "originalName": "badkind.zip", "mimeType": "application/zip", "fileKind": "doc"},
+        {"name": "GenericMime", "originalName": "ambig.zip", "mimeType": "application/octet-stream", "fileKind": "other"},
+    ],
+)
+def test_unsupported_attachment_formats_detected_during_migration_preview(
+    clean_test_db, app_engine, app_session_factory, test_settings, tmp_path, spec
+):
+    import secrets
+    from fastapi.testclient import TestClient
+    from app.auth.password import Argon2PasswordService
+    from app.auth.service import initialize_owner
+    from app.cli.migration_archive import read_verified_archive
+    from app.cli.migration_inventory import destination_inventory
+    from app.core.config import AppSecuritySettings
+    from app.domains.migration_source import rows_for_workspace
+    from app.domains.storage import Storage
+    from app.main import create_app
+    from app.models.library import Attachment, FileObject
+    from app.api.v1.migration_rehearsal import router
+
+    archive = tmp_path / "unsupported-preview.zip"
+    origin = "http://127.0.0.1:4175"
+    snapshot_id, _ = _build_migration_archive_with_attachments(
+        archive,
+        [{**spec, "bytes": b"PK\x05\x06" + b"\x00" * 18}],
+        origin=origin,
+    )
+    docs = read_verified_archive(archive)
+    store = Storage(AppSecuritySettings(environment="test", storage_root=tmp_path / "vault"))
+
+    with pytest.raises(ArchiveError, match="unsupported attachment format"):
+        rows_for_workspace(docs, allowed_extensions=store.types)
+    assert destination_inventory(archive, store)["mappingBlocked"] is True
+
+    pw = secrets.token_urlsafe(24)
+    sec = AppSecuritySettings(environment="test", storage_root=store.root, allowed_origins=[origin])
+    initialize_owner(
+        app_session_factory,
+        username="owner",
+        display_name="Owner",
+        password=pw,
+        confirm_password=pw,
+        password_service=Argon2PasswordService(),
+        settings=sec,
+    )
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    app.include_router(router)
+    headers = {"Origin": origin, "Content-Type": "application/zip", "X-Source-Snapshot": snapshot_id}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        pre = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+        headers["X-CSRF-Token"] = client.post(
+            "/api/v1/auth/unlock", json={"password": pw}, headers={"Origin": origin, "X-CSRF-Token": pre}
+        ).json()["csrf_token"]
+        preview = client.post("/api/v1/imports/migration/preview", headers=headers, content=archive.read_bytes())
+        assert preview.status_code == 200
+        preview_body = preview.json()
+        assert preview_body["mappingBlocked"] is True
+        assert "approval" not in preview_body
+
+        exec_res = client.post(
+            "/api/v1/imports/migration/execute",
+            headers={**headers, "X-Confirm-Migration": "isolated-rehearsal"},
+            content=archive.read_bytes(),
+        )
+        assert exec_res.status_code == 422
+
+    with app_engine.connect() as conn:
+        assert conn.scalar(select(Attachment.id)) is None
+        assert conn.scalar(select(FileObject.id)) is None

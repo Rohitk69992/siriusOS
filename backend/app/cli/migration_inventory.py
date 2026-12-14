@@ -35,7 +35,7 @@ def destination_inventory(path: Path, store=None):
     counts = {"sourceRecords": 0, "existingIds": 0, "nonUuidIds": 0, "registryCollisions": 0}
     from app.domains.migration_source import rows_for_workspace
     try:
-        plan = rows_for_workspace(docs)
+        plan = rows_for_workspace(docs, allowed_extensions=store.types if store is not None else None)
         counts["mappingBlocked"] = False
     except (ValueError, KeyError, TypeError, AttributeError):
         plan = None

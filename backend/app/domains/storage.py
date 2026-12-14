@@ -14,11 +14,13 @@ import re
 import secrets
 import shutil
 import stat
+import struct
 import tempfile
 import threading
 import time
 import unicodedata
 import uuid
+import zipfile
 from typing import Any
 
 from filelock import FileLock, Timeout
@@ -68,6 +70,15 @@ TYPES: dict[str, str] = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
     "png": "image/png",
+    "zip": "application/zip",
+}
+MIME_ALIASES: dict[str, frozenset[str]] = {
+    "zip": frozenset({"application/zip", "application/x-zip-compressed"}),
+}
+_CANONICAL_MIME_BY_VALUE: dict[str, str] = {
+    alias: canonical
+    for ext, canonical in TYPES.items()
+    for alias in MIME_ALIASES.get(ext, frozenset({canonical}))
 }
 _EXT_TO_KIND: dict[str, str] = {
     "pdf": "pdf",
@@ -76,7 +87,11 @@ _EXT_TO_KIND: dict[str, str] = {
     "jpg": "image",
     "jpeg": "image",
     "png": "image",
+    "zip": "other",
 }
+_MAX_ZIP_ENTRIES = 100_000
+_ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06")
+_ZIP_LOCAL_HEADER_SIG = b"PK\x03\x04"
 _FORBIDDEN_TEXT_SIGNATURES: tuple[bytes, ...] = (
     b"%PDF-",
     b"MZ",
@@ -84,7 +99,45 @@ _FORBIDDEN_TEXT_SIGNATURES: tuple[bytes, ...] = (
     b"\x89PNG\r\n\x1a\n",
     b"\xff\xd8\xff",
     b"PK\x03\x04",
+    b"PK\x05\x06",
 )
+
+
+def accepted_mimes_for(ext: str) -> frozenset[str]:
+    """Return every accepted normalized MIME type for a supported file extension."""
+    canonical = TYPES.get(ext)
+    if canonical is None:
+        return frozenset()
+    return MIME_ALIASES.get(ext, frozenset({canonical}))
+
+
+def canonical_mime_for(mime: str | None) -> str:
+    """Normalize accepted MIME aliases (e.g., application/x-zip-compressed) to canonical MIME."""
+    norm = (mime or "").split(";", 1)[0].strip().lower()
+    return _CANONICAL_MIME_BY_VALUE.get(norm, norm)
+
+
+def validate_attachment_policy(
+    original_name: str,
+    mime_type: str | None,
+    file_kind: str,
+    *,
+    allowed_extensions: set[str] | frozenset[str] | tuple[str, ...] | None = None,
+) -> tuple[str, str]:
+    """Validate extension, declared MIME, and fileKind against the storage security policy."""
+    allowed = set(TYPES) if allowed_extensions is None else (set(allowed_extensions) & set(TYPES))
+    clean_name = filename(original_name)
+    ext = clean_name.rsplit(".", 1)[1].lower()
+    if ext not in allowed:
+        raise UnsupportedMediaTypeError(f"Unsupported file extension .{ext}.")
+    norm_mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    allowed_mimes = accepted_mimes_for(ext)
+    if norm_mime not in allowed_mimes:
+        raise UnsupportedMediaTypeError(f"Unsupported or mismatched MIME type for .{ext}.")
+    expected_kind = _EXT_TO_KIND[ext]
+    if file_kind != expected_kind:
+        raise DomainValidationError(f"Attachment fileKind {file_kind!r} does not match .{ext}.")
+    return ext, norm_mime
 _DANGEROUS_PDF_KEYS = frozenset(
     {
         "/JavaScript",
@@ -267,6 +320,36 @@ def _check_pdf_active_content(reader: PdfReader) -> int:
                 stack.append((item, depth + 1))
 
     return page_count
+
+
+def _validate_zip_file(path: Path, size: int) -> None:
+    """Verify ZIP container signature, EOCD, and entry headers without extracting contents."""
+    if size < 22:
+        raise DomainValidationError("Invalid or truncated ZIP archive.")
+    with path.open("rb") as stream:
+        head = stream.read(4)
+        if head not in _ZIP_SIGNATURES:
+            raise DomainValidationError("Invalid ZIP file signature.")
+        stream.seek(0)
+        try:
+            with zipfile.ZipFile(stream, mode="r") as archive:
+                infos = archive.infolist()
+                if len(infos) > _MAX_ZIP_ENTRIES:
+                    raise DomainValidationError("ZIP archive entry count exceeds safety limit.")
+                if not infos and head != b"PK\x05\x06":
+                    raise DomainValidationError("Invalid empty ZIP archive header.")
+                for info in infos:
+                    if info.volume != 0 or info.header_offset < 0 or info.compress_size < 0:
+                        raise DomainValidationError("Unsupported or corrupted ZIP entry metadata.")
+                    if info.header_offset + 30 + info.compress_size > size:
+                        raise DomainValidationError("ZIP entry offset or size exceeds archive length.")
+                    stream.seek(info.header_offset)
+                    if stream.read(4) != _ZIP_LOCAL_HEADER_SIG:
+                        raise DomainValidationError("Corrupted ZIP local file header.")
+        except DomainValidationError:
+            raise
+        except (zipfile.BadZipFile, struct.error, ValueError, EOFError, OSError) as exc:
+            raise DomainValidationError("Invalid or corrupted ZIP archive.") from exc
 
 
 class Storage:
@@ -732,7 +815,7 @@ class Storage:
                         name=resolved_name,
                         size_bytes=upload.size,
                         content_hash=digest,
-                        mime_type=upload.mime,
+                        mime_type=obj_row.mime_type,
                         file_kind=upload.kind,
                         collection_id=upload.collection_id,
                         total_pages=obj_row.verified_page_count,
@@ -837,7 +920,9 @@ class Storage:
                     created_pending_obj_id = obj.id
                     need_link = True
                 else:
-                    if obj.byte_size != upload.size or obj.mime_type != upload.mime:
+                    if obj.byte_size != upload.size or canonical_mime_for(obj.mime_type) != canonical_mime_for(
+                        upload.mime
+                    ):
                         raise DomainConflictError("Content identity or type mismatch.")
                     if obj.upload_status in {"missing", "corrupted", "quarantined"}:
                         raise Unavailable("Stored object is in an unhealthy state requiring maintenance.")
@@ -1284,6 +1369,7 @@ class Ingestion:
         self.collection_id: uuid.UUID | None = None
         self.tag_ids: list[uuid.UUID] | None = None
         self.verified_page_count: int | None = None
+        self.ext: str = ""
         self.mime: str = "application/octet-stream"
         self.kind: str = "other"
         self._current_field: str | None = None
@@ -1325,13 +1411,16 @@ class Ingestion:
                         raise DomainValidationError("Expected one file part.")
                     self.name = filename(event.filename)
                     ext = self.name.rsplit(".", 1)[1].lower()
-                    if ext not in self.store.types or event.content_type not in (
+                    raw_ct = (event.content_type or "").split(";", 1)[0].strip().lower() or None
+                    allowed_mimes = accepted_mimes_for(ext)
+                    if ext not in self.store.types or raw_ct not in (
                         None,
                         "application/octet-stream",
-                        TYPES[ext],
+                        *allowed_mimes,
                     ):
                         raise UnsupportedMediaTypeError("Unsupported file or conflicting MIME type.")
-                    self.mime = TYPES[ext]
+                    self.ext = ext
+                    self.mime = raw_ct if raw_ct in allowed_mimes else TYPES[ext]
                     self.kind = _EXT_TO_KIND.get(ext, "other")
                 self._current_field = field_name
                 self._field_buf.clear()
@@ -1453,7 +1542,12 @@ class Ingestion:
                 Image.MAX_IMAGE_PIXELS = prev_max
             if img_error is not None:
                 self._quarantine_and_raise(*img_error)
-        else:
+        elif self.ext == "zip":
+            try:
+                _validate_zip_file(self.path, self.size)
+            except DomainValidationError as exc:
+                self._quarantine_and_raise("invalid_zip", exc.detail)
+        elif self.kind in {"text", "markdown"}:
             decoder = codecs.getincrementaldecoder("utf-8")()
             try:
                 with self.path.open("rb") as stream:
@@ -1466,8 +1560,13 @@ class Ingestion:
                         first = False
                         decoder.decode(chunk)
                     decoder.decode(b"", final=True)
-            except (UnicodeDecodeError, ValueError) as exc:
+            except (UnicodeDecodeError, ValueError):
                 self._quarantine_and_raise("invalid_text_or_polyglot", "Invalid UTF-8 text or disguised binary.")
+        else:
+            self._quarantine_and_raise(
+                "unsupported_file_validation",
+                "Unsupported file format for content validation.",
+            )
 
     def close(self) -> None:
         try:

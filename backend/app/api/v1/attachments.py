@@ -197,7 +197,7 @@ async def upload_attachment(
     request: Request, response: Response, key: str | None = Depends(get_idempotency_key)
 ) -> AttachmentRead:
     """Owner session, trusted Origin and X-CSRF-Token required. Streams multipart file to private storage.
-    Accepted defaults are PDF, PNG, JPEG, UTF-8 TXT and MD. Retry safely with Idempotency-Key.
+    Accepted defaults are PDF, PNG, JPEG, UTF-8 TXT, MD, and ZIP. Retry safely with Idempotency-Key.
     """
     if not request.headers.get("origin"):
         raise OriginRejectedError()
@@ -298,7 +298,15 @@ class DocumentResponse(StreamingResponse):
 BINARY = {
     "content": {
         mime: {"schema": {"type": "string", "format": "binary"}}
-        for mime in ["application/pdf", "image/jpeg", "image/png", "text/plain", "text/markdown"]
+        for mime in [
+            "application/pdf",
+            "image/jpeg",
+            "image/png",
+            "text/plain",
+            "text/markdown",
+            "application/zip",
+            "application/x-zip-compressed",
+        ]
     }
 }
 DELIVERY = {

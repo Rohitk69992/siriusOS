@@ -10,7 +10,6 @@ import type {
   Collection,
   CustomDatabase,
   EntityType,
-  FileKind,
   FocusSession,
   Goal,
   InboxItem,
@@ -53,6 +52,11 @@ import { getTodayDateKey } from '@/utils/dates';
 import { extractLinkedNoteIdsFromHtml } from '@/utils/graph';
 import { computeBlobSha256 } from '@/utils/hash';
 import { evaluateRecurringTasks } from '@/utils/recurrence';
+import {
+  MAX_ATTACHMENT_BYTES,
+  validateUploadFile,
+  verifyClientZipHeader,
+} from '@/utils/filePolicy';
 import { sanitizeRichHtml, stripHtmlToText } from '@/utils/sanitize';
 import { normalizeUrlForDedupe, validateSafeUrl } from '@/utils/url';
 import { generateId } from '@/utils/uuid';
@@ -62,28 +66,7 @@ import {
   wouldCreateTaskDependencyCycle,
 } from '@/utils/validation';
 
-export const MAX_PROTOTYPE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB browser limit
-
-function detectFileKind(file: File): FileKind {
-  const mime = file.type.toLowerCase();
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
-  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
-    return 'image';
-  }
-  if (ext === 'md' || ext === 'markdown' || mime === 'text/markdown') return 'markdown';
-  if (mime.startsWith('text/') || ['txt', 'csv', 'json', 'log', 'ts', 'py'].includes(ext)) {
-    return 'text';
-  }
-  if (['doc', 'docx', 'odt', 'rtf'].includes(ext) || mime.includes('word')) return 'doc';
-  if (['ppt', 'pptx', 'odp', 'key'].includes(ext) || mime.includes('presentation')) {
-    return 'presentation';
-  }
-  if (['xls', 'xlsx', 'ods'].includes(ext) || mime.includes('spreadsheet') || mime.includes('excel')) {
-    return 'spreadsheet';
-  }
-  return 'other';
-}
+export const MAX_PROTOTYPE_FILE_BYTES = MAX_ATTACHMENT_BYTES; // 50 MB browser limit
 
 export class MockWorkspaceService implements WorkspaceServiceContract {
   private writeQueue: Promise<unknown> = Promise.resolve();
@@ -547,10 +530,12 @@ export class MockWorkspaceService implements WorkspaceServiceContract {
     file: File,
     options?: { collectionId?: string | null; tagIds?: string[] },
   ): Promise<{ attachment: Attachment; duplicateOf?: Attachment }> {
-    if (file.size > MAX_PROTOTYPE_FILE_BYTES) {
-      throw new Error(
-        `File "${file.name}" exceeds the 50 MB prototype browser upload limit.`,
-      );
+    const policy = validateUploadFile(file);
+    if (!policy.valid) {
+      throw new Error(policy.reason);
+    }
+    if (policy.extension === 'zip') {
+      await verifyClientZipHeader(file);
     }
 
     const contentHash = await computeBlobSha256(file);
@@ -561,7 +546,7 @@ export class MockWorkspaceService implements WorkspaceServiceContract {
 
     const id = generateId();
     const now = new Date().toISOString();
-    const fileKind = detectFileKind(file);
+    const fileKind = policy.fileKind;
     let snippet = '';
     if (fileKind === 'text' || fileKind === 'markdown') {
       try {
@@ -573,9 +558,9 @@ export class MockWorkspaceService implements WorkspaceServiceContract {
 
     const attachment: Attachment = {
       id,
-      name: file.name,
-      originalName: file.name,
-      mimeType: file.type || 'application/octet-stream',
+      name: policy.cleanName,
+      originalName: policy.cleanName,
+      mimeType: policy.mimeType,
       sizeBytes: file.size,
       fileKind,
       contentHash,

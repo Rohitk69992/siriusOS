@@ -14,7 +14,7 @@ Use the [generated OpenAPI document](openapi.v1.json) and [TypeScript adapter](.
 
 Supply `If-Match` with the quoted metadata version. PATCH accepts `expectedVersion` where defined. Missing, conflicting header/body, stale header and stale body return 428, 422, 412 and 409 respectively. Restore through POST `/api/v1/trash/attachment/{id}/restore` and purge through DELETE `/api/v1/trash/attachment/{id}` with the Trash version.
 
-Ordinary uploads allow PDF, PNG, JPEG, TXT and Markdown. Default file and request limits are 50 and 51 MiB. Upload progress counts multipart bytes. Cancellation cannot undo an already committed request. Retry ambiguous responses with the same `Idempotency-Key` and identical content and fields. A new key permits another logical record.
+Ordinary uploads allow PDF, PNG, JPEG, TXT, Markdown and ZIP. Default file and request limits are 50 and 51 MiB. Upload progress counts multipart bytes. Cancellation cannot undo an already committed request. Retry ambiguous responses with the same `Idempotency-Key` and identical content and fields. A new key permits another logical record.
 
 Errors include 401 locked, 403 origin or CSRF, 404 absent or trashed, 408 timeout, 409 identity conflict, 413 size, 415 media, 422 invalid input, 429 capacity busy, 503 unavailable and 507 space or quota.
 

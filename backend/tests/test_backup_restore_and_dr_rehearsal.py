@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
+import io
 
 from argon2 import PasswordHasher
 import httpx
@@ -697,5 +699,162 @@ def test_historical_0004_restore_and_selective_recovery_and_reconciliation_misma
                     )
         finally:
             dispose_engine(engine_check)
+    finally:
+        cluster.stop(destroy_data=True)
+
+
+@pytest.mark.anyio
+async def test_zip_attachment_encrypted_backup_and_isolated_restore_recovery(
+    clean_test_db: None,
+    app_engine,
+    test_settings: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    from app.auth.password import Argon2PasswordService
+    from app.auth.service import initialize_owner
+    from app.database.session import create_session_factory
+    from app.models.library import Attachment, FileObject
+
+    src_vault = tmp_path / "src-vault"
+    backup_root = tmp_path / "backups"
+    key_file = tmp_path / "keys" / "backup.bkey"
+    rec_vault = tmp_path / "restored-vault"
+
+    sec = AppSecuritySettings(
+        environment="test",
+        storage_root=src_vault,
+        backup_root=backup_root,
+        backup_key_file=key_file,
+    )
+    owner_pw = "Synthetic-Zip-Backup-Pass-2026!"
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    store = app.state.storage = Storage(sec)
+    initialize_owner(
+        create_session_factory(app_engine),
+        username="owner",
+        display_name="Zip Backup Owner",
+        password=owner_pw,
+        confirm_password=owner_pw,
+        password_service=Argon2PasswordService(),
+        settings=sec,
+    )
+
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("archive/data.txt", b"Synthetic zip recovery payload" * 10)
+    zip_bytes = zbuf.getvalue()
+    zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+        pre = (await client.get("/api/v1/auth/csrf")).json()["csrf_token"]
+        unlock = await client.post(
+            "/api/v1/auth/unlock",
+            json={"password": owner_pw},
+            headers={"Origin": "http://127.0.0.1:5173", "X-CSRF-Token": pre},
+        )
+        assert unlock.status_code == 200
+        hdrs = {"Origin": "http://127.0.0.1:5173", "X-CSRF-Token": unlock.json()["csrf_token"]}
+        up = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("recover-me.zip", zip_bytes, "application/x-zip-compressed")},
+            headers=hdrs,
+        )
+        assert up.status_code == 201
+        att = up.json()
+        assert att["contentHash"] == zip_sha and att["fileKind"] == "other"
+        assert att["mimeType"] == "application/x-zip-compressed"
+
+    generate_key_file(key_file)
+    key_spec = load_key_from_file(key_file)
+    dest = init_backup_destination(backup_root, role="primary", environment="test", cfg=sec)
+    bkp = create_backup(
+        db_target=test_settings.resolve_target(use_app_role=False, use_test_db=True),
+        store=store,
+        dest=dest,
+        sec_cfg=sec,
+        key_spec=key_spec,
+        backup_type="manual",
+        pinned=True,
+    )
+    assert verify_backup_set(dest.backups_dir / bkp["backupId"], key_spec=key_spec)["ok"] is True
+
+    mig_pw = secrets.token_urlsafe(24)
+    app_pw = secrets.token_urlsafe(24)
+    cluster = _DisposablePgCluster(tmp_path / "zip-pg", migrator_pw=mig_pw, app_pw=app_pw)
+    cluster.start()
+    try:
+        target_mig = ResolvedDbTarget(
+            host="127.0.0.1",
+            port=cluster.port,
+            database="zip_restored",
+            user="siriusos_migrator",
+            password=mig_pw,
+            role_kind="test-migrator",
+        )
+        target_app = ResolvedDbTarget(
+            host="127.0.0.1",
+            port=cluster.port,
+            database="zip_restored",
+            user="siriusos_app",
+            password=app_pw,
+            role_kind="test-app",
+        )
+        res = restore_backup(
+            backup_id=bkp["backupId"],
+            dest=dest,
+            target_db_migrator=target_mig,
+            target_db_app=target_app,
+            target_storage_root=rec_vault,
+            target_environment="test",
+            dev_db_cfg=DatabaseSettings(),
+            sec_cfg=sec,
+            admin_user=cluster.admin_user,
+            admin_password=cluster.admin_pw,
+            key_spec=key_spec,
+            create_target_db=True,
+            verify_app_smoke=True,
+        )
+        assert res["ok"] is True
+
+        rec_db = DatabaseSettings(
+            test_db_host="127.0.0.1",
+            test_db_port=cluster.port,
+            test_db_name="zip_restored",
+            test_db_migration_user="siriusos_migrator",
+            test_db_migration_password=mig_pw,
+            test_db_app_user="siriusos_app",
+            test_db_app_password=app_pw,
+        )
+        rec_sec = AppSecuritySettings(environment="test", storage_root=rec_vault)
+        rec_engine = create_postgres_engine(rec_db, use_app_role=True, use_test_db=True)
+        try:
+            rec_store = Storage(rec_sec)
+            with rec_engine.connect() as conn:
+                row = conn.execute(
+                    text(
+                        "SELECT a.file_kind, a.mime_type, f.content_hash, f.byte_size "
+                        "FROM attachments a JOIN file_objects f ON a.file_object_id = f.id WHERE a.id = :id"
+                    ),
+                    {"id": uuid.UUID(att["id"])},
+                ).one()
+                assert tuple(row) == ("other", "application/x-zip-compressed", zip_sha, len(zip_bytes))
+            rec_app = create_app(db_settings=rec_db, security_settings=rec_sec, engine=rec_engine)
+            rec_app.state.storage = rec_store
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=rec_app), base_url="http://127.0.0.1"
+            ) as rec_client:
+                pre2 = (await rec_client.get("/api/v1/auth/csrf")).json()["csrf_token"]
+                un2 = await rec_client.post(
+                    "/api/v1/auth/unlock",
+                    json={"password": owner_pw},
+                    headers={"Origin": "http://127.0.0.1:5173", "X-CSRF-Token": pre2},
+                )
+                assert un2.status_code == 200
+                dl = await rec_client.get(f"/api/v1/attachments/{att['id']}/download")
+                assert dl.status_code == 200 and dl.content == zip_bytes
+                assert dl.headers["content-type"].startswith("application/x-zip-compressed")
+                assert dl.headers["content-disposition"].startswith("attachment; filename=")
+        finally:
+            dispose_engine(rec_engine)
     finally:
         cluster.stop(destroy_data=True)

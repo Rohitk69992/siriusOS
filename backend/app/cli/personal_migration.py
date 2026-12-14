@@ -120,7 +120,7 @@ def plan(conn, docs, store, archive, proof):
             and total <= cfg.storage_quota_bytes
             and shutil.disk_usage(store.root).free >= total + largest + cfg.storage_free_bytes,
             "capacity exceeded")
-    rows_for_workspace(docs)
+    rows_for_workspace(docs, allowed_extensions=store.types)
     return digest(dict(policy="empty-only-v1", target=identity, vault=str(store.root.resolve()),
                        device=store.device, inventory=digest(inventory), backup=digest(proof["manifest"]),
                        source=docs["manifest.json"], archive=archive_hash(archive),

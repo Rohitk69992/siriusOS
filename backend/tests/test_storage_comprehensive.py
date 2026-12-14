@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 import uuid
+import zipfile
 
 import httpx
 from PIL import Image
@@ -93,6 +94,14 @@ def _build_pdf(*, pages: int = 2, js: str | None = None, launch: bool = False, p
 def _build_image(fmt: str = "PNG", size: tuple[int, int] = (32, 32)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color=(20, 40, 80)).save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def _build_zip(entries: dict[str, bytes] | None = None, *, compress: int = zipfile.ZIP_DEFLATED) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=compress) as zf:
+        for name, data in (entries or {}).items():
+            zf.writestr(name, data)
     return buf.getvalue()
 
 
@@ -653,3 +662,148 @@ async def test_storage_metrics_verify_endpoint_pending_deletion_and_cli(
 
     mismatch = run_cli("readiness", "--target", "dev", check=False)
     assert mismatch.returncode != 0
+
+
+@pytest.mark.anyio
+async def test_zip_attachment_validation_quarantine_dedupe_limits_and_download(
+    clean_test_db: None,
+    app_engine: Engine,
+    test_settings: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    sec = AppSecuritySettings(
+        environment="test",
+        storage_root=tmp_path / "vault-zip",
+        storage_max_file_bytes=4096,
+        storage_quarantine_max_bytes=200_000,
+    )
+    app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
+    store = app.state.storage = Storage(sec)
+
+    valid_zip = _build_zip({"nested/secret-doc.txt": b"Synthetic zip content\n", "nested/inner.html": b"<script>alert(1)</script>"})
+    empty_zip = _build_zip({})
+    other_zip = _build_zip({"dataset.csv": b"a,b\n1,2\n"})
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+        csrf = await _unlock(app_engine, client)
+        hdrs = {"X-CSRF-Token": csrf, "Origin": "http://127.0.0.1:5173"}
+
+        # Valid application/zip upload
+        up_std = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("archive-one.zip", valid_zip, "application/zip")},
+            headers=hdrs,
+        )
+        assert up_std.status_code == 201
+        std_meta = up_std.json()
+        assert std_meta["fileKind"] == "other"
+        assert std_meta["mimeType"] == "application/zip"
+        assert std_meta["integrityStatus"] == "verified"
+
+        # Valid application/x-zip-compressed upload preserves MIME and deduplicates identical bytes cleanly
+        up_win = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("archive-dup.zip", valid_zip, "application/x-zip-compressed")},
+            headers=hdrs,
+        )
+        assert up_win.status_code == 201
+        assert up_win.json()["fileObjectId"] == std_meta["fileObjectId"]
+
+        # Valid distinct Windows MIME ZIP preserves application/x-zip-compressed on FileObject & Attachment
+        up_distinct = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("windows-bundle.zip", other_zip, "application/x-zip-compressed")},
+            headers=hdrs,
+        )
+        assert up_distinct.status_code == 201
+        distinct_meta = up_distinct.json()
+        assert distinct_meta["fileKind"] == "other"
+        assert distinct_meta["mimeType"] == "application/x-zip-compressed"
+
+        # Empty 22-byte EOCD ZIP with generic MIME falls back cleanly to application/zip
+        up_empty = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("empty-eocd.zip", empty_zip, "application/octet-stream")},
+            headers=hdrs,
+        )
+        assert up_empty.status_code == 201
+        assert up_empty.json()["mimeType"] == "application/zip"
+
+        # Verify opaque attachment download headers and exact bytes (never inline, never extracted)
+        for endpoint in ("content", "download"):
+            res = await client.get(f"/api/v1/attachments/{distinct_meta['id']}/{endpoint}")
+            assert res.status_code == 200
+            assert res.content == other_zip
+            assert res.headers["content-type"].startswith("application/x-zip-compressed")
+            assert res.headers["content-disposition"].startswith("attachment; filename=")
+            assert res.headers["x-content-type-options"] == "nosniff"
+            assert res.headers["content-security-policy"] == "sandbox; default-src 'none'"
+            assert "private, no-store" in res.headers["cache-control"]
+
+        rng = await client.get(
+            f"/api/v1/attachments/{std_meta['id']}/download",
+            headers={"Range": "bytes=0-15"},
+        )
+        assert rng.status_code == 206 and rng.content == valid_zip[:16]
+
+        # Confirm archive entry paths were never extracted into private storage
+        on_disk = {p.name for p in store.root.rglob("*")}
+        assert "secret-doc.txt" not in on_disk and "inner.html" not in on_disk and "dataset.csv" not in on_disk
+
+        # Reject and quarantine malformed, truncated, fake, and polyglot ZIP payloads
+        eocd_pos = valid_zip.rfind(b"PK\x05\x06")
+        tampered_offset = bytearray(valid_zip)
+        cd_pos = tampered_offset.find(b"PK\x01\x02")
+        # Corrupt central directory local header offset out of bounds
+        tampered_offset[cd_pos + 42 : cd_pos + 46] = b"\xff\xff\x00\x00"
+        malformed_cases = [
+            ("text-as-zip.zip", b"not-a-zip-archive-at-all", "application/zip", "invalid_zip"),
+            ("short.zip", b"PK\x03\x04short", "application/zip", "invalid_zip"),
+            ("truncated.zip", valid_zip[:eocd_pos], "application/x-zip-compressed", "invalid_zip"),
+            ("png-as-zip.zip", _build_image("PNG"), "application/zip", "invalid_zip"),
+            ("polyglot.zip", b"<html><script>alert(1)</script></html>" + valid_zip, "application/zip", "invalid_zip"),
+            ("bad-cd-offset.zip", bytes(tampered_offset), "application/zip", "invalid_zip"),
+            ("zip-as-txt.txt", valid_zip, "text/plain", "invalid_text_or_polyglot"),
+            ("empty-zip-as-md.md", empty_zip, "text/markdown", "invalid_text_or_polyglot"),
+        ]
+        for fname, payload, mime, reason in malformed_cases:
+            bad = await client.post(
+                "/api/v1/attachments/upload",
+                files={"file": (fname, payload, mime)},
+                headers=hdrs,
+            )
+            assert bad.status_code == 422, f"{fname} returned {bad.status_code}: {bad.text}"
+
+        with transaction_scope(app.state.session_factory) as db:
+            reasons = list(db.scalars(select(StorageQuarantineRecord.reason_code)).all())
+            assert reasons.count("invalid_zip") == 6
+            assert reasons.count("invalid_text_or_polyglot") == 2
+
+        # Unsupported extension or conflicting MIME rejected cleanly with 415
+        bad_exe = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("installer.exe", valid_zip, "application/zip")},
+            headers=hdrs,
+        )
+        assert bad_exe.status_code == 415
+        bad_mime = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("fake.zip", valid_zip, "application/pdf")},
+            headers=hdrs,
+        )
+        assert bad_mime.status_code == 415
+
+        # Oversized synthetic ZIP rejected cleanly with 413 without creating FileObject
+        oversized_zip = _build_zip({"big.bin": b"Z" * 8000}, compress=zipfile.ZIP_STORED)
+        assert len(oversized_zip) > sec.storage_max_file_bytes
+        too_large = await client.post(
+            "/api/v1/attachments/upload",
+            files={"file": ("huge.zip", oversized_zip, "application/zip")},
+            headers=hdrs,
+        )
+        assert too_large.status_code == 413
+
+        # Logout enforces 401 on attachment download & content routes
+        await client.post("/api/v1/auth/logout", headers=hdrs)
+        assert (await client.get(f"/api/v1/attachments/{std_meta['id']}/download")).status_code == 401
+        assert (await client.get(f"/api/v1/attachments/{std_meta['id']}/content")).status_code == 401

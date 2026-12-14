@@ -148,7 +148,7 @@ def publish_checked(engine, store, path, expected_snapshot, expected_origin, app
     manifest = documents["manifest.json"]
     require(manifest["snapshotId"] == expected_snapshot and manifest["sourceOrigin"] == expected_origin,
             "stale snapshot or wrong origin")
-    rows_for_workspace(documents)
+    rows_for_workspace(documents, allowed_extensions=store.types)
     run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + expected_snapshot)
     ledger = WorkspaceImportLog.__table__
     with engine.begin() as conn:
@@ -220,7 +220,7 @@ def main():
             manifest = documents["manifest.json"]
             require(manifest["sourceOrigin"] == args.expected_origin and
                     manifest["snapshotId"] == args.expected_snapshot, "wrong preview source")
-            rows_for_workspace(documents)
+            rows_for_workspace(documents, allowed_extensions=store.types)
             report = destination_inventory(args.archive, store)
             require(not report["capacityBlocked"] and not report["inconsistentObjects"], "storage conflict")
             with engine.begin() as conn:

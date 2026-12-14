@@ -1,4 +1,5 @@
 import { blobToArrayBuffer } from '../utils/hash';
+import { SUPPORTED_ATTACHMENT_EXTENSIONS, validateAttachmentDescriptor } from '../utils/filePolicy';
 import { openDB } from 'idb';
 import { DB_NAME, DB_VERSION, type RawBlobRecord, type SiriusDBSchema } from './db';
 
@@ -66,11 +67,30 @@ export async function assessSource(origin: string) {
     if (!seen.has(key)) uniqueBytes += sizeBytes;
     seen.add(key);
   }
+  const blobById = new Map(source.blobs.map((b) => [b.id, b]));
+  const unsupportedAttachments = source.snapshot.attachments
+    .map((att) => {
+      const resolvedMime = att.mimeType || blobById.get(att.id)?.mimeType || 'application/octet-stream';
+      const check = validateAttachmentDescriptor({
+        originalName: att.originalName,
+        mimeType: resolvedMime,
+        fileKind: att.fileKind,
+        sizeBytes: att.sizeBytes,
+        allowGenericFallback: false,
+      });
+      return check.valid
+        ? null
+        : { id: att.id, fileKind: att.fileKind, mimeType: resolvedMime, reason: check.reason };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   return {
     origin, databaseVersion: source.databaseVersion, schemaVersion: source.snapshot.schemaVersion,
     records: Object.fromEntries(Object.entries(source.snapshot)
       .filter(([,value]) => Array.isArray(value)).map(([name,value]) => [name,value.length])),
     logicalBytes, uniqueBytes, largestFile, binaryLimit: 512 * 1024 ** 2,
     fileCount: source.blobs.length, uniqueFiles: seen.size,
+    supportedAttachmentExtensions: [...SUPPORTED_ATTACHMENT_EXTENSIONS],
+    unsupportedAttachmentCount: unsupportedAttachments.length,
+    unsupportedAttachments,
   };
 }

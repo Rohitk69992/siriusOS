@@ -13,8 +13,10 @@ from app.domains.migration_validation import check_plan
 from app.domains.migration_graph import plan_graph, write_graph
 
 from app.cli.migration_archive import ArchiveError, require
+from app.core.config import get_security_settings
+from app.core.exceptions import AppSecurityError
 from app.domains.shared import acquire_domain_lock
-from app.domains.storage import LOCK, verify
+from app.domains.storage import LOCK, validate_attachment_policy, verify
 from app.models.library import Attachment, AttachmentTag, FileObject
 from app.models.knowledge import Collection, Tag
 from app.models.workspace import WorkspaceEntity, WorkspacePreferences
@@ -75,7 +77,12 @@ def mapped_row(table, source, allowed, aliases=None, *, undefined_fields=None):
     return row
 
 
-def rows_for_workspace(documents):
+def rows_for_workspace(documents, *, allowed_extensions=None):
+    allowed_exts = (
+        set(get_security_settings().allowed_storage_extensions)
+        if allowed_extensions is None
+        else set(allowed_extensions)
+    )
     workspace = documents["workspace.json"]
     undefined_ws = undefined_paths_for(documents, "workspace.json")
     undefined_prefs = undefined_paths_for(documents, "preferences.json")
@@ -186,13 +193,25 @@ def rows_for_workspace(documents):
             undefined_fields=att_undef,
         )
         require(row.get("collection_id") is None or row["collection_id"] in collections, "missing attachment collection")
+        try:
+            validate_attachment_policy(
+                row["original_name"],
+                row.get("mime_type"),
+                row["file_kind"],
+                allowed_extensions=allowed_exts,
+            )
+        except AppSecurityError as exc:
+            raise ArchiveError(f"unsupported attachment format: {exc.detail}") from exc
         attachments.append((row, related))
     return check_plan((tags, ordered, prefs, attachments, graph))
 
 
 def persist_new_workspace(conn, documents, *, prepared=None, store=None):
     """Insert within the caller's transaction. Never overwrite a destination row."""
-    tags, collections, prefs, attachments, graph = rows_for_workspace(documents)
+    tags, collections, prefs, attachments, graph = rows_for_workspace(
+        documents,
+        allowed_extensions=store.types if store is not None else None,
+    )
     prepared = prepared or {}
     require(set(prepared) == {str(row["id"]) for row, _ in attachments}, "unverified attachment set")
     if attachments:

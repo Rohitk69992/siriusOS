@@ -32,6 +32,7 @@ import { convertInbox } from '@/services/serverWorkspace';
 import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import { formatTimestamp, getTodayDateKey } from '@/utils/dates';
+import { ACCEPTED_FILE_INPUT_ATTR, validateUploadFile } from '@/utils/filePolicy';
 import {
   detectPlatformAndType,
   extractUrlsFromText,
@@ -156,17 +157,34 @@ export function InboxPage() {
 
   const handleFilesDrop = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    let uploadedCount = 0;
     for (const file of Array.from(files)) {
-      const uploaded = await uploadFile.mutateAsync(file);
-      await createInbox.mutateAsync({
-        kind: 'file_ref',
-        title: uploaded.attachment.name,
-        content: `Uploaded ${uploaded.attachment.fileKind} (${uploaded.attachment.sizeBytes} bytes)`,
-        attachmentId: uploaded.attachment.id,
-        status: 'unprocessed',
-      });
+      const policy = validateUploadFile(file);
+      if (!policy.valid) {
+        pushToast({ title: 'Unsupported file', description: policy.reason, variant: 'error' });
+        continue;
+      }
+      try {
+        const uploaded = await uploadFile.mutateAsync(file);
+        await createInbox.mutateAsync({
+          kind: 'file_ref',
+          title: uploaded.attachment.name,
+          content: `Uploaded ${uploaded.attachment.fileKind} (${uploaded.attachment.sizeBytes} bytes)`,
+          attachmentId: uploaded.attachment.id,
+          status: 'unprocessed',
+        });
+        uploadedCount += 1;
+      } catch (err) {
+        pushToast({
+          title: 'Upload failed',
+          description: err instanceof Error ? err.message : 'Unable to store file.',
+          variant: 'error',
+        });
+      }
     }
-    pushToast({ title: `Uploaded ${files.length} file(s) and queued in Inbox`, variant: 'success' });
+    if (uploadedCount > 0) {
+      pushToast({ title: `Uploaded ${uploadedCount} file(s) and queued in Inbox`, variant: 'success' });
+    }
   };
 
   const convertToResource = async (itemId: string) => {
@@ -366,6 +384,7 @@ export function InboxPage() {
               <input
                 type="file"
                 multiple
+                accept={ACCEPTED_FILE_INPUT_ATTR}
                 className="sr-only"
                 onChange={(e) => void handleFilesDrop(e.target.files)}
               />
