@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FileUp, Inbox, Link2, StickyNote, CheckSquare } from 'lucide-react';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { useUIStore } from '@/stores/useUIStore';
 import { Button } from '@/components/ui/Button';

@@ -235,8 +235,12 @@ def test_workspace_e2e(clean_test_db, app_session_factory, test_settings, tmp_pa
             time.sleep(0.1)
         assert server.started
         env = dict(os.environ, SIRIUSOS_E2E_BACKEND="1", SIRIUSOS_SYNTHETIC_OWNER=password)
+        env["SIRIUSOS_PLAYWRIGHT_OUTPUT"] = str(tmp_path / "browser-results")
+        args = ["--", "--grep", "Offline logout"] if os.getenv("OFFLINE_ONLY") else []
+        if env.get("SIRIUSOS_WORKSPACE_MODE") == "server-test":
+            args = ["--", "--grep", r"[2345]\. (Resource|Document|File|Task)|Server workspace"]
         result = subprocess.run(
-            [shutil.which("npm"), "run", "test:e2e", *(["--", "--grep", "Offline logout"] if os.getenv("OFFLINE_ONLY") else [])],
+            [shutil.which("npm"), "run", "test:e2e", *args],
             env=env,
             cwd=root,
             capture_output=True,
@@ -246,7 +250,7 @@ def test_workspace_e2e(clean_test_db, app_session_factory, test_settings, tmp_pa
             timeout=600,
         )
         for line in result.stdout.splitlines():
-            if "siriusos.spec.ts:" in line or " passed" in line or " failed" in line:
+            if "workspace-server.spec.ts:" in line or "siriusos.spec.ts:" in line or " passed" in line or " failed" in line or "WORKSPACE_CHECK" in line:
                 print(line.replace(password, "[redacted]")[:135])
         assert result.returncode == 0
         from sqlalchemy import select

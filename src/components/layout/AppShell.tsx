@@ -1,11 +1,14 @@
-import { useEffect } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { discardRecovery, useRecoveredDrafts } from '@/services/noteDraft';
+import type { TrackOutline } from '@/services/serverWorkspace';
+import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
 import { useThemeEffect } from '@/hooks/useThemeEffect';
-import { useWorkspacePreferences } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useWorkspaceSnapshot, useWorkspacePreferences } from '@/hooks/useWorkspaceData';
+import { readback, serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
 import { ToastViewport } from '@/components/ui/Feedback';
@@ -21,15 +24,28 @@ export function AppShell() {
 
   const location = useLocation();
   const { mode } = useEffectiveMotion();
-  const { data: prefs } = useWorkspacePreferences();
+  const preferences = useWorkspacePreferences();
+  const prefs = preferences.data;
   const mobileDrawerOpen = useUIStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = useUIStore((s) => s.setMobileDrawerOpen);
   const focusModeFullScreen = useUIStore((s) => s.focusModeFullScreen);
 
   // Deterministic recurring-task evaluation on workspace startup/refresh
+  const client = useQueryClient();
+  const evaluated = useRef(false);
   useEffect(() => {
-    void workspaceService.runRecurrenceCheck().catch(() => undefined);
-  }, []);
+    if (readback || evaluated.current || (serverMode && !prefs)) return;
+    evaluated.current = true;
+    void workspaceService.runRecurrenceCheck().then(tasks => {
+      if (serverMode && tasks.length) void client.invalidateQueries({queryKey:['workspace','snapshot']});
+    }).catch(() => {
+      if (serverMode) useUIStore.getState().pushToast({title:'Recurring task check failed',variant:'error'});
+    });
+  }, [client,prefs]);
+
+  if (serverMode && preferences.isError) {
+    return <div role="alert">Workspace preferences unavailable. <button onClick={() => void preferences.refetch()}>Retry</button></div>;
+  }
 
   const hideSidebar = focusModeFullScreen || Boolean(prefs?.sidebarCollapsed);
   const isHomeRoute = location.pathname === '/';
@@ -96,7 +112,8 @@ export function AppShell() {
               }}
               className={isHomeRoute ? 'w-full' : 'mx-auto w-full max-w-[1280px]'}
             >
-              <Outlet />
+              {readback && <p role="status">Migration review · Read only. Changes are disabled.</p>}
+              {serverMode ? <ServerOutlet /> : <Outlet />}
             </motion.div>
           </main>
 
@@ -109,4 +126,33 @@ export function AppShell() {
       <ToastViewport />
     </div>
   );
+}
+
+function ServerOutlet() {
+  const recovery = useRecoveredDrafts();
+  const location = useLocation();
+  const { data: tracks } = useQuery<TrackOutline[]>({queryKey:['trackOutline'], queryFn:skipToken});
+  const snapshot = useWorkspaceSnapshot();
+  if (snapshot.isError && !snapshot.data) return (
+    <div role="alert">Workspace unavailable. <button onClick={() => void snapshot.refetch()}>Retry</button></div>
+  );
+  if (!snapshot.data) return <div role="status">
+    {location.pathname.endsWith('/learning') && tracks?.filter(t=>!t.archivedAt).map(track =>
+      <p key={track.id}>{track.name} · {track.completedTopics} / {track.totalTopics} topics complete</p>)}
+    Loading workspace…
+  </div>;
+  return <>
+    {snapshot.isError && <p role="alert">Could not refresh. <button onClick={() => void snapshot.refetch()}>Retry</button></p>}
+    {recovery && <aside role="alert" className="p-4 border rounded">
+      <p>Your session expired with unsaved notes. Copy the drafts below within five minutes of expiry.
+        Compare them with the server before saving. Locking or reloading clears them.</p>
+      {[...recovery].map(([id,draft])=><details key={id}>
+        <summary>{draft.title || snapshot.data.notes.find(n=>n.id===id)?.title || 'Unsaved note'}</summary>
+        <textarea readOnly aria-label="Recovered note source" className="w-full" rows={6}
+          value={[draft.title,draft.contentHtml].filter(x=>x!==undefined).join('\n')} />
+      </details>)}
+      <button onClick={discardRecovery}>Discard recovered drafts</button>
+    </aside>}
+    <Outlet />
+  </>;
 }

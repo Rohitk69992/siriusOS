@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
-import { extractMigrationSource } from './migrationSource';
+import { DB_NAME, DB_VERSION } from './db';
+import { FROZEN_VERSION, extractMigrationSource } from './migrationSource';
 import { CURRENT_SCHEMA_VERSION } from './migrations';
 
 async function digest(bytes: ArrayBuffer) {
@@ -73,4 +74,33 @@ export async function createMigrationArchive(expectedOrigin: string) {
       .filter(([, value]) => Array.isArray(value)).map(([name, value]) => [name, value.length])),
   }));
   return { blob: await zip.generateAsync({ type: 'blob', compression: 'STORE' }), snapshotId };
+}
+
+
+// Offline preparation only, from a dedicated page with no live app connection.
+// The upgrade takes an exclusive lock. An outstanding tab cancels preparation
+// even if that tab subsequently closes. No store or user record is rewritten.
+export async function freezeReviewedSource(origin:string, reviewed:string, confirmation:string) {
+  if (origin !== location.origin || !/^[a-f0-9]{64}$/.test(reviewed) ||
+      confirmation !== 'FREEZE ' + reviewed) throw new Error('Source approval required.');
+  if ((await createMigrationArchive(origin)).snapshotId !== reviewed) throw new Error('Source changed.');
+  await new Promise<void>((resolve,reject)=>{
+    const request = indexedDB.open(DB_NAME,FROZEN_VERSION);
+    let cancelled = false;
+    request.onblocked = () => {
+      cancelled = true;
+      reject(new Error('Close every other workspace tab and retry preparation.'));
+    };
+    request.onupgradeneeded = event=>{
+      if (cancelled || event.oldVersion !== DB_VERSION) request.transaction?.abort();
+    };
+    request.onerror = ()=>reject(new Error('Could not freeze source.'));
+    request.onsuccess = ()=>{
+      request.result.close();
+      if (!cancelled) resolve();
+    };
+  });
+  const final = await createMigrationArchive(origin);
+  if (final.snapshotId !== reviewed) throw new Error('Frozen source changed. Stop and review a new export.');
+  return final;
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import os
@@ -549,7 +550,7 @@ def apply_retention(
     if daily < 1:
         raise BackupPreflightError("Retention policy requires daily >= 1.")
 
-    with destination_lock(dest, timeout=lock_timeout, operation="retention prune"):
+    with destination_lock(dest, timeout=lock_timeout, operation="retention prune"), ExitStack() as locks:
         dest = revalidate_destination(dest, min_free_bytes=0)
 
         # Authoritative attempt failure guard across manual, scheduled, and interrupted runs
@@ -642,20 +643,29 @@ def apply_retention(
                 raise BackupPreflightError(
                     "Retention pruning refused: secondary_dest is required to verify secondary copies when require_secondary_copy=True."
                 )
-            with destination_lock(secondary_dest, timeout=lock_timeout, operation="secondary verification for retention"):
-                sec_valid = revalidate_destination(secondary_dest, min_free_bytes=0)
-                for floor_bid in kept_usable_fresh:
-                    sec_bdir = sec_valid.backups_dir / floor_bid
-                    if not sec_bdir.is_dir():
-                        raise BackupPreflightError(
-                            f"Retention pruning refused: secondary copy missing for retained recovery point {floor_bid!r}."
-                        )
-                    try:
-                        verify_backup_set(sec_bdir, key_spec=key_spec)
-                    except BackupError as exc:
-                        raise BackupPreflightError(
-                            f"Retention pruning refused: secondary copy verification failed for {floor_bid!r} ({exc.detail})."
-                        ) from exc
+            locks.enter_context(destination_lock(
+                secondary_dest, timeout=lock_timeout, operation="secondary verification for retention"
+            ))
+            sec_valid = revalidate_destination(secondary_dest, min_free_bytes=0)
+            if sec_valid.destination_id == dest.destination_id:
+                raise BackupPreflightError("Retention requires a separate secondary destination.")
+            # Validate the entire plan before the first deletion, under both destination locks.
+            for bid in dict.fromkeys([*kept_usable_fresh, *(str(c["backupId"]) for c in prune_candidates)]):
+                if not bid or "/" in bid or "\\" in bid or ".." in bid or by_id[bid]["location"] != bid:
+                    raise BackupIntegrityError("Invalid backup identity in retention plan.")
+                sec_bdir = sec_valid.backups_dir / bid
+                if not sec_bdir.is_dir():
+                    raise BackupPreflightError("Retention pruning refused: secondary copy missing.")
+                try:
+                    verified = verify_backup_set(sec_bdir, key_spec=key_spec)
+                    primary = _read_json_safe(dest.backups_dir / bid / "envelope.json")
+                    secondary = _read_json_safe(sec_bdir / "envelope.json")
+                    if (not verified["encrypted"] or verified["backupId"] != bid
+                            or not primary or not secondary or primary.get("backupId") != bid
+                            or primary.get("manifestStoredSha256") != secondary.get("manifestStoredSha256")):
+                        raise BackupIntegrityError("Secondary artifact does not match the primary backup.")
+                except (BackupError, OSError, ValueError) as exc:
+                    raise BackupPreflightError("Retention pruning refused: secondary copy verification failed.") from exc
 
         # Re-check invariant immediately prior to destructive removal & delete eligible sets safely
         pruned_ids: list[str] = []

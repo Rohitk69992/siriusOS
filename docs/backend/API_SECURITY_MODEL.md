@@ -1,5 +1,9 @@
 # SiriusOS — Phase 2.3 API Security Model
 
+## Phase 2.8 integration
+
+The local proxy sets the workspace profile. FastAPI checks the target independently. Review mode rejects workspace mutations. Profile headers never grant identity or replace CSRF. See [authority checks](FULL_STACK_INTEGRATION_ARCHITECTURE.md).
+
 ## Phase 2.4 update
 
 The [storage security model](FILE_STORAGE_SECURITY_MODEL.md) covers the multipart exception, owner-only range access and quarantine. File uploads use the guarded streaming route, while ordinary writes retain their JSON contract.

@@ -67,3 +67,46 @@ def test_graph_pruning_matches_complete_graph(clean_test_db, app_engine, app_ses
                                               depth=depth, limit=500)
                 assert {n.key for n in focused.nodes} == seen
                 assert focused.total_edges == sum(e.source_key in seen and e.target_key in seen for e in full.edges)
+
+
+def test_large_learning_outline_and_pages(clean_test_db, app_engine, app_session_factory):
+    from statistics import median
+    from time import perf_counter
+    from app.domains.learning_service import list_learning_tracks, list_track_topics
+    with app_engine.begin() as conn:
+        seed(conn, 10)
+        module = conn.execute(select(Base.metadata.tables["learning_modules"])).first()
+    start = 10
+    for size in (2500, 5000):
+        with app_engine.begin() as conn:
+            conn.execute(Base.metadata.tables["workspace_entities"].insert(), [
+                dict(id=uid(6, i), entity_type="learning_topic") for i in range(start, size)
+            ])
+            conn.execute(Base.metadata.tables["learning_topics"].insert(), [
+                dict(id=uid(6, i), title=f"Topic {i}", track_id=module.track_id,
+                     module_id=module.id, competency_level=i % 6, completed=i % 2 == 0)
+                for i in range(start, size)
+            ])
+        start = size
+        with app_session_factory() as db:
+            def measure(read):
+                times = []
+                for _ in range(3):
+                    before = perf_counter()
+                    result = read()
+                    payload = result.model_dump_json(by_alias=True).encode()
+                    times.append(1000 * (perf_counter() - before))
+                return result, round(median(times), 1), len(payload)
+            full, full_ms, full_size = measure(lambda: list_learning_tracks(db)[0][0])
+            outline, summary_ms, summary_size = measure(lambda: list_learning_tracks(db, summary=True)[0][0])
+            assert outline.total_topics == size + 1
+            assert full.model_dump(exclude={"modules"}) == outline.model_dump(exclude={"modules"})
+            assert all(not m.topics for m in outline.modules)
+            assert summary_size < full_size / 10
+            ids = []
+            for offset in range(0, size + 1, 100):
+                page, total = list_track_topics(db, module.track_id, 100, offset)
+                assert total == size + 1 and len(page) <= 100
+                ids.extend(t.id for t in page)
+            assert ids == [t.id for m in full.modules for t in m.topics]
+            print("outline-sample", size + 1, full_ms, full_size, summary_ms, summary_size)

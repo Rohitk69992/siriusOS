@@ -208,7 +208,7 @@ def _hydrate_topics(db: Session, topic_rows: list[LearningTopic]) -> list[Learni
     return out
 
 
-def _hydrate_tracks(db: Session, tracks: list[LearningTrack]) -> list[LearningTrackRead]:
+def _hydrate_tracks(db: Session, tracks: list[LearningTrack], *, summary: bool = False) -> list[LearningTrackRead]:
     if not tracks:
         return []
     track_ids = [tr.id for tr in tracks]
@@ -232,7 +232,16 @@ def _hydrate_tracks(db: Session, tracks: list[LearningTrack]) -> list[LearningTr
             .order_by(LearningModule.track_id, LearningModule.sort_order.asc(), LearningModule.id.asc())
         ).all()
     )
-    topics = list(
+    totals = {}
+    if summary:
+        t = LearningTopic
+        stats = select(
+            t.track_id, func.count(), func.count().filter(t.completed),
+            func.count().filter(t.competency_level >= 4), func.sum(t.competency_level),
+        ).where(t.track_id.in_(track_ids)).group_by(t.track_id)
+        totals = {key: (total, done, mastered, points)
+                  for key, total, done, mastered, points in db.execute(stats)}
+    topics = [] if summary else list(
         db.scalars(
             select(LearningTopic)
             .where(LearningTopic.track_id.in_(track_ids))
@@ -266,6 +275,9 @@ def _hydrate_tracks(db: Session, tracks: list[LearningTrack]) -> list[LearningTr
         comp = sum(1 for t in tr_topics if t.completed)
         mast = sum(1 for t in tr_topics if t.competency_level >= 4)
         avg_comp = round(sum(t.competency_level for t in tr_topics) / tot, 2) if tot > 0 else 0.0
+        if summary:
+            tot, comp, mast, points = totals.get(tr.id, (0, 0, 0, 0))
+            avg_comp = round(points / tot, 2) if tot else 0.0
         pct = clamp_pct((comp / tot) * 100) if tot > 0 else 0
         out.append(
             LearningTrackRead(
@@ -357,6 +369,7 @@ def _insert_topic_children(
 def list_learning_tracks(
     db: Session,
     *,
+    summary: bool = False,
     search: str | None = None,
     favorite: bool | None = None,
     include_archived: bool = False,
@@ -383,7 +396,20 @@ def list_learning_tracks(
             stmt.order_by(LearningTrack.updated_at.desc(), LearningTrack.id.desc()).limit(limit).offset(offset)
         ).all()
     )
-    return _hydrate_tracks(db, rows), int(total)
+    return _hydrate_tracks(db, rows, summary=summary), int(total)
+
+
+def list_track_topics(db: Session, track_id: uuid.UUID, limit: int, offset: int):
+    track = db.scalar(select(LearningTrack).where(
+        LearningTrack.id == track_id, LearningTrack.deleted_at.is_(None)))
+    if track is None:
+        raise EntityNotFoundError("Learning track not found.")
+    query = select(LearningTopic).where(LearningTopic.track_id == track_id)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = db.scalars(query.order_by(
+        LearningTopic.module_id, LearningTopic.sort_order, LearningTopic.id
+    ).offset(offset).limit(limit)).all()
+    return _hydrate_topics(db, list(rows)), int(total or 0)
 
 
 def create_learning_track(db: Session, payload: LearningTrackCreate) -> LearningTrackRead:

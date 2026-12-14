@@ -1,5 +1,9 @@
 # SiriusOS — Complete REST API Specification (Phase 2.3)
 
+## Phase 2.8 integration
+
+GET /api/v1/learning/tracks accepts summary=true. GET /api/v1/workspace/snapshot accepts learningSummary=true. Both preserve totals and module outlines. GET /api/v1/learning/tracks/{track_id}/topics accepts limit and offset. DatabaseRecordRead preserves the existing dense values object. Its missingKeys array identifies absent cells. Its emptyTextKeys array identifies explicit empty text and long-text values. A null value in neither list is an explicit null. Empty strings for non-text controls still follow their type-specific clearing rules. See [OpenAPI](openapi.v1.json) for response contracts.
+
 ## Phase 2.4 update
 
 The [attachment contract](FILE_STORAGE_API_CONTRACTS.md) replaces earlier deferred binary responses. Use the generated OpenAPI for exact operations.

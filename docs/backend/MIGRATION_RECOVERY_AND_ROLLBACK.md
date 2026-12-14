@@ -1,5 +1,9 @@
 # Migration recovery and rollback
 
+## Phase 2.8 integration
+
+The isolated rollback command rejects operational authority receipts. Preserve the latest server writes and use an alternate recovery destination. See [the recovery boundary](LOCAL_FULL_STACK_OPERATIONS.md#recovery-boundary).
+
 The test harness uses a fresh browser context, recreates records with insert-only writes and compares the re-exported fingerprint. The separate PostgreSQL rehearsal creates a custom-format dump, restores it to a fresh disposable database and verifies the owner password hash, session binding and attachment reference.
 
 A failed relational transaction rolls back its inserts. Prepared files can survive. Inspect the private vault with the Phase 2.4 reconciliation dry run before considering cleanup. Retry with the same source and vault. A completed ledger row identifies a previous import. Subsequent edits require independent reconciliation. For an isolated rehearsal that started with an empty workspace, append the explicit flag `--rollback-isolated-run` to the original execution command only after verifying the private archive, origin and expected fingerprint. A transaction locks the reviewed workspace tables and compares the complete destination fingerprint and referenced binaries against the completed ledger entry. A mismatch stops the operation. An unchanged run can be removed in reverse dependency order. Physical objects and the ledger remain available for inspection. Mixed-destination rollback is unsupported. Retain the original browser profile, source archive and matched destination recovery copy.

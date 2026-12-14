@@ -10,7 +10,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { CalendarEvent } from '@/types/domain';
 import {

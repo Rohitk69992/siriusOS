@@ -174,10 +174,14 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
     await expect(page.getByText("You haven't created any notes yet.")).toBeVisible();
 
     await page.getByRole('button', { name: 'Create note' }).click();
+    await expect(page).toHaveURL(/knowledge\/notes\/[^/]+$/);
+    const targetUrl = page.url();
     await page.getByLabel('Note title').fill('Target Concept Page');
     await page.waitForTimeout(600);
 
     await page.getByRole('button', { name: 'New Page' }).click();
+    await expect(page).not.toHaveURL(targetUrl);
+    await expect(page.getByLabel('Note title')).toHaveValue('Untitled Note');
     await page.getByLabel('Note title').fill('Source Analysis Note');
     await page.waitForTimeout(550);
 
@@ -239,17 +243,22 @@ test.describe('SiriusOS Phase 1 E2E Verification (Clean Empty Workspace)', () =>
       .locator('div', { has: page.getByRole('heading', { name: 'e2e-multi-page.pdf' }) })
       .filter({ has: page.getByRole('button', { name: 'Read PDF' }) })
       .last();
+    const openStarted = Date.now();
     await card.getByRole('button', { name: 'Read PDF' }).click();
 
     await expect(page.getByText('1 / 2')).toBeVisible({ timeout: 10_000 });
     await page.locator('canvas').waitFor({ state: 'visible' });
 
+    console.log('WORKSPACE_CHECK timing pdf',Date.now()-openStarted);
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByText('2 / 2')).toBeVisible();
 
+    const downloadStarted = Date.now();
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download' }).click();
     const download = await downloadPromise;
+    await download.path();
+    console.log('WORKSPACE_CHECK timing download',Date.now()-downloadStarted);
     expect(download.suggestedFilename()).toBe('e2e-multi-page.pdf');
 
     await page.getByRole('button', { name: 'Close dialog' }).click();

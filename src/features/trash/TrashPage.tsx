@@ -9,7 +9,9 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useQuery } from '@tanstack/react-query';
+import { serverTrash } from '@/services/serverWorkspace';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import { formatTimestamp } from '@/utils/dates';
 
@@ -40,12 +42,15 @@ export function TrashPage() {
     successToast: 'Trash emptied permanently',
   });
 
-  if (!snapshot) return null;
+  const trash = useQuery({ queryKey: ['server','trash'], enabled: serverMode,
+    queryFn: ({signal}) => serverTrash(signal), retry: false });
+  if (serverMode && trash.isError) return <button onClick={() => void trash.refetch()}>Trash unavailable. Retry</button>;
+  if (!snapshot || (serverMode && !trash.data)) return null;
 
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
 
-  const entries: TrashedEntry[] = [
+  const entries: TrashedEntry[] = serverMode ? trash.data! : [
     ...snapshot.resources
       .filter((x) => x.deletedAt)
       .map((x) => ({ entityType: 'resource', id: x.id, title: x.title, deletedAt: x.deletedAt! })),

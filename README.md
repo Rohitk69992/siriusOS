@@ -6,7 +6,7 @@
 
 SiriusOS connects reading lists, notes, files and tasks in one private workspace. Save a field guide to a project, link two observation notes and schedule the next session.
 
-**Phase 2.4 is under review.** FastAPI authenticates the owner. The normal workspace still stores its data in IndexedDB. See [private server storage](docs/backend/FILE_STORAGE_ARCHITECTURE.md).
+**Phase 2.8 integration is under review.** FastAPI authenticates the owner. IndexedDB remains the default for existing users. The server provider uses PostgreSQL and a private file vault. See the [integration review](docs/backend/PHASE_2_8_REVIEW.md), [module map](docs/backend/FULL_STACK_INTEGRATION_ARCHITECTURE.md) and [isolated Windows workflow](docs/backend/LOCAL_FULL_STACK_OPERATIONS.md). Personal migration and activation need separate approvals.
 
 [Preview](#workspace-preview) · [Get started](#getting-started) · [Workflows](#using-siriusos) · [Architecture](#architecture) · [Backups](#data-and-backups) · [Testing](#testing) · [Docs](#engineering-docs) · [Roadmap](#roadmap)
 

@@ -1,5 +1,9 @@
 # SiriusOS — Complete Frontend-to-API Traceability Matrix (Phase 2.3)
 
+## Phase 2.8 integration
+
+The [current module map](FULL_STACK_INTEGRATION_ARCHITECTURE.md) identifies the provider, live reads, mutations and verification coverage. Historical deferrals below describe the original API delivery.
+
 Every method in [WorkspaceServiceContract](../../src/types/services.ts), every UI calculation/workflow across `src/features/*` and `src/utils/*`, and every Phase 2.2 / 2.2.1 auth operation is accounted for with an explicit Phase 2.3 disposition.
 
 > **Legend (Disposition Classification):**

@@ -1,5 +1,9 @@
 # Isolated storage operations
 
+## Phase 2.8 integration
+
+For the isolated integrated app use [the coordinated test profile](LOCAL_FULL_STACK_OPERATIONS.md). Its ports and vault differ from the direct API development commands below. Keep the profiles separate.
+
 Use PowerShell with the private configuration described in [local database setup](LOCAL_DATABASE_SETUP.md). These commands target the disposable test cluster. Tests clear its tables. Never use a personal storage directory. Choose an empty private directory or an existing matching test root. Review Windows ACLs and any staging and quarantine overrides first.
 
 ```powershell

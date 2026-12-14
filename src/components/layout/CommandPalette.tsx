@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { request } from '@/services/workspaceApi';
+import type { EntityType } from '@/types/domain';
 import { useEffect, useMemo, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
@@ -31,6 +35,14 @@ interface CommandAction {
   icon: React.ReactNode;
   run: () => void;
 }
+
+const routes: Record<EntityType,string> = {
+  note:'/knowledge/notes/',resource:'/knowledge/vault/',project:'/execution/projects/',
+  task:'/execution/tasks?task=',goal:'/learning/goals?goal=',learning_topic:'/learning?topic=',
+  learning_track:'/learning?track=',database:'/knowledge/databases?db=',attachment:'/knowledge/library?item=',
+  calendar_event:'/execution/calendar?event=',inbox:'/inbox?item=',collection:'/knowledge/vault?collection=',
+};
+type Match = {entityType: EntityType; entityId:string; title:string; subtitle?:string; snippet?:string};
 
 export function CommandPalette() {
   const navigate = useNavigate();
@@ -156,10 +168,20 @@ export function CommandPalette() {
     [navigate, prefs?.theme, setOpen, setQuickCaptureOpen, updatePrefs],
   );
 
+  const query = debouncedQuery.trim();
+  const remote = useQuery({
+    queryKey:['server','search',query],
+    enabled:serverMode && open && Boolean(query),
+    retry:false,
+    queryFn: ({signal})=>request<{items:Match[]}>('search?limit=24&q='+encodeURIComponent(query),{signal}),
+  });
   const searchResults = useMemo(() => {
+    if (serverMode) return (remote.data?.items ?? []).filter(item=>Object.hasOwn(routes,item.entityType))
+      .map(item=>({...item,id:item.entityId,subtitle:item.subtitle || item.snippet,
+        route:routes[item.entityType]+encodeURIComponent(item.entityId)}));
     if (!snapshot || !debouncedQuery.trim()) return [];
     return searchWorkspaceSnapshot(snapshot, debouncedQuery, 24);
-  }, [snapshot, debouncedQuery]);
+  }, [snapshot, debouncedQuery,remote.data]);
 
   const filteredActions = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
@@ -322,7 +344,8 @@ export function CommandPalette() {
                 <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Matching Records ({searchResults.length})
                 </div>
-                {searchResults.length === 0 ? (
+                {serverMode && remote.isError ? <button onClick={()=>void remote.refetch()}>Search unavailable. Retry</button>
+                  : serverMode && remote.isFetching ? <p role="status">Searching…</p> : searchResults.length === 0 ? (
                   <p className="px-2 py-2 text-xs text-[var(--text-muted)]">
                     No matching workspace records for "{debouncedQuery}".
                   </p>

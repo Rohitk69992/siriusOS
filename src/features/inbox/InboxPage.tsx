@@ -28,7 +28,8 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { convertInbox } from '@/services/serverWorkspace';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import { formatTimestamp, getTodayDateKey } from '@/utils/dates';
 import {
@@ -73,6 +74,7 @@ export function InboxPage() {
     workspaceService.uploadFile(file, { collectionId: targetCollectionId || null }),
   );
 
+  const convert = useWorkspaceMutation(convertInbox, {successToast:'Inbox item converted'});
   if (!snapshot) return null;
 
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
@@ -181,6 +183,10 @@ export function InboxPage() {
       return;
     }
     const det = detectPlatformAndType(check.url);
+    if (serverMode) {
+      await convert.mutateAsync({id:itemId, targetType:'resource',url:check.url,collectionId:targetCollectionId || null});
+      return;
+    }
     const created = await createResource.mutateAsync({
       title: item.title || det.suggestedTitle,
       url: check.url,
@@ -214,6 +220,10 @@ export function InboxPage() {
     const item = snapshot.inbox.find((i) => i.id === itemId);
     if (!item) return;
     const today = getTodayDateKey(tz);
+    if (serverMode) {
+      await convert.mutateAsync({id:itemId,targetType:'task',dueDate:today,scheduledDate:today});
+      return;
+    }
     const task = await createTask.mutateAsync({
       title: item.title || item.content.slice(0, 70),
       description: item.content,
@@ -242,6 +252,10 @@ export function InboxPage() {
   const convertToNote = async (itemId: string) => {
     const item = snapshot.inbox.find((i) => i.id === itemId);
     if (!item) return;
+    if (serverMode) {
+      await convert.mutateAsync({id:itemId,targetType:'note',collectionId:targetCollectionId || null});
+      return;
+    }
     const note = await createNote.mutateAsync({
       title: item.title || 'Inbox Note',
       contentHtml: `<p>${item.content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,

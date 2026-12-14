@@ -1,5 +1,9 @@
 # SiriusOS — Concurrency, Locking & Idempotency Strategy
 
+## Phase 2.8 integration
+
+The provider serializes writes, uses If-Match on versioned changes and retries a keyed network failure at most once with the original operation key. A 412 stops queued edits to that record until a reload. Preserve drafts for comparison.
+
 ## 1. Concurrency Control Model
 
 Because PostgreSQL runs `READ COMMITTED` by default and PL/pgSQL cycle/validation triggers query sibling rows without implicit `FOR SHARE` / `FOR UPDATE`, concurrent requests could experience write skew without explicit serialization. SiriusOS combines three layers inside `transaction_scope` ([shared.py](../../backend/app/domains/shared.py)):

@@ -6,7 +6,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { fetchSimulatedLinkMetadata } from '@/services/mock/metadataService';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, Resource, ResourceContentType, ResourceStatus, SourcePlatform } from '@/types/domain';
 import { parseUrlListImport, toResourceCreationPayload } from '@/utils/import';
@@ -259,7 +259,7 @@ export function ResourceModal({
                   error={error ?? undefined}
                 />
               </div>
-              <Button
+              {!serverMode && <Button
                 type="button"
                 variant="secondary"
                 size="sm"
@@ -269,7 +269,7 @@ export function ResourceModal({
                 disabled={!url.trim()}
               >
                 Parse URL (Mock)
-              </Button>
+              </Button>}
             </div>
 
             {simHint && (

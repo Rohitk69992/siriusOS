@@ -9,7 +9,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useFocusStore } from '@/stores/useFocusStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { formatTimestamp } from '@/utils/dates';

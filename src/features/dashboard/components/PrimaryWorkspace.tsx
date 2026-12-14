@@ -33,7 +33,7 @@ import {
 } from '@/components/ui/WorkspacePrimitives';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useUpdatePreferences, useWorkspaceMutation } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { DEFAULT_DASHBOARD_WIDGETS } from '@/storage/migrations';
 import { useUIStore } from '@/stores/useUIStore';
 import { MOTION_SPRINGS } from '@/styles/motion';

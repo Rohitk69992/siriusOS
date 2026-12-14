@@ -32,7 +32,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, Resource, ResourceStatus } from '@/types/domain';
 import type { ResourceViewMode } from '@/types/settings';

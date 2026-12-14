@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { serverSnapshot } from '@/services/serverWorkspace';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { WorkspacePreferences } from '@/types/settings';
 
@@ -9,15 +11,22 @@ export const QUERY_KEYS = {
 };
 
 export function useWorkspaceSnapshot() {
+  const client = useQueryClient();
+  const unlocked = useAuthStore(s => s.unlocked);
   return useQuery({
+    enabled: !serverMode || unlocked,
+    retry: serverMode ? false : 1,
     queryKey: QUERY_KEYS.snapshot,
-    queryFn: () => workspaceService.getSnapshot(),
+    queryFn: ({signal}) => serverMode ? serverSnapshot(signal, tracks => client.setQueryData(['trackOutline'], tracks)) : workspaceService.getSnapshot(),
     staleTime: 30_000,
   });
 }
 
 export function useWorkspacePreferences() {
+  const unlocked = useAuthStore(s => s.unlocked);
   return useQuery({
+    enabled: !serverMode || unlocked,
+    retry: serverMode ? false : 1,
     queryKey: QUERY_KEYS.preferences,
     queryFn: () => workspaceService.getPreferences(),
     staleTime: 60_000,
@@ -42,6 +51,7 @@ export function useWorkspaceMutation<TArgs, TResult>(
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.snapshot });
+      if (serverMode) await queryClient.invalidateQueries({ queryKey: ['server'] });
       if (options?.invalidatePreferences) {
         await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.preferences });
       }

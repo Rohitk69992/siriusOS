@@ -3,7 +3,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+const workspaceMode = process.env.SIRIUSOS_WORKSPACE_MODE ?? 'legacy';
+const isolated = process.env.SIRIUSOS_E2E_BACKEND === '1';
+if (!['legacy', 'server-test', 'server-review', 'server'].includes(workspaceMode) || (workspaceMode === 'server-test' && !isolated)) {
+  throw new Error('Invalid workspace mode or missing isolated backend. Operational cutover is locked.');
+}
+
 export default defineConfig({
+  define: { __SIRIUS_WORKSPACE_MODE__: JSON.stringify(workspaceMode) },
   // The browser client uses same-origin API routes and needs no environment variables.
   envPrefix: [],
   plugins: [react(), tailwindcss()],
@@ -17,6 +24,7 @@ export default defineConfig({
       '/api': {
         target: process.env.SIRIUSOS_E2E_BACKEND === '1' ? 'http://127.0.0.1:8417' : 'http://127.0.0.1:8000',
         changeOrigin: false,
+        headers: workspaceMode !== 'legacy' ? { 'X-Sirius-Workspace': workspaceMode } : {},
       },
     },
   },

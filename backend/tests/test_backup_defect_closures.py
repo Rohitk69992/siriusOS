@@ -568,6 +568,16 @@ async def test_defect_b_retention_integrity_and_failure_matrix(
                 primary, daily=1, weekly=0, monthly=0, key_spec=key_spec, require_secondary_copy=True, confirm_prune=True
             )
 
+        # A is eligible, and the retained secondary floor is still healthy.
+        candidate = secondary.backups_dir / bid_a / "database" / "workspace.dump.senc"
+        original = candidate.read_bytes()
+        candidate.write_bytes(original[:100] + bytes([original[100] ^ 1]) + original[101:])
+        with pytest.raises(BackupPreflightError, match="secondary copy verification failed"):
+            apply_retention(primary, daily=1, weekly=0, monthly=0, key_spec=key_spec,
+                            secondary_dest=secondary, require_secondary_copy=True, confirm_prune=True)
+        assert (primary.backups_dir / bid_a).is_dir()
+        candidate.write_bytes(original)
+
         # Corrupt secondary copy of kept floor C -> pruning refused even when historical metadata claimed verified!
         sec_c_dump = secondary.backups_dir / bid_c / "database" / "workspace.dump.senc"
         orig_sec_c = sec_c_dump.read_bytes()

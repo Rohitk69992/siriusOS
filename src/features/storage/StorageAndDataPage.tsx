@@ -1,3 +1,4 @@
+import type { ServerBackupDiagnosticsResponse } from '@/services/workspaceFields.generated';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -20,7 +21,10 @@ import {
   SectionDivider,
 } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useQuery } from '@tanstack/react-query';
+import type { StorageUsage } from '@/types/serverStorage.generated';
+import { request } from '@/services/workspaceApi';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { estimateBrowserStorage, type WorkspaceMetaRecord } from '@/storage/db';
 import { createMigrationArchive } from '@/storage/migrationArchive';
 import { findAmbiguousLegacyCandidates } from '@/storage/demoCleanup';
@@ -73,10 +77,11 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   const [exportingMigration, setExportingMigration] = useState(false);
 
   useEffect(() => {
-    setTab(defaultTab);
+    setTab(serverMode && defaultTab === 'backup' ? 'overview' : defaultTab);
   }, [defaultTab]);
 
   useEffect(() => {
+    if (serverMode) return;
     void estimateBrowserStorage().then(setBrowserEst);
     void workspaceService.getCleanupStatus().then(setCleanupMeta);
   }, [snapshot]);
@@ -247,9 +252,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
         <TabsList>
           <TabsTrigger value="overview">Storage Overview</TabsTrigger>
           <TabsTrigger value="import-export">Import &amp; Export</TabsTrigger>
-          <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>
+          {!serverMode && <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>}
         </TabsList>
 
+        {serverMode ? <TabsContent value="overview"><VaultStatus /></TabsContent> : (
         <TabsContent value="overview" className="pt-6 space-y-6">
           <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
             <InlineMetric label="Resources" value={snapshot.resources.length} />
@@ -361,6 +367,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           </ContentSection>
         </TabsContent>
 
+        )}
         <TabsContent value="import-export" className="pt-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <section className="space-y-3.5">
@@ -491,7 +498,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           </div>
         </TabsContent>
 
-        <TabsContent value="backup" className="pt-6 space-y-6">
+        {!serverMode && (        <TabsContent value="backup" className="pt-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <section className="space-y-3">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
@@ -587,7 +594,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               )}
             </section>
           </div>
-        </TabsContent>
+        </TabsContent>)}
       </Tabs>
 
       <ConfirmDialog
@@ -649,4 +656,33 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
       </div>
     </div>
   );
+}
+
+function VaultStatus() {
+  const status = useQuery({
+    queryKey: ['server', 'vault'],
+    queryFn: ({ signal }) => Promise.all([
+      request<StorageUsage>('attachments/storage', { signal }),
+      request<ServerBackupDiagnosticsResponse>('backup/status', { signal }),
+    ]),
+  });
+  if (status.isError) return <button onClick={() => void status.refetch()}>Storage status unavailable. Retry</button>;
+  if (!status.data) return <p>Checking private storage…</p>;
+  const [vault, backup] = status.data;
+  return <section className="space-y-3 py-6">
+    <h2 className="text-lg font-semibold">Private File Vault</h2>
+    <p>{vault.logicalAttachments} attachments · {formatBytes(vault.physicalBytes)} on disk</p>
+    <p>{vault.missingObjects} missing · {vault.corruptedObjects} corrupted</p>
+    <h2 className="text-lg font-semibold">Encrypted backups</h2>
+    <p>{backup.configured ? backup.lastStatus : 'Backup destination not configured'}</p>
+    <p>{backup.verifiedRecoveryPoints} verified · {backup.restoreVerifiedPoints} restore-tested</p>
+    <p>Secondary destination {backup.secondaryDestinationAvailable ? 'available' : 'unavailable'}</p>
+    {backup.configured && <>
+      <p>Last attempt {backup.lastAttemptAt ?? 'unknown'} · Last success {backup.lastSuccessAt ?? 'unknown'}</p>
+      <p>Latest verification {backup.lastBackupVerified == null ? 'unknown' : backup.lastBackupVerified ? 'passed' : 'unverified'}</p>
+      {backup.recoveryPointAgeSeconds != null && <p>Recovery point age {Math.floor(backup.recoveryPointAgeSeconds / 60)} min</p>}
+      <p>{backup.missedScheduleDetected ? 'Missed schedule detected' : 'No missed schedule reported'} · {backup.consecutiveFailures} consecutive failures</p>
+    </>}
+    <p>Use the administrative tools for backup and recovery.</p>
+  </section>;
 }

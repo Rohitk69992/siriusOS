@@ -407,6 +407,8 @@ class DatabaseCellUpdate(CamelModel):
 
 
 class DatabaseRecordRead(CamelResponseModel):
+    missing_keys: list[str] = Field(default_factory=list)
+    empty_text_keys: list[str] = Field(default_factory=list)
     id: uuid.UUID
     values: dict[str, Any]
     sort_order: int = 0

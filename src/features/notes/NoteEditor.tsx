@@ -98,6 +98,7 @@ export function NoteEditor({
   note,
   allNotes,
   onSaveContent,
+  onDraft,
   onCreateLinkedNote,
   onNavigateNote,
   fullScreen,
@@ -107,6 +108,7 @@ export function NoteEditor({
   note: Note;
   allNotes: Note[];
   onSaveContent: (html: string) => void;
+  onDraft?: (html:string)=>void;
   onCreateLinkedNote: (title: string) => Promise<Note>;
   onNavigateNote: (noteId: string) => void;
   fullScreen: boolean;
@@ -121,6 +123,7 @@ export function NoteEditor({
   const [mathLatex, setMathLatex] = useState('E = mc^2');
   const [mathBlockMode, setMathBlockMode] = useState(true);
 
+  const pending = useRef<(() => void) | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentNoteIdRef = useRef(note.id);
 
@@ -173,8 +176,12 @@ export function NoteEditor({
     onUpdate({ editor: ed }) {
       const html = ed.getHTML();
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      onDraft?.(html);
+      pending.current = () => onSaveContent(html);
       saveTimerRef.current = setTimeout(() => {
-        onSaveContent(html);
+        const save = pending.current;
+        pending.current = null;
+        save?.();
       }, 450);
 
       // Update outline
@@ -239,8 +246,16 @@ export function NoteEditor({
   }, [editor, note.id, note.contentHtml, onOutlineChange]);
 
   useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pending.current) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
     return () => {
+      window.removeEventListener('beforeunload', warn);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      const save = pending.current;
+      pending.current = null;
+      save?.();
     };
   }, []);
 
@@ -283,6 +298,7 @@ export function NoteEditor({
       .run();
     setWikiOpen(false);
     setWikiQuery('');
+    pending.current = null;
     onSaveContent(editor.getHTML());
   };
 

@@ -1,4 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { request } from '@/services/workspaceApi';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -69,10 +72,35 @@ export function KnowledgeGraphPage() {
   const resolvedTheme = resolveTheme(prefs?.theme ?? 'dark');
   const canRender3d = interactive3d && !performanceMode && webglSupported && !webglFailed;
 
-  const rawGraph = useMemo(
-    () => (snapshot ? buildKnowledgeGraph(snapshot) : { nodes: [], edges: [] }),
-    [snapshot],
-  );
+  const params = new URLSearchParams({ limit: '250' });
+  for (const type of enabledTypes) params.append('entityTypes', type);
+  if (search.trim()) params.set('search', search.trim());
+  if (localNeighborhoodOnly && selectedKey) {
+    const [type, id] = selectedKey.split(':');
+    params.set('focusEntityType', type);
+    params.set('focusEntityId', id);
+  }
+  const serverGraph = useQuery({
+    queryKey: ['server', 'graph', params.toString()], enabled: serverMode && enabledTypes.size > 0,
+    queryFn: ({signal}) => request<{
+      nodes: Array<{key:string; id:string; entityType:EntityType; title:string; degree:number}>;
+      edges: Array<{id:string|null; sourceKey:string; targetKey:string; label:string}>;
+      truncated:boolean; totalNodes:number;
+    }>('graph?' + params, {signal}),
+  });
+  const rawGraph = useMemo(() => {
+    if (!serverMode) return snapshot ? buildKnowledgeGraph(snapshot) : { nodes: [], edges: [] };
+    const graph = serverGraph.data;
+    const routes: Record<string, string> = {
+      note: '/knowledge/notes/', resource: '/knowledge/vault/', project: '/execution/projects/',
+      task: '/execution/tasks?task=', goal: '/learning/goals?goal=', learning_topic: '/learning?topic=',
+    };
+    return {
+      nodes: (graph?.nodes ?? []).map(n => ({...n, label: n.title, route: routes[n.entityType] + n.id})),
+      edges: (graph?.edges ?? []).map(e => ({id: e.id ?? [e.sourceKey,e.targetKey,e.label].join('/'),
+        source: e.sourceKey, target: e.targetKey, relationLabel:e.label})),
+    };
+  }, [snapshot, serverGraph.data]);
 
   const visibleGraph = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -96,7 +124,7 @@ export function KnowledgeGraphPage() {
       );
     }
 
-    if (q) {
+    if (q && !serverMode) {
       const matched = new Set(
         activeNodes.filter((n) => n.label.toLowerCase().includes(q)).map((n) => n.key),
       );
@@ -221,6 +249,8 @@ export function KnowledgeGraphPage() {
 
   return (
     <div className="space-y-6">
+      {serverGraph.data?.truncated && <p role="status">Showing {serverGraph.data.nodes.length} of {serverGraph.data.totalNodes} nodes. Refine the search to see more.</p>}
+      {serverGraph.isError && <button onClick={() => void serverGraph.refetch()}>Graph unavailable. Retry</button>}
       <PageHeader
         title="Knowledge Graph"
         actions={

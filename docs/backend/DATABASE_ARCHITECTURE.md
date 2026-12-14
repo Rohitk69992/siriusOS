@@ -1,5 +1,9 @@
 # SiriusOS — PostgreSQL Database Architecture (Phase 2.1)
 
+## Phase 2.8 integration
+
+Integration uses the existing 0006 schema. The import log records the deterministic source run, reconciliation fingerprint and authority receipt. A changed owner, database identity or vault invalidates the receipt. See [local operations](LOCAL_FULL_STACK_OPERATIONS.md).
+
 ## Phase 2.4 update
 
 Revision 0006 adds reservation and quarantine records and extends file object lifecycle tracking. The 57 mapped tables contain metadata. Binary bytes live outside PostgreSQL. See [storage architecture](FILE_STORAGE_ARCHITECTURE.md).

@@ -15,7 +15,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Goal, GoalHorizon, GoalStatus } from '@/types/domain';
 import { formatDateKey } from '@/utils/dates';

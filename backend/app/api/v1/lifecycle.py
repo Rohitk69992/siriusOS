@@ -255,11 +255,12 @@ def get_workspace_meta_endpoint(
 
 @workspace_router.get("/snapshot", response_model=BoundedSnapshotResponse, response_model_by_alias=True)
 def get_workspace_snapshot_endpoint(
+    learning_summary: bool = Query(False, alias="learningSummary"),
     max_per_collection: int = Query(default=200, ge=1, le=200, alias="maxPerCollection"),
     session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
 ) -> BoundedSnapshotResponse:
     with transaction_scope(session_factory) as db:
-        return lifecycle_service.get_bounded_snapshot(db, max_per_collection=max_per_collection)
+        return lifecycle_service.get_bounded_snapshot(db, max_per_collection=max_per_collection, learning_summary=learning_summary)
 
 
 @deferred_router.post("/backup/export", dependencies=[Depends(require_api_mutation)])

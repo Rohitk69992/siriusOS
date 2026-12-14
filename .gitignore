@@ -128,3 +128,12 @@ disposable-recovery-targets.json
 **/disposable-recovery-targets.json
 .siriusos-backup-dest.json
 **/.siriusos-backup-dest.json
+
+# Local integration runs, browser profiles and unencrypted transfers
+*.zip
+*.pdf
+**/synthetic-profile/
+**/browser-results/
+**/phase-28-test/
+**/migration-reports/
+**/playwright-traces/

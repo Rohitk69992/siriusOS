@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { BookOpen, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -17,7 +17,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { CompetencyLevel, LearningTrack } from '@/types/domain';
 import { formatTimestamp, getTodayDateKey } from '@/utils/dates';
@@ -29,7 +29,8 @@ export function LearningOSPage() {
   const { data: prefs } = useWorkspacePreferences();
   const pushToast = useUIStore((s) => s.pushToast);
 
-  const [selectedTrackId, setSelectedTrackId] = useState<string>('');
+  const [params] = useSearchParams();
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(params.get('track') ?? '');
   const [trackModalOpen, setTrackModalOpen] = useState(false);
   const [newTrackName, setNewTrackName] = useState('');
   const [newTrackDesc, setNewTrackDesc] = useState('');
@@ -68,7 +69,9 @@ export function LearningOSPage() {
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
   const tracks = snapshot.learningTracks.filter((t) => !t.deletedAt && !t.archivedAt);
-  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
+  const topicId = params.get('topic');
+  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ??
+    (topicId ? tracks.find(t=>t.modules.some(m=>m.topics.some(topic=>topic.id===topicId))) : undefined) ?? tracks[0];
 
   const handleCreateTrack = async (e: React.FormEvent) => {
     e.preventDefault();

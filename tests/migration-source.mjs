@@ -9,12 +9,14 @@ import { createServer } from 'vite';
 
 const folder = await mkdtemp(join(tmpdir(), 'sirius-source-fixture-'));
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
-let browser;
+let browser, frozenContext;
 try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
-  browser = await chromium.launch();
-  const context = await browser.newContext();
+  browser = await chromium.launch({args:['--enable-precise-memory-info']});
+  const context = process.env.SIRIUSOS_FREEZE_FIXTURE === '1'
+    ? (frozenContext = await chromium.launchPersistentContext(join(process.env.SIRIUSOS_MIGRATION_FIXTURE_DIR,'synthetic-profile'), {headless:true}))
+    : await browser.newContext();
   const page = await context.newPage();
   // No application initialization or network authentication is needed to inspect this fixture.
   await page.route('**/__migration_fixture', route => route.fulfill({ contentType: 'text/html', body: '<title>fixture</title>' }));
@@ -26,13 +28,18 @@ try {
   }
   const count = 3 + Object.values(fixture['workspace.json'] || {}).reduce(
     (sum, items) => sum + (Array.isArray(items) ? items.length : 0), 0);
-  const metrics = await page.evaluate(async ({sizeMiB, fixture}) => {
+  const metrics = await page.evaluate(async ({sizeMiB, fixture, freeze}) => {
     const { getSiriusDb, writeBlobRecord } = await import('/src/storage/db.ts');
     const { createEmptySnapshot, createDefaultPreferences } = await import('/src/storage/migrations.ts');
     const { createMigrationArchive } = await import('/src/storage/migrationArchive.ts');
     const { computeBlobSha256 } = await import('/src/utils/hash.ts');
     const db = await getSiriusDb();
     const snapshot = { ...createEmptySnapshot(), ...fixture['workspace.json'] };
+    if (freeze) {
+      const math = snapshot.notes[0];
+      math.title = 'Migrated mathematics';
+      math.contentHtml = String.raw`<p><strong>Unicode α <em>β</em></strong> <span data-type="inline-math" data-latex="f'(x)=\frac{d}{dx}x^2"></span></p><div data-type="block-math" data-latex="\begin{pmatrix}\alpha &amp; \beta \\ 0 &amp; 1\end{pmatrix}"></div><div data-type="block-math" data-latex="\sum_{i=1}^n i + \int_0^1 x\,dx"></div><pre><code>const value = 42;</code></pre><p>End</p>`;
+    }
     const { buildSamplePdfBytes } = await import('/src/test/samplePdf.ts');
     const blob = new Blob([buildSamplePdfBytes(['Synthetic' + 'x'.repeat(sizeMiB * 1024 ** 2), 'Second page'])], { type: 'application/pdf' });
     const stamp = '2020-01-01T00:00:00.000Z';
@@ -51,9 +58,15 @@ try {
     await db.put('workspace', snapshot, 'snapshot');
     await db.put('workspace', { ...createDefaultPreferences(), ...fixture['preferences.json'] }, 'preferences');
     await db.put('workspace', { initialized: true, createdAt: stamp }, 'meta');
+    const initialHeap = performance.memory.usedJSHeapSize;
+    let highHeap = initialHeap;
+    const sample = () => {highHeap = Math.max(highHeap,performance.memory.usedJSHeapSize)};
+    const timer = setInterval(sample,10);
     const started = performance.now();
-    const archive = await createMigrationArchive(location.origin);
+    let archive = await createMigrationArchive(location.origin);
     const exportMs = Math.round(performance.now() - started);
+    clearInterval(timer);
+    sample();
     const next = await createMigrationArchive(location.origin);
     if (archive.snapshotId !== next.snapshotId) throw new Error('Unstable snapshot fingerprint');
     const preferences = await db.get('workspace', 'preferences');
@@ -64,13 +77,23 @@ try {
     if ((await createMigrationArchive(location.origin)).snapshotId !== archive.snapshotId) {
       throw new Error('Source no longer matches recovery snapshot');
     }
+    if (freeze) {
+      db.close();
+      const {freezeReviewedSource} = await import('/src/storage/migrationArchive.ts');
+      archive = await freezeReviewedSource(location.origin,archive.snapshotId,'FREEZE '+archive.snapshotId);
+      await new Promise((resolve,reject)=>{
+        const stale = indexedDB.open(db.name, 1);
+        stale.onsuccess = ()=>reject(new Error('Stale writer accepted'));
+        stale.onerror = ()=>stale.error.name === 'VersionError' ? resolve() : reject(stale.error);
+      });
+    }
     const anchor = document.createElement('a');
     anchor.href = URL.createObjectURL(archive.blob);
     anchor.download = 'synthetic.zip';
     anchor.click();
-    return { exportMs, archiveBytes: archive.blob.size, uniqueBytes: blob.size };
-  }, {sizeMiB: process.env.RUN_MIGRATION_LARGE === '1' ? 48 : 0, fixture});
-  console.log('migration-sample', metrics.exportMs, metrics.archiveBytes, metrics.uniqueBytes);
+    return { exportMs, initialHeap, highHeap, archiveBytes: archive.blob.size, uniqueBytes: blob.size };
+  }, {freeze:process.env.SIRIUSOS_FREEZE_FIXTURE==='1',sizeMiB: process.env.RUN_MIGRATION_LARGE === '1' ? 48 : 0, fixture});
+  console.log('migration-sample', metrics.exportMs, metrics.archiveBytes, metrics.uniqueBytes, metrics.initialHeap, metrics.highHeap);
   const archive = join(folder, 'synthetic.zip');
   await (await downloadPromise).saveAs(archive);
   const python = resolve('backend/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
@@ -92,6 +115,7 @@ try {
   console.log('Verified recovery in an empty Chromium profile.');
   console.log('Verified Chromium source archive: 2 logical attachments, 1 physical object, stable fingerprint.');
 } finally {
+  await frozenContext?.close();
   await browser?.close();
   await server.close();
   await rm(folder, { recursive: true, force: true });

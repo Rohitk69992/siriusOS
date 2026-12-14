@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import os
 import time
 import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
@@ -140,6 +141,24 @@ class SecurityHeadersAndBodyLimitMiddleware:
             )
             await resp(scope, receive, wrapped_send)
 
+        workspace_mode = request.headers.get("x-sirius-workspace")
+        authority = getattr(request.app.state, "workspace_authority", None)
+        if authority and request.url.path.startswith("/api/v1/"):
+            if workspace_mode != authority and request.url.path != "/api/v1/health":
+                await send_error(403, "workspace_mismatch", "Workspace authority mismatch.")
+                return
+            if (authority == "server-review" and request.method not in {"GET", "HEAD", "OPTIONS"}
+                    and request.url.path not in {"/api/v1/auth/unlock", "/api/v1/auth/logout", "/api/v1/auth/lock"}):
+                await send_error(403, "read_only", "Readback only. Cutover has not been approved.")
+                return
+        elif workspace_mode is not None:
+            engine = getattr(request.app.state, "engine", None)
+            if (workspace_mode != "server-test" or self.cfg_sec.environment != "test" or engine is None
+                    or engine.url.database != "siriusos_test" or engine.url.port != 5436
+                    or engine.url.host != "127.0.0.1" or engine.url.username != "siriusos_app"):
+                await send_error(403, "workspace_mismatch", "Workspace target mismatch.")
+                return
+
         active_receive = receive
         if method in {"POST", "PUT", "PATCH"}:
             max_bytes = _max_request_bytes_for_path(path, self.cfg_sec)
@@ -202,6 +221,17 @@ class SecurityHeadersAndBodyLimitMiddleware:
                 )
 
 
+def _require_unassigned_workspace(engine):
+    with engine.begin() as conn:
+        if conn.scalar(text("SELECT to_regclass('public.workspace_import_logs')")):
+            assigned = conn.scalar(text("""
+                SELECT EXISTS(SELECT 1 FROM workspace_import_logs
+                WHERE source_name LIKE 'server/%' OR source_name LIKE 'server-review/%')
+            """))
+            if assigned:
+                raise RuntimeError("This workspace requires its approved authority profile.")
+
+
 def create_app(
     *,
     db_settings: DatabaseSettings | None = None,
@@ -231,6 +261,16 @@ def create_app(
                 )
         try:
             application.state.storage = await run_in_threadpool(Storage, cfg_sec)
+            mode = os.environ.get("SIRIUSOS_WORKSPACE_MODE", "legacy")
+            if mode in {"server-review", "server"}:
+                from app.cli.personal_migration import startup_authority
+                await run_in_threadpool(startup_authority, active_engine, application.state.storage,
+                                        mode, os.environ.get("SIRIUSOS_APPROVED_SNAPSHOT", ""))
+                application.state.workspace_authority = mode
+            elif mode != "legacy" and not (mode == "server-test" and cfg_sec.environment == "test"):
+                raise RuntimeError("Invalid workspace configuration.")
+            else:
+                await run_in_threadpool(_require_unassigned_workspace, active_engine)
         except BaseException:
             if owns_engine:
                 await run_in_threadpool(dispose_engine, active_engine)

@@ -1,5 +1,9 @@
 # Migration operations
 
+## Phase 2.8 integration
+
+The original test-only rehearsal remains available. The [reviewed offline procedure](LOCAL_FULL_STACK_OPERATIONS.md) uses a separate command, a frozen source and distinct migration and activation approvals.
+
 Use synthetic data only. From the repository root run the following with exclusive test-cluster access.
 
 ```powershell

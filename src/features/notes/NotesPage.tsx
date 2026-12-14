@@ -29,7 +29,8 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useNoteDraft, saveDraft, stageNoteContent } from '@/services/noteDraft';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Note } from '@/types/domain';
 import { formatTimestamp } from '@/utils/dates';
@@ -71,7 +72,12 @@ export function NotesPage() {
       patch: Partial<Note>;
       recordRevision?: boolean;
       revisionSummary?: string;
-    }) => workspaceService.updateNote(id, patch, { recordRevision, revisionSummary }),
+    }) => {
+      const commit = () => workspaceService.updateNote(id, patch, { recordRevision, revisionSummary });
+      if (serverMode && patch.contentHtml !== undefined) return saveDraft(id,'contentHtml',patch.contentHtml,commit);
+      if (serverMode && patch.title !== undefined) return saveDraft(id,'title',patch.title,commit);
+      return commit();
+    },
   );
   const deleteNote = useWorkspaceMutation((id: string) => workspaceService.softDeleteNote(id));
   const restoreNote = useWorkspaceMutation((id: string) =>
@@ -88,11 +94,12 @@ export function NotesPage() {
     return activeNotes[0];
   }, [activeNotes, noteId]);
 
+  const draft = useNoteDraft(selectedNote?.id);
   const [titleDraft, setTitleDraft] = useState('');
 
   useEffect(() => {
     if (selectedNote) {
-      setTitleDraft(selectedNote.title);
+      setTitleDraft(draft?.title ?? selectedNote.title);
       recordRecentOpened({
         type: 'note',
         id: selectedNote.id,
@@ -171,7 +178,7 @@ export function NotesPage() {
             type="button"
             title="Add subpage"
             aria-label={`Create subpage under ${n.title}`}
-            onClick={() => void handleCreateNote(n.id)}
+            disabled={createNote.isPending} onClick={() => void handleCreateNote(n.id)}
             className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--accent-primary)] cursor-pointer"
           >
             <Plus className="w-3 h-3" />
@@ -192,7 +199,7 @@ export function NotesPage() {
               size="sm"
               variant="primary"
               icon={<FilePlus2 className="w-3.5 h-3.5" />}
-              onClick={() => void handleCreateNote(null)}
+              disabled={createNote.isPending} onClick={() => void handleCreateNote(null)}
             >
               New Page
             </Button>
@@ -255,18 +262,23 @@ export function NotesPage() {
             title="You haven't created any notes yet."
             description="Create a note to capture concepts, snippets, equations, and connected ideas."
             action={
-              <Button variant="primary" size="sm" onClick={() => void handleCreateNote(null)}>
+              <Button variant="primary" size="sm" disabled={createNote.isPending} onClick={() => void handleCreateNote(null)}>
                 Create note
               </Button>
             }
           />
         ) : (
           <div className="space-y-4 min-w-0">
+            {draft?.failed && <p role="alert">
+              Unsaved changes are held in this tab. Copy your work before locking or reloading.
+              {draft.conflict && ' The server version changed. Reload to compare before editing again.'}
+            </p>}
             {/* Open Document Title & Quiet Controls */}
             <div className="space-y-3 pb-3 border-b border-[var(--border-subtle)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <input
                   type="text"
+                  disabled={createNote.isPending}
                   value={titleDraft}
                   onChange={(e) => {
                     const nextTitle = e.target.value;
@@ -434,11 +446,13 @@ export function NotesPage() {
             {/* Lazy-loaded Tiptap Editor */}
             <Suspense fallback={<Skeleton className="h-[460px] w-full" />}>
               <LazyNoteEditor
-                note={selectedNote}
+                key={selectedNote.id}
+                note={draft?.contentHtml !== undefined ? {...selectedNote, contentHtml:draft.contentHtml} : selectedNote}
                 allNotes={activeNotes}
                 fullScreen={focusModeFullScreen}
                 onToggleFullScreen={() => setFocusModeFullScreen(!focusModeFullScreen)}
                 onOutlineChange={setOutline}
+                onDraft={serverMode ? html => stageNoteContent(selectedNote.id, html) : undefined}
                 onSaveContent={(contentHtml) =>
                   updateNote.mutate({ id: selectedNote.id, patch: { contentHtml } })
                 }

@@ -46,6 +46,7 @@ router = APIRouter(prefix="/learning", tags=["learning"], route_class=PreBodyGua
 
 @router.get("/tracks", response_model=PaginatedResponse[LearningTrackRead], response_model_by_alias=True)
 def list_learning_tracks_endpoint(
+    summary: bool = Query(False, description="Include module outlines and totals without topic details"),
     search: str | None = Query(default=None, max_length=200),
     favorite: bool | None = Query(default=None),
     include_archived: bool = Query(default=False, alias="includeArchived"),
@@ -54,7 +55,7 @@ def list_learning_tracks_endpoint(
 ) -> PaginatedResponse[LearningTrackRead]:
     with transaction_scope(session_factory) as db:
         items, total = learning_service.list_learning_tracks(
-            db,
+            db, summary=summary,
             search=search,
             favorite=favorite,
             include_archived=include_archived,
@@ -67,6 +68,20 @@ def list_learning_tracks_endpoint(
         limit=page.limit,
         offset=page.offset,
         has_more=(page.offset + len(items)) < total,
+    )
+
+
+@router.get("/tracks/{track_id}/topics", response_model=PaginatedResponse[LearningTopicRead])
+def list_track_topics_endpoint(
+    track_id: uuid.UUID,
+    page: PaginationParams = Depends(get_pagination_params),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory_dep),
+) -> PaginatedResponse[LearningTopicRead]:
+    with transaction_scope(session_factory) as db:
+        items, total = learning_service.list_track_topics(db, track_id, page.limit, page.offset)
+    return PaginatedResponse[LearningTopicRead](
+        items=items, total=total, limit=page.limit, offset=page.offset,
+        has_more=page.offset + len(items) < total,
     )
 
 

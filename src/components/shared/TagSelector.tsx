@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Tag as TagIcon, X } from 'lucide-react';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';

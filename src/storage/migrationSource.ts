@@ -1,18 +1,22 @@
 import { openDB } from 'idb';
 import { DB_NAME, DB_VERSION, type RawBlobRecord, type SiriusDBSchema } from './db';
 
+// Version 2 has identical records and stores. Only the migration reader may open
+// it. Existing v1 clients must release their connections before this can commit.
+export const FROZEN_VERSION = 2;
+
 // Never initialize the app service here. Its normal startup can migrate personal records.
 export async function extractMigrationSource(expectedOrigin: string) {
   if (location.origin !== expectedOrigin) throw new Error('Migration source origin mismatch');
   const entries = await indexedDB.databases();
-  if (!entries.some(entry => entry.name === DB_NAME && entry.version === DB_VERSION)) {
+  if (!entries.some(entry => entry.name === DB_NAME && (entry.version === DB_VERSION || entry.version === FROZEN_VERSION))) {
     throw new Error('Existing supported source database required');
   }
   const db = await openDB<SiriusDBSchema>(DB_NAME, undefined, {
     upgrade(_db, _old, _next, tx) { tx.abort(); },
   });
   try {
-    if (db.version !== DB_VERSION || Array.from(db.objectStoreNames).join(',') !== 'blobs,workspace') {
+    if (![DB_VERSION, FROZEN_VERSION].includes(db.version) || Array.from(db.objectStoreNames).join(',') !== 'blobs,workspace') {
       throw new Error('Unsupported source database layout');
     }
     const tx = db.transaction(['workspace', 'blobs'], 'readonly');

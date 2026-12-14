@@ -1,5 +1,9 @@
 # SiriusOS Backup Operations, Retention, Scheduling & Disaster Recovery Runbook
 
+## Phase 2.8 integration
+
+When secondary copies are required, retention verifies the secondary encrypted sets for all retained usable points and all deletion candidates against their primary manifest identities before deleting anything. Both destinations remain locked. A catalog entry alone is insufficient.
+
 **Status:** All commands verified against [`backend/app/cli/backup.py`](../../backend/app/cli/backup.py) and [`scripts/backup_scheduler.ps1`](../../scripts/backup_scheduler.ps1) on Windows 11 using isolated synthetic environments.
 
 > [!CAUTION]

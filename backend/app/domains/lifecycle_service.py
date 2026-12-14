@@ -818,7 +818,7 @@ def get_workspace_meta(db: Session) -> WorkspaceMetaResponse:
     )
 
 
-def get_bounded_snapshot(db: Session, *, max_per_collection: int = 200) -> BoundedSnapshotResponse:
+def get_bounded_snapshot(db: Session, *, learning_summary: bool = False, max_per_collection: int = 200) -> BoundedSnapshotResponse:
     prefs = ensure_preferences_row(db, lock=False)
     cap = max(1, min(max_per_collection, 200))
     truncated: list[str] = []
@@ -850,7 +850,7 @@ def get_bounded_snapshot(db: Session, *, max_per_collection: int = 200) -> Bound
     att_items, att_tot = library_service.list_attachments(db, include_archived=True, limit=cap, offset=0)
     task_items, task_tot = execution_service.list_tasks(db, include_archived=True, limit=cap, offset=0)
     proj_items, proj_tot = execution_service.list_projects(db, include_archived=True, limit=cap, offset=0)
-    track_items, track_tot = learning_service.list_learning_tracks(db, include_archived=True, limit=cap, offset=0)
+    track_items, track_tot = learning_service.list_learning_tracks(db, summary=learning_summary, include_archived=True, limit=cap, offset=0)
     ls_items, ls_tot = learning_service.list_learning_sessions(db, limit=cap, offset=0)
     goal_items, goal_tot = planning_service.list_goals(db, include_archived=True, limit=cap, offset=0)
     cal_items, cal_tot = planning_service.list_calendar_events(db, limit=cap, offset=0)

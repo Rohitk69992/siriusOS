@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { useWorkspaceMutation } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import type { Attachment } from '@/types/domain';
 import { triggerBlobDownload } from '@/utils/export';
 import { blobToArrayBuffer } from '@/utils/hash';

@@ -115,16 +115,14 @@ def _build_cell_slots(
 ) -> dict[str, Any] | None:
     """
     Validate and coerce a raw API cell value into a single typed SQL column dict.
-    Returns None when the cell should be cleared / stored empty.
+    None deletes a cell. An empty slot map records an explicit null.
     """
     if raw_val is None:
-        return None
+        return {}
 
     if prop_type in {"text", "long_text"}:
         if not isinstance(raw_val, str):
             raise DomainValidationError(f"Property '{prop_label}' requires a string value.")
-        if raw_val == "":
-            return None
         return {"value_text": raw_val[:50_000]}
 
     if prop_type in {"select", "status"}:
@@ -295,6 +293,8 @@ def _hydrate_records(
         return []
     prop_by_id = {p.id: p for p in props}
     rec_ids = [r.id for r in records]
+    present = {r.id: set() for r in records}
+    empty_text = {r.id: [] for r in records}
     cells_by_rec: dict[uuid.UUID, dict[str, Any]] = {
         r.id: {p.property_key: None for p in props} for r in records
     }
@@ -306,12 +306,20 @@ def _hydrate_records(
     ).all():
         p = prop_by_id.get(cell.property_id)
         if p is not None:
-            cells_by_rec[cell.record_id][p.property_key] = _extract_cell_value(cell, p)
+            present[cell.record_id].add(p.property_key)
+            value = _extract_cell_value(cell, p)
+            # Preserve v1's dense null projection. New clients recover exact text and presence.
+            if value == "" and p.property_type in {"text", "long_text"}:
+                empty_text[cell.record_id].append(p.property_key)
+                value = None
+            cells_by_rec[cell.record_id][p.property_key] = value
 
     return [
         DatabaseRecordRead(
             id=r.id,
             values=cells_by_rec[r.id],
+            missing_keys=[p.property_key for p in props if p.property_key not in present[r.id]],
+            empty_text_keys=sorted(empty_text[r.id]),
             sort_order=r.sort_order,
             version=r.version,
             created_at=r.created_at,
@@ -617,7 +625,8 @@ def _apply_property_schema_change(
 
     for cell in existing_cells:
         old_val = _extract_cell_value(cell, prop)
-        if old_val is None or old_val == "":
+        if old_val is None:
+            converted_rows.append((cell.record_id, {}))
             continue
         coerced_input = old_val
         if prop.property_type in {"number", "checkbox", "date"} and new_type in {"text", "long_text"}:

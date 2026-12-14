@@ -71,9 +71,16 @@ def test_browser_to_postgres_and_private_files(clean_test_db, app_engine, app_se
     for line in run.stdout.decode().splitlines():
         if line.startswith("migration-sample ") and all(part.isdigit() for part in line.split()[1:]):
             print(line)
-    started = time.perf_counter()
+    import tracemalloc
     archive = tmp_path / "synthetic.zip"
-    docs = read_verified_archive(archive)
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        docs = read_verified_archive(archive)
+        _, high_water = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    print("validation-heap", high_water)
     print("validation-ms", round((time.perf_counter() - started) * 1000))
     store = Storage(AppSecuritySettings(environment="test", storage_root=tmp_path / "isolated-vault"))
     def interrupt(stage):
@@ -171,6 +178,9 @@ def test_browser_to_postgres_and_private_files(clean_test_db, app_engine, app_se
 
     from app.domains.migration_reconcile import differences
     with app_engine.connect() as conn:
+        started = time.perf_counter()
+        assert differences(conn, docs, store) == []
+        print("reconcile-ms", round((time.perf_counter() - started) * 1000))
         path = store.path(obj["content_hash"])
         original = path.read_bytes()
         try:
@@ -503,6 +513,8 @@ def test_historical_fields_undefined_defaults_and_all_typed_database_cells(
                 "properties": [
                     {"id": "p-text", "name": "Text", "type": "text"},
                     {"id": "p-long", "name": "Long", "type": "long_text"},
+                    {"id": "p-null", "name": "Optional", "type": "text"},
+                    {"id": "p-missing", "name": "Absent", "type": "text"},
                     {"id": "p-num", "name": "Num", "type": "number"},
                     {"id": "p-date", "name": "Date", "type": "date"},
                     {"id": "p-bool", "name": "Done", "type": "checkbox"},
@@ -539,6 +551,7 @@ def test_historical_fields_undefined_defaults_and_all_typed_database_cells(
                         "values": {
                             "p-text": "",
                             "p-long": "",
+                            "p-null": None,
                             "p-num": "",
                             "p-date": "",
                             "p-bool": True,
@@ -642,6 +655,10 @@ def test_historical_fields_undefined_defaults_and_all_typed_database_cells(
         assert by_id[rec1_id]["p-rel-any"] == res_id
         assert by_id[rec1_id]["p-file"] == att_id
         assert by_id[rec2_id]["p-text"] is None
+        sparse = next(r for r in hydrated.records if str(r.id) == rec2_id)
+        assert set(sparse.empty_text_keys) == {"p-text", "p-long"}
+        assert "p-null" not in sparse.missing_keys and sparse.values["p-null"] is None
+        assert "p-missing" in sparse.missing_keys
         assert by_id[rec2_id]["p-bool"] is True
         assert by_id[rec2_id]["p-msel"] == []
         assert by_id[rec2_id]["p-rel-any"] is None

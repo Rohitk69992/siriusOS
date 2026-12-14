@@ -14,15 +14,15 @@ NAMES = {
 }
 
 
-def field_type(schema):
+def field_type(schema, names=NAMES):
     if "$ref" in schema:
-        return NAMES[schema["$ref"].split("/")[-1]]
+        return names[schema["$ref"].split("/")[-1]]
     if "enum" in schema:
         return " | ".join(json.dumps(v) for v in schema["enum"])
     if "anyOf" in schema:
-        return " | ".join(field_type(v) for v in schema["anyOf"])
+        return " | ".join(field_type(v, names) for v in schema["anyOf"])
     if schema["type"] == "array":
-        return "Array<" + field_type(schema["items"]) + ">"
+        return "Array<" + field_type(schema["items"], names) + ">"
     return {"integer":"number","number":"number","boolean":"boolean","string":"string","null":"null"}[schema["type"]]
 
 

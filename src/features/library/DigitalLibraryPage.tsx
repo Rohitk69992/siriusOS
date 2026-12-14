@@ -27,7 +27,8 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { MAX_PROTOTYPE_FILE_BYTES, workspaceService } from '@/services/mock/mockWorkspaceService';
+import { attachmentUrl } from '@/services/fileStorage';
+import { serverMode, MAX_PROTOTYPE_FILE_BYTES, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Attachment, FileKind } from '@/types/domain';
 import { formatTimestamp } from '@/utils/dates';
@@ -103,7 +104,7 @@ export function DigitalLibraryPage() {
       setUploadProgress({ completed: idx, total: list.length, fileName: file.name });
       if (file.size > MAX_PROTOTYPE_FILE_BYTES) {
         pushToast({
-          title: 'File exceeds prototype limit',
+          title: 'File exceeds upload limit',
           description: `"${file.name}" is larger than 50 MB.`,
           variant: 'error',
         });
@@ -133,11 +134,17 @@ export function DigitalLibraryPage() {
   };
 
   const openPreview = async (att: Attachment) => {
+    if (serverMode && att.fileKind === 'pdf') {
+      setActiveBlob(null);
+      setActiveAttachment(att);
+      setPdfModalOpen(true);
+      return;
+    }
     const blob = await workspaceService.getAttachmentBlob(att.id);
     if (!blob) {
       pushToast({
         title: 'File binary unavailable',
-        description: 'The IndexedDB blob for this entry could not be found.',
+        description: 'The file for this entry could not be found.',
         variant: 'error',
       });
       return;
@@ -172,6 +179,13 @@ export function DigitalLibraryPage() {
   };
 
   const handleDownload = async (att: Attachment) => {
+    if (serverMode) {
+      const link = document.createElement('a');
+      link.href = attachmentUrl(att.id, 'download');
+      link.download = att.originalName;
+      link.click();
+      return;
+    }
     const blob = await workspaceService.getAttachmentBlob(att.id);
     if (!blob) {
       pushToast({ title: 'Binary blob missing from IndexedDB', variant: 'error' });
@@ -462,6 +476,8 @@ export function DigitalLibraryPage() {
           <LazyPdfViewerModal
             attachment={activeAttachment}
             blob={activeBlob}
+            contentUrl={serverMode ? attachmentUrl(activeAttachment.id, 'content') : undefined}
+            downloadUrl={serverMode ? attachmentUrl(activeAttachment.id, 'download') : undefined}
             open={pdfModalOpen}
             onOpenChange={(val) => {
               setPdfModalOpen(val);
@@ -505,7 +521,7 @@ export function DigitalLibraryPage() {
                   Inline preview is not available for .{activeAttachment.originalName.split('.').pop()} files in the browser.
                 </p>
                 <p className="text-[var(--text-secondary)]">
-                  Original binary preserved in IndexedDB ({formatBytes(activeAttachment.sizeBytes)}, SHA-256:{' '}
+                  Original binary preserved in {serverMode ? 'the private vault' : 'IndexedDB'} ({formatBytes(activeAttachment.sizeBytes)}, SHA-256:{' '}
                   <span className="font-mono">{activeAttachment.contentHash.slice(0, 16)}…</span>).
                 </p>
               </div>

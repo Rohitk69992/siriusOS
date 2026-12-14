@@ -16,7 +16,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { compareDateKeys, formatDateKey, getTodayDateKey, isOverdueDateKey } from '@/utils/dates';
 
 export function TodayPage() {

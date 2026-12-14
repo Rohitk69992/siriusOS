@@ -15,7 +15,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import type { Project, ProjectStatus, Task } from '@/types/domain';
 import { formatDateKey, formatTimestamp } from '@/utils/dates';
 import { calculateProjectProgress } from '@/utils/progress';

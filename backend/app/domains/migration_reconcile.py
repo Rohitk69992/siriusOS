@@ -813,7 +813,7 @@ def _verify_typed_cell(
     entity_types: dict[UUID, str],
 ) -> bool:
     ptype = prop_meta["type"]
-    if _is_blank_cell(ptype, raw_val):
+    if raw_val is not None and ptype not in {"text", "long_text"} and _is_blank_cell(ptype, raw_val):
         return actual_row is None
     if actual_row is None:
         return False
@@ -827,6 +827,9 @@ def _verify_typed_cell(
         "value_relation_entity_id": actual_row.value_relation_entity_id,
         "value_attachment_id": actual_row.value_attachment_id,
     }
+
+    if raw_val is None:
+        return actual_row.value_relation_entity_type is None and all(v is None for v in slot_values.values())
 
     def only_slot(active: str) -> bool:
         return all(

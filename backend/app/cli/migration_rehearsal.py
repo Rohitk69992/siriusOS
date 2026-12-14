@@ -79,6 +79,10 @@ def exclusive_run(engine):
 
 def approval_digest(conn, documents, store):
     check_target(conn)
+    return destination_digest(conn, documents, store)
+
+
+def destination_digest(conn, documents, store):
     manifest = documents["manifest.json"]
     digest = hashlib.sha256()
     digest.update(manifest["snapshotId"].encode())
@@ -106,6 +110,8 @@ def _rollback(engine, store, expected_snapshot):
         acquire_domain_lock(conn, "migration")
         state = conn.scalar(select(ledger.c.notes).where(ledger.c.id == run_id).with_for_update())
         require(state and state.startswith("completed/"), "no completed run")
+        require(not conn.scalar(select(ledger.c.source_name).where(ledger.c.id == run_id)),
+                "operational imports cannot be rolled back by rehearsal tools")
         check_completed(conn, store, state)
         for table in reversed(Base.metadata.sorted_tables):
             if table.name in WORKSPACE:
@@ -131,6 +137,13 @@ def execute(engine, store, path, expected_snapshot, expected_origin, *, approval
 
 
 def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
+    return publish_checked(engine, store, path, expected_snapshot, expected_origin, approval,
+                           check_target, approval_digest)
+
+
+def publish_checked(engine, store, path, expected_snapshot, expected_origin, approval,
+                    validate_connection, review):
+    """Shared publication. Callers hold the coordinator lock and supply their own target policy."""
     documents = read_verified_archive(path)
     manifest = documents["manifest.json"]
     require(manifest["snapshotId"] == expected_snapshot and manifest["sourceOrigin"] == expected_origin,
@@ -139,7 +152,7 @@ def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
     run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + expected_snapshot)
     ledger = WorkspaceImportLog.__table__
     with engine.begin() as conn:
-        check_target(conn)
+        validate_connection(conn)
         conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('siriusos:migration'))"))
         state = conn.scalar(select(ledger.c.notes).where(ledger.c.id == run_id))
         if state and state.startswith("completed/"):
@@ -147,7 +160,7 @@ def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
             reconcile(conn, documents, store)
             return "already imported"
         empty_destination(conn)
-        require(approval and approval == approval_digest(conn, documents, store), "missing or stale approval")
+        require(approval and approval == review(conn, documents, store), "missing or stale approval")
         if state is None:
             conn.execute(ledger.insert().values(id=run_id, source_format="zip_backup", notes="preparing"))
         else:
@@ -155,7 +168,7 @@ def _execute(engine, store, path, expected_snapshot, expected_origin, approval):
     with ZipFile(path) as archive:
         objects = prepare_objects(archive, documents, store, create_session_factory(engine))
     with engine.begin() as conn:
-        check_target(conn)
+        validate_connection(conn)
         conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('siriusos:migration'))"))
         state = conn.scalar(select(ledger.c.notes).where(ledger.c.id == run_id).with_for_update())
         if state and state.startswith("completed/"):

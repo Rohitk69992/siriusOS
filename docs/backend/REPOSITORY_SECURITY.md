@@ -1,5 +1,9 @@
 # SiriusOS — Repository Secret Hygiene & Supply-Chain Security
 
+## Phase 2.8 integration
+
+Keep frozen archives, recheck ZIPs, synthetic browser profiles and all traces outside the checkout. The [integration procedure](LOCAL_FULL_STACK_OPERATIONS.md) uses disposable test data. The security gate covers candidate files and production assets.
+
 ## Phase 2.4 update
 
 The current gate requires Gitleaks across all local refs and the public working tree. Synthetic canaries exercise the formerly excluded test path. Only the generic-api-key rule has the two path-and-value exceptions. Skip mode exits 2. See [current audit evidence](FILE_STORAGE_TESTING_REPORT.md).

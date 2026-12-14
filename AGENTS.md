@@ -39,3 +39,7 @@ Use the [migration rehearsal](docs/backend/MIGRATION_OPERATIONS.md) with isolate
 ## Phase 2.7 backup and recovery safety
 
 Use the [operations runbook](docs/backend/BACKUP_OPERATIONS_AND_DR_RUNBOOK.md) with isolated targets (`SIRIUSOS_USE_TEST_DB=1` and external disposable directories). Never run destructive restoration tests against PostgreSQL `dev` (port `5435`), commit or stage `*.senc`/`*.bkey`/`backup-catalog.json`/`backup-attempts.json`/`disposable-recovery-targets.json`/`scheduler-state.json`/`.siriusos-backup-dest.json`, or activate persistent scheduled owner backup tasks without explicit authorization. Create a pinned `pre_migration` backup and verify it before any authorized schema upgrade.
+
+## Phase 2.8 integration safety
+
+Use [isolated integration operations](docs/backend/LOCAL_FULL_STACK_OPERATIONS.md) with exclusive test-cluster access and disposable Chromium profiles. Use a private root outside Git for archives, profiles, vaults and reports. A successful rehearsal does not authorize a genuine source freeze, schema upgrade, import, activation or pruning. Keep the rehearsal CLI and API test-only. Preserve the original profile and recovery sets. Do not open a frozen source with a writer or replace newer server data with an earlier export.

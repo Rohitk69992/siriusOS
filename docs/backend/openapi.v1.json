@@ -6336,6 +6336,18 @@
         "operationId": "list_learning_tracks_endpoint_api_v1_learning_tracks_get",
         "parameters": [
           {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include module outlines and totals without topic details",
+              "default": false,
+              "title": "Summary"
+            },
+            "description": "Include module outlines and totals without topic details"
+          },
+          {
             "name": "search",
             "in": "query",
             "required": false,
@@ -6449,6 +6461,73 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningTrackRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/tracks/{track_id}/topics": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "List Track Topics Endpoint",
+        "operationId": "list_track_topics_endpoint_api_v1_learning_tracks__track_id__topics_get",
+        "parameters": [
+          {
+            "name": "track_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Track Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_LearningTopicRead_"
                 }
               }
             }
@@ -10777,6 +10856,16 @@
         "operationId": "get_workspace_snapshot_endpoint_api_v1_workspace_snapshot_get",
         "parameters": [
           {
+            "name": "learningSummary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Learningsummary"
+            }
+          },
+          {
             "name": "maxPerCollection",
             "in": "query",
             "required": false,
@@ -14110,6 +14199,20 @@
       },
       "DatabaseRecordRead": {
         "properties": {
+          "missingKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missingkeys"
+          },
+          "emptyTextKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emptytextkeys"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -19174,6 +19277,42 @@
           "hasMore"
         ],
         "title": "PaginatedResponse[LearningSessionRead]"
+      },
+      "PaginatedResponse_LearningTopicRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LearningTopicRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "title": "Hasmore"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "hasMore"
+        ],
+        "title": "PaginatedResponse[LearningTopicRead]"
       },
       "PaginatedResponse_LearningTrackRead_": {
         "properties": {
