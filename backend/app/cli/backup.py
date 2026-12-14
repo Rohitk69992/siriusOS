@@ -379,6 +379,42 @@ def _resolve_restore_targets(
     return mig_target, app_target, admin_user, admin_pw
 
 
+def _cmd_verify_replacement_smoke(args: argparse.Namespace) -> int:
+    from app.database.session import create_postgres_engine, dispose_engine
+    from app.domains.backup.restore import verify_restored_replacement_app
+
+    cfg = _override_cfg(get_security_settings(), args)
+    db_cfg = get_database_settings()
+    mig_target, app_target, _admin_user, _admin_pw = _resolve_restore_targets(args, db_cfg)
+    target_db_settings = DatabaseSettings(
+        test_db_host=mig_target.host,
+        test_db_port=mig_target.port,
+        test_db_name=mig_target.database,
+        test_db_migration_user=mig_target.user,
+        test_db_migration_password=mig_target.password,
+        test_db_app_user=app_target.user,
+        test_db_app_password=app_target.password,
+    )
+    target_sec_cfg = AppSecuritySettings(
+        environment=args.target_env or cfg.environment,
+        storage_root=Path(args.target_storage_root),
+        allowed_origins=cfg.allowed_origins,
+        trusted_hosts=cfg.trusted_hosts,
+    )
+    engine = create_postgres_engine(target_db_settings, use_app_role=True, use_test_db=True)
+    try:
+        res = verify_restored_replacement_app(
+            db_settings=target_db_settings,
+            sec_cfg=target_sec_cfg,
+            engine=engine,
+            approved_snapshot=args.approved_snapshot,
+        )
+    finally:
+        dispose_engine(engine)
+    print(json.dumps(res, indent=2))
+    return 0
+
+
 def _cmd_restore(args: argparse.Namespace) -> int:
     cfg = _override_cfg(get_security_settings(), args)
     db_cfg = get_database_settings()
@@ -411,6 +447,7 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         revoke_restored_sessions=not bool(args.no_revoke_sessions),
         upgrade_to_head=bool(args.upgrade_to_head),
         verify_app_smoke=bool(args.verify_app_smoke),
+        smoke_approved_snapshot=args.approved_snapshot,
     )
     if args.report_out:
         atomic_write_json(Path(args.report_out), res, mode=0o600)
@@ -643,7 +680,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_rest.add_argument("--no-revoke-sessions", action="store_true")
     p_rest.add_argument("--upgrade-to-head", action="store_true")
     p_rest.add_argument("--verify-app-smoke", action="store_true")
+    p_rest.add_argument("--approved-snapshot", default=None)
     p_rest.add_argument("--report-out", type=Path, default=None)
+
+    p_repl = sub.add_parser(
+        "verify-replacement-smoke",
+        help="Verify server-mode application startup AFTER fenced replacement authority reassignment",
+    )
+    p_repl.add_argument("--target-db-host", default=None)
+    p_repl.add_argument("--target-db-port", type=int, required=True)
+    p_repl.add_argument("--target-db-name", required=True)
+    p_repl.add_argument("--target-migrator-user", default=None)
+    p_repl.add_argument("--target-app-user", default=None)
+    p_repl.add_argument("--admin-user", default=None)
+    p_repl.add_argument("--target-storage-root", required=True, type=Path)
+    p_repl.add_argument("--target-env", choices=("development", "test", "production"), default="test")
+    p_repl.add_argument("--approved-snapshot", required=True)
 
     p_sel = sub.add_parser("selective-export", help="Restore into an ephemeral environment and export one selected record")
     p_sel.add_argument("backup_id")
@@ -706,6 +758,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_retention(args)
         if args.command == "restore":
             return _cmd_restore(args)
+        if args.command == "verify-replacement-smoke":
+            return _cmd_verify_replacement_smoke(args)
         if args.command == "selective-export":
             return _cmd_selective_export(args)
         if args.command == "scheduled-run":

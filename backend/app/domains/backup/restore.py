@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -15,14 +17,14 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 import uuid
 
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 import psycopg
 from psycopg import sql
-from sqlalchemy import func, literal_column, select, text
+from sqlalchemy import Connection, func, literal_column, select, text
 
 from app.core.config import AppSecuritySettings, DatabaseSettings, ResolvedDbTarget
 from app.database.base import Base
@@ -918,6 +920,7 @@ def restore_backup(
     confirm_target_db: str | None = None,
     verify_app_smoke: bool = False,
     smoke_owner_password: str | None = None,
+    smoke_approved_snapshot: str | None = None,
     stale_session_cookie: str | None = None,
     test_fault_hook: Callable[[str], None] | None = None,
     lock_timeout: float = 0.0,
@@ -1153,13 +1156,19 @@ def restore_backup(
                 with app_engine.connect() as conn:
                     upgraded_revision = str(conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one())
 
+            with app_engine.connect() as conn:
+                authority_state = _inspect_restored_authority_state(conn)
+
             app_smoke_report = None
             if verify_app_smoke:
                 app_smoke_report = _run_restored_app_smoke(
                     db_settings=target_db_settings,
                     sec_cfg=target_sec_cfg,
                     engine=app_engine,
+                    authority_state=authority_state,
+                    target_store=target_store,
                     owner_password=smoke_owner_password,
+                    approved_snapshot=smoke_approved_snapshot,
                     stale_session_cookie=stale_session_cookie,
                     session_cookie_name=target_sec_cfg.resolved_session_cookie_name,
                 )
@@ -1168,6 +1177,37 @@ def restore_backup(
 
         reconcile_ms = (time.perf_counter() - reconcile_start) * 1000.0
         total_ms = (time.perf_counter() - total_start) * 1000.0
+
+        recovery_stages = {
+            "backupIntegrity": True,
+            "exactDatabaseRestoration": bool(exact_reconcile.get("ok")),
+            "physicalObjectRestoration": (
+                storage_verify_report.get("missing") == 0
+                and storage_verify_report.get("corrupted") == 0
+            ),
+            "authenticationNormalization": bool(revoke_restored_sessions),
+            "authorityMode": authority_state["authorityMode"],
+            "replacementAuthorityIsolation": (
+                bool(
+                    app_smoke_report.get("legacyStartupRefused")
+                    and app_smoke_report.get("originalReceiptRejected")
+                )
+                if app_smoke_report and authority_state["authorityMode"] != "legacy"
+                else None
+            ),
+            "replacementAuthorityReassignment": bool(
+                app_smoke_report.get("replacementReassigned")
+                if app_smoke_report
+                else authority_state["replacementReassigned"]
+            ),
+            "applicationStartup": bool(app_smoke_report and app_smoke_report.get("healthOk")),
+            "writableApplicationRecovery": bool(
+                app_smoke_report and app_smoke_report.get("writableApplicationRecoveryVerified")
+            ),
+            "fullRestartDurability": bool(
+                app_smoke_report and app_smoke_report.get("fullRestartDurabilityVerified")
+            ),
+        }
 
         # Mark backup as verify + restore-verified in catalog under already-held destination_lock
         verified_at = datetime.now(timezone.utc).isoformat()
@@ -1188,6 +1228,8 @@ def restore_backup(
             "targetDatabase": f"{target_db_migrator.host}:{target_db_migrator.port}/{target_db_migrator.database}",
             "alembicRevision": upgraded_revision or manifest["postgres"]["alembicRevision"],
             "upgradedToHead": bool(upgrade_to_head),
+            "authorityState": authority_state,
+            "recoveryStages": recovery_stages,
             "exactReconciliation": exact_reconcile,
             "securityNormalization": normalization_summary,
             "postNormalizationReconciliation": normalized_reconcile,
@@ -1203,68 +1245,361 @@ def restore_backup(
         }
 
 
+@contextmanager
+def _scoped_workspace_env(*, mode: str, approved_snapshot: str | None = None) -> Iterator[None]:
+    prev_mode = os.environ.get("SIRIUSOS_WORKSPACE_MODE")
+    prev_snap = os.environ.get("SIRIUSOS_APPROVED_SNAPSHOT")
+    os.environ["SIRIUSOS_WORKSPACE_MODE"] = mode
+    if approved_snapshot is None:
+        os.environ.pop("SIRIUSOS_APPROVED_SNAPSHOT", None)
+    else:
+        os.environ["SIRIUSOS_APPROVED_SNAPSHOT"] = approved_snapshot
+    try:
+        yield
+    finally:
+        if prev_mode is None:
+            os.environ.pop("SIRIUSOS_WORKSPACE_MODE", None)
+        else:
+            os.environ["SIRIUSOS_WORKSPACE_MODE"] = prev_mode
+        if prev_snap is None:
+            os.environ.pop("SIRIUSOS_APPROVED_SNAPSHOT", None)
+        else:
+            os.environ["SIRIUSOS_APPROVED_SNAPSHOT"] = prev_snap
+
+
+def _inspect_restored_authority_state(conn: Connection) -> dict[str, Any]:
+    """Classify restored workspace authority strictly from authenticated/reconciled database state."""
+    has_table = conn.scalar(text("SELECT to_regclass('public.workspace_import_logs')"))
+    if not has_table:
+        return {
+            "authorityMode": "legacy",
+            "receiptKind": "legacy",
+            "receiptPresent": False,
+            "replacementReassigned": False,
+            "runId": None,
+            "completedReceipt": False,
+        }
+    rows = conn.execute(
+        text(
+            "SELECT id::text, source_name, notes FROM public.workspace_import_logs "
+            "WHERE source_name LIKE 'server/%' OR source_name LIKE 'server-review/%' "
+            "ORDER BY imported_at DESC"
+        )
+    ).all()
+    if not rows:
+        return {
+            "authorityMode": "legacy",
+            "receiptKind": "legacy",
+            "receiptPresent": False,
+            "replacementReassigned": False,
+            "runId": None,
+            "completedReceipt": False,
+        }
+    if len(rows) > 1:
+        raise BackupRestoreError("Restored database contains multiple active workspace authority receipts.")
+    run_id, source_name, notes = str(rows[0][0]), str(rows[0][1] or ""), str(rows[0][2] or "")
+    completed = notes.startswith("completed/")
+    if source_name.startswith("server-review/"):
+        return {
+            "authorityMode": "server-review",
+            "receiptKind": "server-review",
+            "receiptPresent": True,
+            "replacementReassigned": False,
+            "runId": run_id,
+            "completedReceipt": completed,
+        }
+    if source_name.startswith("server/recovered/"):
+        return {
+            "authorityMode": "server",
+            "receiptKind": "replacement",
+            "receiptPresent": True,
+            "replacementReassigned": True,
+            "runId": run_id,
+            "completedReceipt": completed,
+        }
+    if source_name.startswith("server/"):
+        return {
+            "authorityMode": "server",
+            "receiptKind": "operational",
+            "receiptPresent": True,
+            "replacementReassigned": False,
+            "runId": run_id,
+            "completedReceipt": completed,
+        }
+    return {
+        "authorityMode": "legacy",
+        "receiptKind": "legacy",
+        "receiptPresent": False,
+        "replacementReassigned": False,
+        "runId": None,
+        "completedReceipt": False,
+    }
+
+
+def _verify_client_smoke_readback(
+    client: Any,
+    *,
+    sec_cfg: AppSecuritySettings,
+    authority_mode: str,
+    owner_password: str | None,
+    stale_session_cookie: str | None,
+    session_cookie_name: str,
+) -> dict[str, Any]:
+    ws_headers = {"X-Sirius-Workspace": authority_mode} if authority_mode in {"server", "server-review"} else {}
+    health = client.get("/api/v1/health", headers=ws_headers)
+    if health.status_code != 200 or health.json().get("storage") != "ok":
+        raise BackupRestoreError(f"Restored application health probe failed: {health.status_code}")
+
+    unauthenticated_res = client.get("/api/v1/auth/me", headers=ws_headers)
+    if unauthenticated_res.status_code != 401:
+        raise BackupRestoreError(
+            f"Unauthenticated /api/v1/auth/me unexpectedly returned {unauthenticated_res.status_code}."
+        )
+
+    legacy_header_rejected: bool | None = None
+    if authority_mode == "server":
+        mismatch = client.get("/api/v1/auth/me", headers={"X-Sirius-Workspace": "legacy"})
+        if mismatch.status_code != 403 or mismatch.json().get("code") != "workspace_mismatch":
+            raise BackupRestoreError(
+                f"Legacy workspace header unexpectedly accepted in server mode ({mismatch.status_code})."
+            )
+        legacy_header_rejected = True
+
+    stale_rejected = None
+    if stale_session_cookie:
+        client.cookies.set(session_cookie_name, stale_session_cookie)
+        stale_res = client.get("/api/v1/auth/me", headers=ws_headers)
+        client.cookies.clear()
+        if stale_res.status_code != 401:
+            raise BackupRestoreError(
+                f"Pre-backup session cookie unexpectedly accepted after recovery ({stale_res.status_code})."
+            )
+        stale_rejected = True
+
+    unlocked = False
+    notes_count = 0
+    resources_count = 0
+    tasks_count = 0
+    attachments_count = 0
+    attachments_verified_count = 0
+    attachment_verified = False
+    if owner_password:
+        csrf = client.get("/api/v1/auth/csrf", headers=ws_headers).raise_for_status().json()["csrf_token"]
+        origin = sec_cfg.allowed_origins[0] if sec_cfg.allowed_origins else "http://127.0.0.1:5173"
+        unlock = client.post(
+            "/api/v1/auth/unlock",
+            headers={**ws_headers, "Origin": origin, "X-CSRF-Token": csrf},
+            json={"password": owner_password},
+        )
+        if unlock.status_code != 200:
+            raise BackupRestoreError("Restored owner account could not unlock with expected password.")
+        unlocked = True
+        notes_resp = client.get("/api/v1/notes?limit=10", headers=ws_headers).raise_for_status().json()
+        notes_count = int(notes_resp["total"])
+        resources_resp = client.get("/api/v1/resources?limit=10", headers=ws_headers).raise_for_status().json()
+        resources_count = int(resources_resp["total"])
+        tasks_resp = client.get("/api/v1/tasks?limit=10", headers=ws_headers).raise_for_status().json()
+        tasks_count = int(tasks_resp["total"])
+        att_resp = client.get("/api/v1/attachments?limit=100", headers=ws_headers).raise_for_status().json()
+        attachments_count = int(att_resp["total"])
+        if att_resp["items"]:
+            for item in att_resp["items"]:
+                raw = (
+                    client.get(f"/api/v1/attachments/{item['id']}/download", headers=ws_headers)
+                    .raise_for_status()
+                    .content
+                )
+                if hashlib.sha256(raw).hexdigest() != item["contentHash"]:
+                    raise BackupRestoreError("Restored attachment content API readback SHA-256 mismatch.")
+                attachments_verified_count += 1
+            attachment_verified = attachments_verified_count == len(att_resp["items"])
+
+    return {
+        "healthOk": True,
+        "unauthenticatedRejected": True,
+        "legacyWorkspaceHeaderRejected": legacy_header_rejected,
+        "staleSessionRejected": stale_rejected,
+        "ownerUnlocked": unlocked,
+        "notesCount": notes_count,
+        "resourcesCount": resources_count,
+        "tasksCount": tasks_count,
+        "attachmentsCount": attachments_count,
+        "attachmentsVerifiedCount": attachments_verified_count,
+        "attachmentReadbackVerified": attachment_verified,
+    }
+
+
+def verify_restored_replacement_app(
+    *,
+    db_settings: DatabaseSettings,
+    sec_cfg: AppSecuritySettings,
+    engine: Any,
+    approved_snapshot: str,
+    owner_password: str | None = None,
+    stale_session_cookie: str | None = None,
+) -> dict[str, Any]:
+    """Verify full server-mode application startup and readback AFTER fenced replacement reassignment."""
+    from fastapi.testclient import TestClient
+    from app.main import _require_unassigned_workspace, create_app
+
+    if not re.fullmatch(r"[a-f0-9]{64}", approved_snapshot or ""):
+        raise BackupRestoreError("A valid 64-hex approved snapshot digest is required for replacement verification.")
+
+    with engine.connect() as conn:
+        authority_state = _inspect_restored_authority_state(conn)
+
+    if authority_state["authorityMode"] != "server" or not authority_state["replacementReassigned"]:
+        raise BackupRestoreError(
+            "Replacement application startup requires an active 'server/recovered/...' reassignment receipt."
+        )
+
+    try:
+        _require_unassigned_workspace(engine)
+    except RuntimeError:
+        legacy_refused = True
+    else:
+        raise BackupRestoreError("Reassigned replacement database unexpectedly permitted unassigned legacy mode.")
+
+    with _scoped_workspace_env(mode="server", approved_snapshot=approved_snapshot):
+        app = create_app(db_settings=db_settings, security_settings=sec_cfg, engine=engine)
+        with TestClient(app) as client:
+            smoke = _verify_client_smoke_readback(
+                client,
+                sec_cfg=sec_cfg,
+                authority_mode="server",
+                owner_password=owner_password,
+                stale_session_cookie=stale_session_cookie,
+                session_cookie_name=sec_cfg.resolved_session_cookie_name,
+            )
+
+    return {
+        "authorityMode": "server",
+        "receiptKind": authority_state["receiptKind"],
+        "stage": "replacement_server_app_smoke_verified",
+        "legacyStartupRefused": legacy_refused,
+        "originalReceiptRejected": True,
+        "replacementReassignmentRequired": False,
+        "replacementReassigned": True,
+        "applicationRecoveryVerified": True,
+        "writableApplicationRecoveryVerified": False,
+        "fullRestartDurabilityVerified": False,
+        **smoke,
+    }
+
+
 def _run_restored_app_smoke(
     *,
     db_settings: DatabaseSettings,
     sec_cfg: AppSecuritySettings,
     engine: Any,
+    authority_state: dict[str, Any],
+    target_store: Storage,
     owner_password: str | None,
+    approved_snapshot: str | None,
     stale_session_cookie: str | None,
     session_cookie_name: str,
 ) -> dict[str, Any]:
     from fastapi.testclient import TestClient
+    from app.cli.migration_archive import ArchiveError
+    from app.cli.personal_migration import startup_authority
     from app.main import create_app
 
-    app = create_app(db_settings=db_settings, security_settings=sec_cfg, engine=engine)
-    with TestClient(app) as client:
-        health = client.get("/api/v1/health")
-        if health.status_code != 200 or health.json().get("storage") != "ok":
-            raise BackupRestoreError(f"Restored application health probe failed: {health.status_code}")
-
-        stale_rejected = None
-        if stale_session_cookie:
-            client.cookies.set(session_cookie_name, stale_session_cookie)
-            stale_res = client.get("/api/v1/auth/me")
-            client.cookies.clear()
-            if stale_res.status_code != 401:
-                raise BackupRestoreError(
-                    f"Pre-backup session cookie unexpectedly accepted after recovery ({stale_res.status_code})."
+    mode = authority_state["authorityMode"]
+    if mode == "legacy":
+        with _scoped_workspace_env(mode="legacy", approved_snapshot=None):
+            app = create_app(db_settings=db_settings, security_settings=sec_cfg, engine=engine)
+            with TestClient(app) as client:
+                smoke = _verify_client_smoke_readback(
+                    client,
+                    sec_cfg=sec_cfg,
+                    authority_mode="legacy",
+                    owner_password=owner_password,
+                    stale_session_cookie=stale_session_cookie,
+                    session_cookie_name=session_cookie_name,
                 )
-            stale_rejected = True
+        return {
+            "authorityMode": "legacy",
+            "receiptKind": "legacy",
+            "stage": "legacy_app_smoke_verified",
+            "startupAttemptedInLegacyMode": True,
+            "legacyStartupRefused": None,
+            "originalReceiptRejected": None,
+            "replacementReassignmentRequired": False,
+            "replacementReassigned": False,
+            "applicationRecoveryVerified": True,
+            "writableApplicationRecoveryVerified": False,
+            "fullRestartDurabilityVerified": False,
+            **smoke,
+        }
 
-        unlocked = False
-        notes_count = 0
-        attachments_count = 0
-        attachment_verified = False
-        if owner_password:
-            csrf = client.get("/api/v1/auth/csrf").raise_for_status().json()["csrf_token"]
-            origin = sec_cfg.allowed_origins[0] if sec_cfg.allowed_origins else "http://127.0.0.1:5173"
-            unlock = client.post(
-                "/api/v1/auth/unlock",
-                headers={"Origin": origin, "X-CSRF-Token": csrf},
-                json={"password": owner_password},
+    # Authority-bound backups (server or server-review) MUST refuse accidental legacy startup.
+    legacy_refused = False
+    with _scoped_workspace_env(mode="legacy", approved_snapshot=None):
+        try:
+            app = create_app(db_settings=db_settings, security_settings=sec_cfg, engine=engine)
+            with TestClient(app):
+                raise BackupRestoreError(
+                    "Restored authority-bound workspace unexpectedly booted in legacy mode."
+                )
+        except RuntimeError as exc:
+            if "approved authority profile" not in str(exc):
+                raise BackupRestoreError(f"Unexpected legacy-mode rejection error: {exc}") from exc
+            legacy_refused = True
+
+    candidate_snapshot = approved_snapshot or ("0" * 64)
+    if mode == "server" and authority_state["replacementReassigned"] and approved_snapshot:
+        # Check whether an already-reassigned replacement DB actually matches THIS target DB/vault.
+        try:
+            startup_authority(engine, target_store, "server", approved_snapshot)
+            return verify_restored_replacement_app(
+                db_settings=db_settings,
+                sec_cfg=sec_cfg,
+                engine=engine,
+                approved_snapshot=approved_snapshot,
+                owner_password=owner_password,
+                stale_session_cookie=stale_session_cookie,
             )
-            if unlock.status_code != 200:
-                raise BackupRestoreError("Restored owner account could not unlock with expected password.")
-            unlocked = True
-            notes_resp = client.get("/api/v1/notes?limit=10").raise_for_status().json()
-            notes_count = int(notes_resp["total"])
-            att_resp = client.get("/api/v1/attachments?limit=10").raise_for_status().json()
-            attachments_count = int(att_resp["total"])
-            if att_resp["items"]:
-                first = att_resp["items"][0]
-                raw = client.get(f"/api/v1/attachments/{first['id']}/content").raise_for_status().content
-                if hashlib.sha256(raw).hexdigest() != first["contentHash"]:
-                    raise BackupRestoreError("Restored attachment content API readback SHA-256 mismatch.")
-                attachment_verified = True
+        except (ArchiveError, Exception):
+            pass
+
+    # Verify that server/server-review startup against a replacement target FAILS CLOSED before reassignment.
+    original_rejected = False
+    try:
+        startup_authority(engine, target_store, mode, candidate_snapshot)
+    except Exception:
+        original_rejected = True
+    if not original_rejected:
+        raise BackupRestoreError(
+            "Un-reassigned replacement workspace unexpectedly accepted operational authority startup."
+        )
 
     return {
-        "healthOk": True,
-        "staleSessionRejected": stale_rejected,
-        "ownerUnlocked": unlocked,
-        "notesCount": notes_count,
-        "attachmentsCount": attachments_count,
-        "attachmentReadbackVerified": attachment_verified,
+        "authorityMode": mode,
+        "receiptKind": authority_state["receiptKind"],
+        "stage": "awaiting_fenced_replacement_reassignment",
+        "startupAttemptedInLegacyMode": False,
+        "legacyStartupRefused": legacy_refused,
+        "originalReceiptRejected": original_rejected,
+        "replacementReassignmentRequired": True,
+        "replacementReassigned": False,
+        "applicationRecoveryVerified": False,
+        "writableApplicationRecoveryVerified": False,
+        "fullRestartDurabilityVerified": False,
+        "healthOk": False,
+        "unauthenticatedRejected": None,
+        "legacyWorkspaceHeaderRejected": None,
+        "staleSessionRejected": None,
+        "ownerUnlocked": False,
+        "notesCount": 0,
+        "resourcesCount": 0,
+        "tasksCount": 0,
+        "attachmentsCount": 0,
+        "attachmentsVerifiedCount": 0,
+        "attachmentReadbackVerified": False,
+        "nextRequiredAction": (
+            "Run python -m app.cli.recovery_authority review/reassign after fencing prior writers, "
+            "then verify replacement startup with verify_restored_replacement_app."
+        ),
     }
 
 

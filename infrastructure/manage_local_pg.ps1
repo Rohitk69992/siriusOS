@@ -11,7 +11,7 @@ Credentials must be provided via environment variables or gitignored `.env.local
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('init', 'start', 'stop', 'restart', 'status', 'psql', 'destroy-test')]
+  [ValidateSet('init', 'start', 'stop', 'restart', 'status', 'psql', 'destroy-test', 'verify-acl')]
   [string]$Action,
 
   [ValidateSet('dev', 'test')]
@@ -89,6 +89,34 @@ $AppPass = if ($Mode -eq 'test') {
   $env:SIRIUSOS_DB_APP_PASSWORD
 }
 
+function Get-BroadAclRuleCount {
+  param([string]$TargetPath)
+  $broadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-32-546')
+  $acl = Get-Acl -LiteralPath $TargetPath
+  $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+  return @($rules | Where-Object {
+    $_.AccessControlType -eq 'Allow' -and $broadSids -contains $_.IdentityReference.Value
+  }).Count
+}
+
+function Protect-PrivateWindowsPath {
+  param([string]$TargetPath, [switch]$Directory)
+  if (-not (Test-Path -LiteralPath $TargetPath)) { return }
+  $item = Get-Item -LiteralPath $TargetPath -Force
+  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw "Refusing ACL hardening on reparse point: $TargetPath"
+  }
+  $meSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($Directory) {
+    & icacls $TargetPath /inheritance:r /grant:r "*${meSid}:(OI)(CI)(F)" "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" | Out-Null
+  } else {
+    & icacls $TargetPath /inheritance:r /grant:r "*${meSid}:(F)" "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
+  }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed hardening ACL on $TargetPath (exit $LASTEXITCODE)."
+  }
+}
+
 $InitDbExe = Join-Path $PgBin 'initdb.exe'
 $PgCtlExe = Join-Path $PgBin 'pg_ctl.exe'
 $PostgresExe = Join-Path $PgBin 'postgres.exe'
@@ -143,6 +171,7 @@ public static class SiriusPgLauncher {
 }
 '@
   Add-Type -TypeDefinition $launcherSrc -OutputAssembly $LauncherExe -OutputType WindowsApplication
+  Protect-PrivateWindowsPath -TargetPath $LauncherExe
 }
 
 function Start-PgDetached {
@@ -178,10 +207,32 @@ switch ($Action) {
     Write-Output "Isolated test cluster removed at $DataDir"
   }
 
+  'verify-acl' {
+    $checked = @($LocalRoot, $DataDir, $LogFile) | Where-Object { Test-Path -LiteralPath $_ }
+    $broadItems = 0
+    $reparseItems = 0
+    foreach ($p in $checked) {
+      if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { $reparseItems++ }
+      if ((Get-BroadAclRuleCount -TargetPath $p) -gt 0) { $broadItems++ }
+    }
+    if (Test-Path -LiteralPath $DataDir) {
+      foreach ($child in Get-ChildItem -LiteralPath $DataDir -Recurse -Force) {
+        if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { $reparseItems++ }
+        if ((Get-BroadAclRuleCount -TargetPath $child.FullName) -gt 0) { $broadItems++ }
+      }
+    }
+    Write-Output "pg_acl mode=$Mode checked=$($checked.Count) broadItems=$broadItems reparseItems=$reparseItems"
+    if ($broadItems -gt 0 -or $reparseItems -gt 0) { exit 2 }
+    exit 0
+  }
+
   'status' {
     if (-not (Test-Path $DataDir)) {
       Write-Output "Cluster [$Mode] is not initialized ($DataDir)."
       exit 0
+    }
+    if ((Get-BroadAclRuleCount -TargetPath $DataDir) -gt 0) {
+      Write-Warning "PostgreSQL runtime directory [$Mode] has broad Windows Allow ACL entries. Stop the cluster and harden permissions before continued use."
     }
     & $PgCtlExe -D $DataDir status
     & $PgReadyExe -h 127.0.0.1 -p $Port -d $DbName
@@ -256,6 +307,7 @@ switch ($Action) {
     }
 
     New-Item -ItemType Directory -Path $LocalRoot -Force | Out-Null
+    Protect-PrivateWindowsPath -TargetPath $LocalRoot -Directory
     if (Test-Path $DataDir) {
       Write-Output "Cluster [$Mode] already exists at $DataDir"
       exit 0
@@ -275,6 +327,7 @@ switch ($Action) {
     try {
       & $InitDbExe -D $DataDir -U sirius_bootstrap --pwfile=$PwFile --encoding=UTF8 --locale=C --auth=scram-sha-256 | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "initdb failed with exit code $LASTEXITCODE" }
+      Protect-PrivateWindowsPath -TargetPath $DataDir -Directory
     } finally {
       Remove-Item $PwFile -ErrorAction SilentlyContinue
     }
@@ -294,6 +347,7 @@ host    all             all             ::1/128                 scram-sha-256
 
     # Start cleanly to create non-superuser migrator and least-privilege app roles + database
     Start-PgDetached -ClusterDir $DataDir -ClusterLog $LogFile -ClusterPort $Port
+    Protect-PrivateWindowsPath -TargetPath $LogFile
 
     $prevPw = $env:PGPASSWORD
     $env:PGPASSWORD = $BootstrapPass
