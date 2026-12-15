@@ -13,7 +13,10 @@ export const QUERY_KEYS = {
 
 export function useWorkspaceSnapshot() {
   const { pathname } = useLocation();
-  const scope = pathname.replace(/\/$/, '').replace(/^(\/knowledge\/(?:notes|vault)|\/execution\/projects)\/.+$/, '$1/detail') || '/';
+  const cleanPath = pathname.replace(/\/$/, '') || '/';
+  const scope = cleanPath.startsWith('/knowledge/notes/')
+    ? '/knowledge/notes'
+    : cleanPath.replace(/^(\/knowledge\/vault|\/execution\/projects)\/.+$/, '$1/detail');
   const unlocked = useAuthStore(s => s.unlocked);
   return useQuery({
     enabled: !serverMode || unlocked,

@@ -4,6 +4,7 @@ import { Eye, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
@@ -130,7 +131,7 @@ export function RevisionCentrePage() {
         }
       />
 
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
+      <SpatialSurface level="panel" className="p-2 flex flex-wrap gap-1.5">
         {(
           [
             { id: 'due', label: 'Due Today / Overdue' },
@@ -143,38 +144,40 @@ export function RevisionCentrePage() {
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
               filter === tab.id
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
             {tab.label}
           </button>
         ))}
-      </div>
+      </SpatialSurface>
 
       {visibleEntries.length === 0 ? (
-        <MinimalEmptyState
-          title={
-            allEntries.length === 0
-              ? 'No revision topics scheduled yet.'
-              : 'No topics in this revision filter'
-          }
-          description="Add learning tracks and topics in Learning OS to build your spaced-repetition revision schedule."
-          action={
-            <Link
-              to="/learning"
-              className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
-            >
-              Open Learning OS →
-            </Link>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title={
+              allEntries.length === 0
+                ? 'No revision topics scheduled yet.'
+                : 'No topics in this revision filter'
+            }
+            description="Add learning tracks and topics in Learning OS to build your spaced-repetition revision schedule."
+            action={
+              <Link
+                to="/learning"
+                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+              >
+                Open Learning OS →
+              </Link>
+            }
+          />
+        </SpatialSurface>
       ) : (
-        <div className="divide-y divide-[var(--border-subtle)]">
+        <div className="space-y-4">
           {visibleEntries.map(({ track, moduleId, topic }) => (
-            <div key={topic.id} className="py-5 space-y-3.5">
+            <SpatialSurface key={topic.id} level="workspace" className="p-4 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -340,7 +343,7 @@ export function RevisionCentrePage() {
                   ))}
                 </div>
               </div>
-            </div>
+            </SpatialSurface>
           ))}
         </div>
       )}

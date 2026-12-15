@@ -63,6 +63,7 @@ export function LoginPage() {
   const [showBootstrapToken, setShowBootstrapToken] = useState(false);
   const [showSetupPassword, setShowSetupPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const [clientValidationError, setClientValidationError] = useState<string | null>(null);
   const [setupJustCompleted, setSetupJustCompleted] = useState(false);
   const [retryCountdown, setRetryCountdown] = useState<number>(0);
@@ -151,36 +152,45 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-[var(--bg-app)] px-4 py-10 overflow-hidden">
-      <SiriusCelestialBackdrop />
+    <div className="relative min-h-screen flex items-center justify-center celestial-atmosphere px-4 py-10 overflow-hidden">
+      <SiriusCelestialBackdrop
+        formation={showSetupMode || inputFocused ? 'orbital_system' : 'celestial_core'}
+      />
 
       <motion.div
-        initial={mode === 'full' ? { opacity: 0, y: 8 } : false}
+        initial={mode === 'full' ? { opacity: 0, y: 10 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={{
           duration: mode === 'off' ? 0 : MOTION_DURATIONS.panel,
           ease: MOTION_EASING.out,
         }}
-        className={`relative z-10 w-full ${showSetupMode ? 'max-w-[448px]' : 'max-w-[408px]'} space-y-5`}
+        className={`relative z-10 w-full ${showSetupMode ? 'max-w-[464px]' : 'max-w-[424px]'} space-y-5`}
       >
-        {/* SiriusOS Branding */}
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/90">
-            <SiriusCelestialMark size={22} ambientRing />
-          </span>
-          <div>
-            <h1 className="text-[20px] font-semibold tracking-tight text-[var(--text-primary)]">
-              SiriusOS
-            </h1>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Private Personal Knowledge &amp; Productivity OS
-            </p>
+        {/* SiriusOS Celestial Branding */}
+        <div className="flex items-center justify-between gap-3 px-1">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--bg-elevated)]/90 shadow-[var(--shadow-sm)]">
+              <SiriusCelestialMark size={24} ambientRing />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-[21px] font-semibold tracking-tight text-[var(--text-primary)] leading-none">
+                  SiriusOS
+                </h1>
+                <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--accent-starlight)]">
+                  Celestial
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                Private Personal Knowledge &amp; Productivity OS
+              </p>
+            </div>
           </div>
         </div>
 
         {/* Service / Database unavailable fail-closed state */}
         {isServiceUnavailable && (
-          <div className="rounded-[10px] border border-[var(--status-error)]/40 bg-[var(--bg-surface)]/92 backdrop-blur-[6px] p-5 space-y-4 shadow-[var(--shadow-md)]">
+          <div className="celestial-surface-modal rounded-[var(--radius-xl)] border-[rgba(248,113,113,0.42)] p-6 space-y-4">
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--status-error)]">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>Authentication Service Unavailable</span>
@@ -204,7 +214,7 @@ export function LoginPage() {
 
         {/* Remote / non-authorized host uninitialized notice */}
         {showRestrictedSetupNotice && (
-          <div className="rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/92 backdrop-blur-[6px] p-5 space-y-4 shadow-[var(--shadow-md)]">
+          <div className="celestial-surface-modal rounded-[var(--radius-xl)] p-6 space-y-4">
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
               <Lock className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
               <span>Workspace Not Initialized</span>
@@ -232,7 +242,7 @@ export function LoginPage() {
         {showSetupMode && (
           <form
             onSubmit={handleSetupSubmit}
-            className="rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/92 backdrop-blur-[6px] p-5 space-y-4 shadow-[var(--shadow-md)]"
+            className="celestial-surface-modal rounded-[var(--radius-xl)] p-6 space-y-4"
           >
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
@@ -451,7 +461,7 @@ export function LoginPage() {
         {!isServiceUnavailable && initialized && (
           <form
             onSubmit={handleLoginSubmit}
-            className="rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)]/92 backdrop-blur-[6px] p-5 space-y-4 shadow-[var(--shadow-md)]"
+            className="celestial-surface-modal rounded-[var(--radius-xl)] p-6 space-y-4"
           >
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
               <Lock className="w-4 h-4 text-[var(--accent-primary)]" aria-hidden="true" />
@@ -515,6 +525,8 @@ export function LoginPage() {
                   autoComplete="current-password"
                   autoFocus
                   value={loginPassword}
+                  onFocus={() => setInputFocused(true)}
+                  onBlur={() => setInputFocused(false)}
                   onChange={(e) => {
                     setLoginPassword(e.target.value);
                     if (clientValidationError) setClientValidationError(null);

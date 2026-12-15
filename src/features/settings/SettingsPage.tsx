@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
+import { Keyboard, Monitor, Moon, RotateCcw, Sparkles, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { SecuritySettingsSection } from './SecuritySettingsSection';
 import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import {
@@ -38,6 +39,8 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
   const { data: snapshot } = useWorkspaceSnapshot();
   const updatePrefs = useUpdatePreferences();
   const pushToast = useUIStore((s) => s.pushToast);
+  const visualMode = useUIStore((s) => s.visualMode);
+  const setVisualMode = useUIStore((s) => s.setVisualMode);
   const effectiveVisual = useEffectiveMotion();
 
   const [tab, setTab] = useState(defaultTab);
@@ -81,8 +84,8 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <PageHeader title="Settings" />
+    <div className="space-y-6 max-w-5xl">
+      <PageHeader title="Settings" subtitle="Appearance, presentation engine, workspace defaults, shortcuts, and owner security." />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -92,7 +95,59 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
           <TabsTrigger value="security">Security &amp; Access</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="appearance" className="pt-6 space-y-6">
+        <TabsContent value="appearance" className="pt-6 space-y-5">
+          <SpatialSurface level="panel" className="p-5 space-y-4">
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+                Celestial Presentation Mode
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Tune spatial depth, glass translucency, and GPU particle density without changing workspace data.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="group" aria-label="Presentation Mode">
+              {(
+                [
+                  {
+                    id: 'focus',
+                    label: 'Focus Mode',
+                    desc: 'Minimal visual effects, static backdrop, and maximum long-session clarity.',
+                  },
+                  {
+                    id: 'celestial',
+                    label: 'Celestial Mode',
+                    desc: 'Balanced spatial depth, restrained glass surfaces, and calm ambient particles.',
+                  },
+                  {
+                    id: 'immersive',
+                    label: 'Immersive Mode',
+                    desc: 'Expressive particle morph formations, spotlight depth, and dynamic motion.',
+                  },
+                ] as const
+              ).map((mode) => {
+                const active = visualMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setVisualMode(mode.id)}
+                    className={`rounded-[var(--radius-md)] border p-3.5 text-left transition-all cursor-pointer space-y-1 ${
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] shadow-[var(--shadow-accent-glow)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-active)]'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">{mode.label}</div>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">{mode.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </SpatialSurface>
+
+          <SpatialSurface level="workspace" className="p-5 space-y-5">
           <section className="space-y-3">
             <div>
               <h2 className="text-[13px] font-medium text-[var(--text-primary)]">Theme</h2>
@@ -112,10 +167,10 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
                   key={item.id}
                   type="button"
                   onClick={() => updatePrefs.mutate({ theme: item.id as ThemeMode })}
-                  className={`flex items-center gap-2.5 rounded-[7px] border px-3 py-2.5 text-left text-xs font-medium cursor-pointer transition-colors ${
+                  className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border px-3 py-2.5 text-left text-xs font-medium cursor-pointer transition-colors ${
                     prefs.theme === item.id
                       ? 'border-[var(--accent-primary)] bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <span className="text-[var(--accent-primary)]">{item.icon}</span>
@@ -237,9 +292,11 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
               />
             </div>
           </section>
+          </SpatialSurface>
         </TabsContent>
 
         <TabsContent value="workspace" className="pt-6 space-y-6">
+          <SpatialSurface level="workspace" className="p-5 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Owner Display Name"
@@ -333,9 +390,11 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
               Save Preferences
             </Button>
           </div>
+          </SpatialSurface>
         </TabsContent>
 
         <TabsContent value="shortcuts" className="pt-6 space-y-4">
+          <SpatialSurface level="workspace" className="p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
               <Keyboard className="w-4 h-4 text-[var(--accent-primary)]" />
@@ -383,6 +442,7 @@ export function SettingsPage({ defaultTab = 'appearance' }: { defaultTab?: strin
           <p className="text-[11px] text-[var(--text-muted)]">
             Browser-reserved combinations (such as Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+R) cannot be overridden reliably.
           </p>
+          </SpatialSurface>
         </TabsContent>
 
         <TabsContent value="security" className="pt-6 space-y-6">

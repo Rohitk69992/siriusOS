@@ -1,9 +1,9 @@
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertOctagon, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
 export function ErrorState({
   title = 'Something went wrong',
-  message = 'An unexpected error occurred while reading local workspace data.',
+  message = 'An unexpected error occurred while reading workspace data.',
   onRetry,
 }: {
   title?: string;
@@ -13,18 +13,22 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[var(--status-error-soft)] px-6 py-8 text-center"
+      className="flex flex-col items-center justify-center text-center py-12 px-5 rounded-[var(--radius-lg)] border border-[rgba(248,113,113,0.32)] bg-[var(--status-error-soft)]/50 max-w-lg mx-auto"
     >
-      <AlertTriangle className="w-7 h-7 text-[var(--status-error)] mb-2" />
-      <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">{title}</h2>
-      <p className="mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">{message}</p>
+      <div className="mb-3 rounded-[var(--radius-md)] border border-[rgba(248,113,113,0.34)] bg-[var(--bg-elevated)] p-2.5 text-[var(--status-error)] shadow-[var(--shadow-sm)]">
+        <AlertOctagon className="w-5 h-5" />
+      </div>
+      <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
+      <p className="text-xs text-[var(--text-secondary)] max-w-md mt-1 leading-relaxed">
+        {message}
+      </p>
       {onRetry && (
         <Button
           variant="secondary"
           size="sm"
-          icon={<RotateCcw className="w-3.5 h-3.5" />}
-          className="mt-4"
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
           onClick={onRetry}
+          className="mt-4"
         >
           Retry
         </Button>

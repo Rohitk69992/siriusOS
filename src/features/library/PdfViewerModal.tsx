@@ -232,8 +232,18 @@ export function PdfViewerModal({
       maxWidth={fullScreen ? 'full' : 'xl'}
     >
       <div className="space-y-3">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-2">
+        {/* Progress ribbon */}
+        <div className="h-1 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+          <div
+            className="h-full bg-[var(--accent-vibrant)] transition-[width] duration-200"
+            style={{
+              width: `${Math.round((pageNumber / Math.max(1, numPages)) * 100)}%`,
+            }}
+          />
+        </div>
+
+        {/* Celestial Reader Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-sm)]">
           <div className="flex items-center gap-1.5">
             <Button
               size="xs"
@@ -388,7 +398,9 @@ export function PdfViewerModal({
         ) : (
           <div
             ref={containerRef}
-            className="flex flex-col items-center justify-center rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-app)] p-4 overflow-auto max-h-[60vh]"
+            className={`flex flex-col items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-primary)] bg-[var(--bg-app)] p-4 sm:p-6 overflow-auto ${
+              fullScreen ? 'max-h-[76vh]' : 'max-h-[62vh]'
+            }`}
           >
             {loading ? (
               <p className="text-xs text-[var(--text-muted)] py-10">Rendering PDF document…</p>

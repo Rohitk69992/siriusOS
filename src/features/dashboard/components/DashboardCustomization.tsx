@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useUpdatePreferences } from '@/hooks/useWorkspaceData';
 import { DEFAULT_DASHBOARD_WIDGETS, DEFAULT_UTILITY_WIDGETS } from '@/storage/migrations';
@@ -74,7 +75,7 @@ export function DashboardCustomization({
           }}
           className="overflow-hidden"
         >
-          <div className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4">
+          <SpatialSurface level="panel" className="p-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Primary Workspace Sections */}
               <div className="space-y-2.5">
@@ -213,7 +214,7 @@ export function DashboardCustomization({
                 </div>
               </div>
             </div>
-          </div>
+          </SpatialSurface>
         </motion.div>
       )}
     </AnimatePresence>

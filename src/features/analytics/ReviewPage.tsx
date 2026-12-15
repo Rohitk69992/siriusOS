@@ -3,10 +3,10 @@ import { Save } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContentSection,
   PageHeader,
-  SectionDivider,
 } from '@/components/ui/WorkspacePrimitives';
 import {
   useUpdatePreferences,
@@ -93,69 +93,75 @@ export function ReviewPage({ period }: { period: 'weekly' | 'monthly' }) {
         }
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <ContentSection title="Completed Objectives" count={completedTasks.length}>
-          {completedTasks.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No completed tasks in this window.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
-              {completedTasks.map((t) => (
-                <li key={t.id} className="py-2 text-[var(--status-success)]">
-                  ✓ {t.title}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ContentSection>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <SpatialSurface level="workspace" className="p-4">
+          <ContentSection title="Completed Objectives" count={completedTasks.length}>
+            {completedTasks.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No completed tasks in this window.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                {completedTasks.map((t) => (
+                  <li key={t.id} className="py-2 text-[var(--status-success)]">
+                    ✓ {t.title}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ContentSection>
+        </SpatialSurface>
 
-        <ContentSection title="Outstanding Work" count={outstandingTasks.length}>
-          {outstandingTasks.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No outstanding tasks.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)] text-xs max-h-48 overflow-y-auto">
-              {outstandingTasks.map((t) => (
-                <li key={t.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="truncate text-[var(--text-primary)]">{t.title}</span>
-                  <Badge>{t.priority}</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </ContentSection>
+        <SpatialSurface level="workspace" className="p-4">
+          <ContentSection title="Outstanding Work" count={outstandingTasks.length}>
+            {outstandingTasks.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No outstanding tasks.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)] text-xs max-h-48 overflow-y-auto">
+                {outstandingTasks.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between gap-2 py-2">
+                    <span className="truncate text-[var(--text-primary)]">{t.title}</span>
+                    <Badge>{t.priority}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ContentSection>
+        </SpatialSurface>
 
-        <ContentSection title="Learning Achievements" count={recentSessions.length}>
-          {recentSessions.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No learning sessions logged in this window.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
-              {recentSessions.map((s) => (
-                <li key={s.id} className="py-2">
-                  <span className="font-medium text-[var(--text-primary)]">{s.objective}</span>{' '}
-                  <span className="font-mono text-[var(--text-muted)]">({s.durationMinutes}m)</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </ContentSection>
+        <SpatialSurface level="workspace" className="p-4">
+          <ContentSection title="Learning Achievements" count={recentSessions.length}>
+            {recentSessions.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No learning sessions logged in this window.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                {recentSessions.map((s) => (
+                  <li key={s.id} className="py-2">
+                    <span className="font-medium text-[var(--text-primary)]">{s.objective}</span>{' '}
+                    <span className="font-mono tabular-nums text-[var(--text-muted)]">({s.durationMinutes}m)</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ContentSection>
+        </SpatialSurface>
 
-        <ContentSection title="Project Milestones Completed" count={completedMilestones.length}>
-          {completedMilestones.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No completed milestones yet.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)] text-xs">
-              {completedMilestones.map((m, idx) => (
-                <li key={idx} className="py-2">
-                  <span className="font-medium">{m.project}:</span> {m.milestone}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ContentSection>
+        <SpatialSurface level="workspace" className="p-4">
+          <ContentSection title="Project Milestones Completed" count={completedMilestones.length}>
+            {completedMilestones.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">No completed milestones yet.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                {completedMilestones.map((m, idx) => (
+                  <li key={idx} className="py-2">
+                    <span className="font-medium text-[var(--text-primary)]">{m.project}:</span> {m.milestone}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ContentSection>
+        </SpatialSurface>
       </div>
 
-      <SectionDivider />
-
-      <div className="space-y-4">
+      <SpatialSurface level="panel" className="p-5 space-y-4">
         <Textarea
           label="Personal Observations & Lessons Learned"
           rows={4}
@@ -170,7 +176,7 @@ export function ReviewPage({ period }: { period: 'weekly' | 'monthly' }) {
           onChange={(e) => setNextPriorities(e.target.value)}
           placeholder="List top 3 outcomes for the upcoming period..."
         />
-      </div>
+      </SpatialSurface>
     </div>
   );
 }

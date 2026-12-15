@@ -17,6 +17,7 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { useQuery } from '@tanstack/react-query';
@@ -367,163 +368,170 @@ export function DatabasesPage() {
       />
 
       {serverMode && outlines.isError && <button onClick={() => void outlines.refetch()}>Retry databases</button>}
-      {/* Flat Database Switcher Tabs */}
+      {/* Spatial Database Switcher Tabs */}
       {activeDbs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
+        <SpatialSurface level="panel" className="p-2 flex flex-wrap items-center gap-1.5">
           {activeDbs.map((db) => (
             <button
               key={db.id}
               type="button"
               onClick={() => { setSelectedDbId(db.id); setOffset(0); setSortPropId(''); setSearch(''); }}
-              className={`rounded-[6px] px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+              className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
                 activeDb?.id === db.id
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
               }`}
             >
               {db.name}{' '}
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                 ({(db as CustomDatabase & {recordCount?:number}).recordCount ?? db.records.length})
               </span>
             </button>
           ))}
-        </div>
+        </SpatialSurface>
       )}
 
       {!activeDb ? (
-        <MinimalEmptyState
-          title="No databases created yet"
-          description="Start from a blank schema or choose a template like Coding Problems, Research Papers, or Internship Applications."
-          action={
-            <Button size="sm" variant="primary" onClick={() => setCreateModalOpen(true)}>
-              Create Database
-            </Button>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="No databases created yet"
+            description="Start from a blank schema or choose a template like Coding Problems, Research Papers, or Internship Applications."
+            action={
+              <Button size="sm" variant="primary" onClick={() => setCreateModalOpen(true)}>
+                Create Database
+              </Button>
+            }
+          />
+        </SpatialSurface>
       ) : (
         <div className="space-y-4">
-          {serverMode && <div className="flex gap-2 items-center text-xs">
-            <Button disabled={!offset} onClick={() => setOffset(offset-40)}>Previous records</Button>
-            {page.isError ? <button onClick={() => void page.refetch()}>Retry records</button>
-              : page.data ? <span>{page.data.total} matching records · page {offset/40+1}</span> : 'Loading records…'}
-            <Button disabled={!page.data || offset+40 >= page.data.total} onClick={() => setOffset(offset+40)}>Next records</Button>
-            {hasResourceLinks && <Input aria-label="Filter resource links" placeholder="Find a resource to link" maxLength={200}
-              value={resourceFilter} onChange={e => setResourceFilter(e.target.value)} />}
-            {hasNoteLinks && <Input aria-label="Filter note links" placeholder="Find a note to link" maxLength={200}
-              value={noteFilter} onChange={e => setNoteFilter(e.target.value)} />}
-          </div>}
-          {/* Flat Active DB Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="w-52">
-                <Input
-                  placeholder={`Search ${activeDb.name}…`}
-                  value={search}
-                  maxLength={200} onChange={(e) => {setOffset(0); setSearch(e.target.value);}}
-                />
+          {/* Active DB Spatial Controls & Pagination */}
+          <SpatialSurface level="panel" className="p-4 space-y-3">
+            {serverMode && (
+              <div className="flex flex-wrap gap-2 items-center text-xs pb-2 border-b border-[var(--border-subtle)]">
+                <Button disabled={!offset} size="xs" variant="secondary" onClick={() => setOffset(offset-40)}>Previous records</Button>
+                {page.isError ? <button onClick={() => void page.refetch()} className="text-[var(--status-error)] hover:underline">Retry records</button>
+                  : page.data ? <span className="font-mono tabular-nums text-[var(--text-muted)]">{page.data.total} matching records · page {offset/40+1}</span> : 'Loading records…'}
+                <Button disabled={!page.data || offset+40 >= page.data.total} size="xs" variant="secondary" onClick={() => setOffset(offset+40)}>Next records</Button>
+                {hasResourceLinks && <Input aria-label="Filter resource links" placeholder="Find a resource to link" maxLength={200}
+                  value={resourceFilter} onChange={e => setResourceFilter(e.target.value)} />}
+                {hasNoteLinks && <Input aria-label="Filter note links" placeholder="Find a note to link" maxLength={200}
+                  value={noteFilter} onChange={e => setNoteFilter(e.target.value)} />}
               </div>
-              <NativeSelect
-                aria-label="Sort database records"
-                value={sortPropId}
-                onChange={(e) => setSortPropId(e.target.value)}
-              >
-                <option value="">Default order</option>
-                {activeDb.properties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Sort: {p.name}
-                  </option>
-                ))}
-              </NativeSelect>
-              {sortPropId && (
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <div className="w-56">
+                  <Input
+                    placeholder={`Search ${activeDb.name}…`}
+                    value={search}
+                    maxLength={200} onChange={(e) => {setOffset(0); setSearch(e.target.value);}}
+                  />
+                </div>
+                <NativeSelect
+                  aria-label="Sort database records"
+                  value={sortPropId}
+                  onChange={(e) => setSortPropId(e.target.value)}
+                >
+                  <option value="">Default order</option>
+                  {activeDb.properties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Sort: {p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                {sortPropId && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                  >
+                    {sortDir.toUpperCase()}
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewType('table')}
+                    className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                      viewType === 'table'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <TableIcon className="w-3.5 h-3.5" /> Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewType('gallery')}
+                    className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                      viewType === 'gallery'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" /> Gallery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewType('board')}
+                    className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                      viewType === 'board'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Kanban className="w-3.5 h-3.5" /> Board
+                  </button>
+                </div>
+
                 <Button
                   size="xs"
                   variant="ghost"
-                  onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                  icon={<Settings2 className="w-3.5 h-3.5" />}
+                  onClick={() => setSchemaModalOpen(true)}
                 >
-                  {sortDir.toUpperCase()}
+                  Properties
                 </Button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewType('table')}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
-                    viewType === 'table'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
+                <Button
+                  size="xs"
+                  variant="primary"
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={addRecord}
                 >
-                  <TableIcon className="w-3.5 h-3.5" /> Table
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewType('gallery')}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
-                    viewType === 'gallery'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" /> Gallery
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewType('board')}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
-                    viewType === 'board'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Kanban className="w-3.5 h-3.5" /> Board
-                </button>
+                  Add Record
+                </Button>
               </div>
-
-              <Button
-                size="xs"
-                variant="ghost"
-                icon={<Settings2 className="w-3.5 h-3.5" />}
-                onClick={() => setSchemaModalOpen(true)}
-              >
-                Properties
-              </Button>
-              <Button
-                size="xs"
-                variant="primary"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={addRecord}
-              >
-                Add Record
-              </Button>
             </div>
-          </div>
+          </SpatialSurface>
 
           {viewType === 'table' ? (
-            <div className="overflow-x-auto border-t border-[var(--border-subtle)]">
+            <SpatialSurface level="workspace" className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]/95 backdrop-blur-sm">
                   <tr className="border-b border-[var(--border-primary)] text-[var(--text-muted)]">
                     {activeDb.properties.map((prop) => (
-                      <th key={prop.id} className="px-3 py-2.5 font-medium whitespace-nowrap">
+                      <th key={prop.id} className="px-3.5 py-2.5 font-medium whitespace-nowrap">
                         {prop.name}{' '}
                         <span className="font-mono text-[10px] opacity-70">({prop.type})</span>
                       </th>
                     ))}
-                    <th className="px-3 py-2.5 text-right font-medium">Actions</th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {filteredRecords.map((rec) => (
                     <tr key={rec.id} className="hover:bg-[var(--bg-hover)] transition-colors">
                       {activeDb.properties.map((prop) => (
-                        <td key={prop.id} className="px-2.5 py-2 align-middle">
+                        <td key={prop.id} className="px-3 py-2 align-middle">
                           {renderCellInput(rec, prop)}
                         </td>
                       ))}
-                      <td className="px-2.5 py-2 text-right whitespace-nowrap space-x-1">
+                      <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
                         <Button
                           size="xs"
                           variant="ghost"
@@ -545,7 +553,7 @@ export function DatabasesPage() {
                     <tr>
                       <td
                         colSpan={activeDb.properties.length + 1}
-                        className="px-4 py-8 text-center text-[var(--text-muted)]"
+                        className="px-4 py-10 text-center text-[var(--text-muted)]"
                       >
                         No records in this database yet. Click &ldquo;Add Record&rdquo; above.
                       </td>
@@ -553,7 +561,7 @@ export function DatabasesPage() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </SpatialSurface>
           ) : viewType === 'gallery' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredRecords.map((rec) => {
@@ -593,21 +601,21 @@ export function DatabasesPage() {
                 return (
                   <div
                     key={opt}
-                    className="w-[250px] shrink-0 rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-2.5 space-y-2"
+                    className="w-[268px] shrink-0 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90 p-3 space-y-2.5"
                   >
                     <div className="flex items-center justify-between text-xs font-semibold">
-                      <span>{opt}</span>
-                      <span className="font-mono text-[var(--text-muted)]">{colRecords.length}</span>
+                      <span className="text-[var(--text-primary)]">{opt}</span>
+                      <span className="font-mono text-[var(--text-muted)] tabular-nums">{colRecords.length}</span>
                     </div>
                     {colRecords.map((rec) => (
-                      <Card key={rec.id} padding="sm" className="space-y-1.5">
-                        <div className="text-xs font-medium">
+                      <Card key={rec.id} padding="sm" className="space-y-2">
+                        <div className="text-xs font-medium text-[var(--text-primary)]">
                           {String(rec.values[titleProp?.id] || 'Untitled')}
                         </div>
                         <select
                           value={String(rec.values[boardGroupProp.id] ?? '')}
                           onChange={(e) => updateCell(rec.id, boardGroupProp.id, e.target.value)}
-                          className="h-7 w-full rounded border border-[var(--border-primary)] bg-[var(--bg-app)] px-1.5 text-xs"
+                          className="h-7 w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-secondary)]"
                         >
                           {(boardGroupProp.options ?? []).map((o) => (
                             <option key={o} value={o}>

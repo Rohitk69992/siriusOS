@@ -6,12 +6,15 @@ import {
   FilePlus2,
   FileText,
   History,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pin,
   Plus,
   Search,
   Star,
   Trash2,
 } from 'lucide-react';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { BacklinksPanel } from '@/components/shared/BacklinksPanel';
 import { TagSelector } from '@/components/shared/TagSelector';
 import { Button } from '@/components/ui/Button';
@@ -61,6 +64,7 @@ export function NotesPage() {
   const [search, setSearch] = useState('');
   const [outline, setOutline] = useState<HeadingOutlineItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
 
   const createNote = useWorkspaceMutation((p: Parameters<typeof workspaceService.createNote>[0]) =>
     workspaceService.createNote(p),
@@ -234,79 +238,134 @@ export function NotesPage() {
     ));
   };
 
+  const showNavPane = !focusModeFullScreen && !navCollapsed;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 w-full">
       {!focusModeFullScreen && (
         <PageHeader
-          title="Notes"
+          eyebrow="Knowledge Editorial"
+          title={
+            <span className="inline-flex items-center gap-2.5">
+              <FileText className="w-5 h-5 text-[var(--accent-starlight)]" />
+              <span>Notes</span>
+            </span>
+          }
           actions={
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<FilePlus2 className="w-3.5 h-3.5" />}
-              disabled={createNote.isPending} onClick={() => void handleCreateNote(null)}
-            >
-              New Page
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={
+                  navCollapsed ? (
+                    <PanelLeftOpen className="w-3.5 h-3.5" />
+                  ) : (
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  )
+                }
+                aria-label={navCollapsed ? 'Show pages panel' : 'Hide pages panel'}
+                onClick={() => setNavCollapsed((v) => !v)}
+              >
+                <span className="hidden sm:inline">{navCollapsed ? 'Pages' : 'Hide Pages'}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<FilePlus2 className="w-3.5 h-3.5" />}
+                disabled={createNote.isPending}
+                onClick={() => void handleCreateNote(null)}
+              >
+                New Page
+              </Button>
+            </div>
           }
         />
       )}
 
       <div
         className={`grid gap-6 items-start ${
-          focusModeFullScreen ? 'grid-cols-1 max-w-3xl mx-auto' : 'grid-cols-1 lg:grid-cols-[224px_1fr]'
+          showNavPane
+            ? 'grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]'
+            : 'grid-cols-1 max-w-[820px] mx-auto w-full'
         }`}
       >
-        {/* Notes Hierarchy Rail */}
-        {!focusModeFullScreen && (
-          <aside className="space-y-4 lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                value={search}
-                maxLength={200} onChange={(e) => { setOffset(0); setSearch(e.target.value); }}
-                placeholder="Filter notes…"
-                aria-label="Filter notes"
-                className="h-8 w-full rounded-[6px] border border-[var(--border-subtle)] bg-transparent pl-8 pr-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-              />
-            </div>
-
-            {serverMode && summaries.isError && <button onClick={() => void summaries.refetch()}>Retry note list</button>}
-            {serverMode && detail.isError && <button onClick={() => void detail.refetch()}>Retry opening note</button>}
-            {serverMode && summaries.data && (offset > 0 || summaries.data.total > pageSize) &&
-              <div className="flex items-center gap-2 text-xs">
-                <Button disabled={!offset} onClick={() => setOffset(offset-pageSize)}>Previous</Button>
-                {summaries.data.total} notes
-                <Button disabled={offset+pageSize >= summaries.data.total} onClick={() => setOffset(offset+pageSize)}>Next</Button>
-              </div>}
-            <div className="space-y-0.5 max-h-[420px] overflow-y-auto">
-              {activeNotes.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)] px-1 py-2">No notes yet.</p>
-              ) : (
-                renderTree(null, 0)
-              )}
-            </div>
-
-            {outline.length > 0 && (
-              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1">
-                <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] px-1">
-                  Outline
-                </div>
-                <ul className="space-y-0.5 text-xs">
-                  {outline.map((h) => (
-                    <li
-                      key={h.id}
-                      style={{ paddingLeft: `${(h.level - 1) * 10 + 4}px` }}
-                      className="text-[var(--text-secondary)] truncate py-0.5"
-                    >
-                      {h.text}
-                    </li>
-                  ))}
-                </ul>
+        {/* Collapsible Celestial Pages & Outline Rail */}
+        {showNavPane && (
+          <SpatialSurface level="panel" className="p-4 space-y-4 lg:sticky lg:top-4">
+            <aside className="space-y-4">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={search}
+                  maxLength={200}
+                  onChange={(e) => {
+                    setOffset(0);
+                    setSearch(e.target.value);
+                  }}
+                  placeholder="Filter notes…"
+                  aria-label="Filter notes"
+                  className="h-8 w-full rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-surface)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:outline-none"
+                />
               </div>
-            )}
-          </aside>
+
+              {serverMode && summaries.isError && (
+                <Button size="xs" variant="danger" onClick={() => void summaries.refetch()}>
+                  Retry note list
+                </Button>
+              )}
+              {serverMode && detail.isError && (
+                <Button size="xs" variant="danger" onClick={() => void detail.refetch()}>
+                  Retry opening note
+                </Button>
+              )}
+              {serverMode && summaries.data && (offset > 0 || summaries.data.total > pageSize) && (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <Button size="xs" variant="ghost" disabled={!offset} onClick={() => setOffset(offset - pageSize)}>
+                    Previous
+                  </Button>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {summaries.data.total}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={offset + pageSize >= summaries.data.total}
+                    onClick={() => setOffset(offset + pageSize)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+
+              <div className="space-y-0.5 max-h-[420px] overflow-y-auto pr-1">
+                {activeNotes.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] px-1 py-2">No notes yet.</p>
+                ) : (
+                  renderTree(null, 0)
+                )}
+              </div>
+
+              {outline.length > 0 && (
+                <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] px-1">
+                    Outline
+                  </div>
+                  <ul className="space-y-0.5 text-xs">
+                    {outline.map((h) => (
+                      <li
+                        key={h.id}
+                        style={{ paddingLeft: `${(h.level - 1) * 10 + 4}px` }}
+                        className="text-[var(--text-secondary)] truncate py-0.5"
+                      >
+                        {h.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </aside>
+          </SpatialSurface>
         )}
 
         {/* Active Note Editor Workspace */}
@@ -315,13 +374,23 @@ export function NotesPage() {
             title="You haven't created any notes yet."
             description="Create a note to capture concepts, snippets, equations, and connected ideas."
             action={
-              <Button variant="primary" size="sm" disabled={createNote.isPending} onClick={() => void handleCreateNote(null)}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={createNote.isPending}
+                onClick={() => void handleCreateNote(null)}
+              >
                 Create note
               </Button>
             }
           />
         ) : (
-          <div className="space-y-4 min-w-0">
+          <SpatialSurface
+            level="workspace"
+            className={`p-5 sm:p-7 space-y-5 min-w-0 ${
+              focusModeFullScreen ? 'max-w-[820px] mx-auto w-full shadow-[var(--shadow-lg)]' : ''
+            }`}
+          >
             {draft?.failed && <p role="alert">
               Unsaved changes are held in this tab. Copy your work before locking or reloading.
               {draft.conflict && ' The server version changed.'}
@@ -550,7 +619,7 @@ export function NotesPage() {
                 <BacklinksPanel entityType="note" entityId={selectedNote.id} />
               </>
             )}
-          </div>
+          </SpatialSurface>
         )}
       </div>
 

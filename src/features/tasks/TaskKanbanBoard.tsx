@@ -11,8 +11,8 @@ import { GripVertical, Pin } from 'lucide-react';
 import { motion } from 'motion/react';
 import { PriorityBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
-import { Card } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MOTION_SPRINGS } from '@/styles/motion';
 import type { Project, Task, TaskStatus } from '@/types/domain';
 import { formatDateKey } from '@/utils/dates';
@@ -105,17 +105,21 @@ function KanbanColumn({
     <div
       ref={setNodeRef}
       data-testid={`kanban-col-${status}`}
-      className={`w-[270px] shrink-0 rounded-[8px] border p-2.5 space-y-2 transition-colors ${
+      className={`w-[280px] shrink-0 rounded-[var(--radius-lg)] border p-3 space-y-2.5 transition-all duration-200 ${
         isOver
-          ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
-          : 'border-[var(--border-primary)] bg-[var(--bg-subtle)]'
+          ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] shadow-[var(--shadow-accent-glow)]'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90'
       }`}
     >
-      <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] px-0.5">
-        <span>{label}</span>
-        <span className="font-mono text-[var(--text-muted)]">{count}</span>
+      <div className="flex items-center justify-between px-0.5">
+        <span className="text-[12px] font-semibold tracking-wide text-[var(--text-primary)]">
+          {label}
+        </span>
+        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+          {count}
+        </span>
       </div>
-      <div className="space-y-2 min-h-[60px]">{children}</div>
+      <div className="space-y-2 min-h-[72px]">{children}</div>
     </div>
   );
 }
@@ -149,7 +153,11 @@ function DraggableTaskCard({
       transition={MOTION_SPRINGS.crisp}
       className={isDragging ? 'opacity-75 z-20 scale-[1.015]' : ''}
     >
-      <Card padding="sm" className="space-y-2">
+      <SpatialSurface
+        level={isDragging ? 'floating' : 'panel'}
+        interactive
+        className="p-3 space-y-2.5 transition-colors"
+      >
         <div className="flex items-start gap-1.5">
           <button
             type="button"
@@ -170,7 +178,7 @@ function DraggableTaskCard({
           <button
             type="button"
             onClick={onEdit}
-            className={`text-left text-xs font-medium flex-1 cursor-pointer hover:text-[var(--accent-primary)] ${
+            className={`text-left text-[12.5px] leading-snug font-medium flex-1 cursor-pointer hover:text-[var(--accent-primary)] transition-colors ${
               task.status === 'done'
                 ? 'line-through text-[var(--text-muted)]'
                 : 'text-[var(--text-primary)]'
@@ -189,7 +197,7 @@ function DraggableTaskCard({
             )}
           </div>
           {task.dueDate && (
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+            <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
               {formatDateKey(task.dueDate, dateFormat)}
             </span>
           )}
@@ -201,7 +209,7 @@ function DraggableTaskCard({
             aria-label={`Move "${task.title}" to column`}
             value={task.status}
             onChange={(e) => onStatusChange(task.id, e.target.value as TaskStatus)}
-            className="h-6.5 w-full rounded-[5px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-1.5 text-[11px] text-[var(--text-secondary)]"
+            className="h-7 w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] focus:border-[var(--border-focus)] focus:outline-none"
           >
             {COLUMNS.map((c) => (
               <option key={c.status} value={c.status}>
@@ -210,7 +218,7 @@ function DraggableTaskCard({
             ))}
           </select>
         </div>
-      </Card>
+      </SpatialSurface>
     </motion.div>
   );
 }

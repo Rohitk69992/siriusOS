@@ -101,19 +101,27 @@ const TrashPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="space-y-4">
-      <Skeleton className="h-10 w-64" />
-      <Skeleton className="h-64 w-full" />
+    <div className="space-y-4 p-2">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-9 w-56 rounded-[var(--radius-md)]" />
+        <Skeleton className="h-7 w-24 rounded-full" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Skeleton className="h-44 md:col-span-2 rounded-[var(--radius-md)]" />
+        <Skeleton className="h-44 rounded-[var(--radius-md)]" />
+      </div>
     </div>
   );
 }
 
 function AuthGateLoading() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-app)] text-[var(--text-primary)] px-6">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <Skeleton className="h-10 w-10 rounded-xl" />
-        <p className="text-xs text-[var(--text-muted)]">Verifying SiriusOS authentication state…</p>
+    <div className="min-h-screen flex flex-col items-center justify-center celestial-atmosphere text-[var(--text-primary)] px-6">
+      <div className="celestial-surface-panel rounded-[var(--radius-lg)] px-6 py-5 flex flex-col items-center gap-3 text-center">
+        <Skeleton className="h-10 w-10 rounded-[var(--radius-md)]" />
+        <p className="text-xs font-medium text-[var(--text-secondary)]">
+          Verifying SiriusOS workspace authority…
+        </p>
       </div>
     </div>
   );
@@ -234,8 +242,7 @@ export function AppRoutes() {
 
             <Route path="knowledge/vault" element={<KnowledgeVaultPage />} />
             <Route path="knowledge/vault/:resourceId" element={<ResourceDetailPage />} />
-            <Route path="knowledge/notes" element={<NotesPage />} />
-            <Route path="knowledge/notes/:noteId" element={<NotesPage />} />
+            <Route path="knowledge/notes/:noteId?" element={<NotesPage />} />
             <Route path="knowledge/library" element={<DigitalLibraryPage />} />
             <Route path="knowledge/graph" element={<KnowledgeGraphPage />} />
             <Route path="knowledge/databases" element={<DatabasesPage />} />
