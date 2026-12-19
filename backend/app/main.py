@@ -253,15 +253,17 @@ def create_app(
         active_engine = engine or create_postgres_engine(cfg_db, use_app_role=True)
         if cfg_sec.environment == "production":
             privs = await run_in_threadpool(verify_database_role_privileges,active_engine)
-            if privs["rolsuper"] or privs["rolbypassrls"]:
+            if privs["user"] != "siriusos_app" or any(v for k, v in privs.items() if k != "user"):
                 if owns_engine:
                     await run_in_threadpool(dispose_engine,active_engine)
                 raise RuntimeError(
-                    f"Production database role {privs['user']!r} must not hold superuser or BYPASSRLS privileges."
+                    f"Production database role {privs['user']!r} violates runtime privilege policy (superuser or unsafe grants)."
                 )
         try:
             application.state.storage = await run_in_threadpool(Storage, cfg_sec)
             mode = os.environ.get("SIRIUSOS_WORKSPACE_MODE", "legacy")
+            if cfg_sec.environment == "production":
+                cfg_sec.validate_deployment(cfg_db, mode)
             if mode in {"server-review", "server"}:
                 from app.cli.personal_migration import startup_authority
                 await run_in_threadpool(startup_authority, active_engine, application.state.storage,

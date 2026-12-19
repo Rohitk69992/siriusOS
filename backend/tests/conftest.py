@@ -32,6 +32,10 @@ def test_settings() -> DatabaseSettings:
     migrator_target: ResolvedDbTarget = settings.resolve_target(use_app_role=False, use_test_db=True)
     assert migrator_target.database == "siriusos_test"
     assert migrator_target.port == 5436
+    if os.getenv("SIRIUSOS_DISPOSABLE_CLUSTER") == "1":
+        assert os.name == "posix" and migrator_target.host == "127.0.0.1"
+        assert settings.resolve_target(use_app_role=True).database == "siriusos_test"
+        return settings
     manage_script = _REPO_ROOT / "infrastructure" / "manage_local_pg.ps1"
     proc = subprocess.run(
         [

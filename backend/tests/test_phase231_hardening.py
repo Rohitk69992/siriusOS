@@ -452,6 +452,9 @@ async def test_rich_text_details_katex_mathml_and_xss_neutralization(
         persisted_html = created.json()["contentHtml"]
 
     edge_exe = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+    disposable = os.name == "posix" and os.environ.get("SIRIUSOS_DISPOSABLE_CLUSTER") == "1"
+    if disposable:
+        edge_exe = "/usr/bin/chromium-headless-shell"
     assert Path(edge_exe).exists(), "Microsoft Edge Chromium executable required for DOM XSS test"
 
     def _free_port() -> int:
@@ -488,7 +491,7 @@ async def test_rich_text_details_katex_mathml_and_xss_neutralization(
             edge_proc = subprocess.Popen(
                 [
                     edge_exe,
-                    "--headless=new",
+                    *(["--no-sandbox"] if disposable else ["--headless=new"]),
                     "--disable-gpu",
                     "--no-first-run",
                     "--no-default-browser-check",

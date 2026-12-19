@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!tsconfig*.json
+!index.html
+!vite.config.ts
+!public/favicon.svg
+!public/theme.js
+!src/**/*.ts
+!src/**/*.tsx
+!src/**/*.css
+!src/**/*.svg
+src/**/__tests__/
+!infrastructure/production/Caddyfile

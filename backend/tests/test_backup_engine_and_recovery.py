@@ -57,9 +57,10 @@ async def seed_rich_synthetic_workspace(
     test_settings: DatabaseSettings,
     vault_root: Path,
     owner_password: str,
+    environment: str = "test",
 ) -> dict[str, object]:
     """Populate representative records across all SiriusOS domains including deduplicated and trashed PDFs."""
-    sec = AppSecuritySettings(environment="test", storage_root=vault_root)
+    sec = AppSecuritySettings(environment=environment, storage_root=vault_root)
     app = create_app(db_settings=test_settings, security_settings=sec, engine=app_engine)
     app.state.storage = Storage(sec)
 

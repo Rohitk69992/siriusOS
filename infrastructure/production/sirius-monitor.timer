@@ -1,0 +1,8 @@
+[Unit]
+Description=SiriusOS recovery and service health
+[Timer]
+Unit=sirius@monitor.service
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target

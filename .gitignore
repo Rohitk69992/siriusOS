@@ -137,3 +137,11 @@ disposable-recovery-targets.json
 **/phase-28-test/
 **/migration-reports/
 **/playwright-traces/
+
+# Production state must stay on private storage outside the checkout
+**/live.conf
+**/pg-admin
+**/keys/
+**/last-offsite
+**/release-*.json
+**/.recovery-id

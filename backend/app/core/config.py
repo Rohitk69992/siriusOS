@@ -38,6 +38,7 @@ class DatabaseSettings(BaseSettings):
     """Environment-validated PostgreSQL connection settings (never embeds hardcoded secrets)."""
 
     model_config = SettingsConfigDict(
+        hide_input_in_errors=True,
         env_prefix="SIRIUSOS_",
         env_file=(
             str(_REPO_ROOT / ".local" / "siriusos.env"),
@@ -159,6 +160,7 @@ class AppSecuritySettings(BaseSettings):
     """Environment-validated application & authentication security configuration."""
 
     model_config = SettingsConfigDict(
+        hide_input_in_errors=True,
         env_prefix="SIRIUSOS_",
         env_file=(
             str(_REPO_ROOT / ".local" / "siriusos.env"),
@@ -438,6 +440,24 @@ class AppSecuritySettings(BaseSettings):
                 raise ValueError("Production storage_max_file_bytes must be <= storage_staging_max_bytes.")
 
         return self
+
+    def validate_deployment(self, db: DatabaseSettings, mode: str) -> None:
+        target = db.resolve_target(use_app_role=True)
+        proxies = self.parsed_trusted_proxies
+        if (mode not in {"server-review", "server"} or self.resolved_bootstrap_setup_enabled
+                or self.environment != "production" or not self.resolved_cookie_secure
+                or len(self.allowed_origins) != 1 or len(proxies) != 1
+                or self.trusted_hosts != [urlparse(self.allowed_origins[0]).hostname]
+                or not proxies[0].is_private or proxies[0].prefixlen != proxies[0].max_prefixlen
+                or not self.storage_root or not self.backup_require_encryption
+                or self.storage_max_file_bytes >= self.max_upload_request_bytes
+                or self.max_upload_request_bytes > 51 * 1024**2
+                or os.getenv("SIRIUSOS_USE_TEST_DB") != "0" or db.db_echo
+                or (target.host, target.port, target.database, target.user)
+                != ("db", 5432, "celestial_recovery", "siriusos_app")
+                or len(set(target.password)) < 10 or len(target.password) < 32
+                or target.password == self.csrf_secret_key.get_secret_value()):
+            raise RuntimeError("Unsafe production deployment profile.")
 
     @property
     def allowed_storage_extensions(self) -> tuple[str, ...]:

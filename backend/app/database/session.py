@@ -86,7 +86,11 @@ def verify_database_role_privileges(engine: Engine) -> dict[str, bool | str]:
     with engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT current_user, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb "
+                "SELECT current_user, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, "
+                "r.rolreplication OR EXISTS(SELECT FROM pg_auth_members WHERE member=r.oid) "
+                "OR has_database_privilege(current_database(),'CREATE,TEMPORARY') "
+                "OR EXISTS(SELECT FROM pg_namespace WHERE has_schema_privilege(oid,'CREATE')) "
+                "OR EXISTS(SELECT FROM pg_class WHERE relowner=r.oid) "
                 "FROM pg_roles r WHERE r.rolname = current_user"
             )
         ).one()
@@ -96,6 +100,7 @@ def verify_database_role_privileges(engine: Engine) -> dict[str, bool | str]:
             "rolbypassrls": bool(row[2]),
             "rolcreaterole": bool(row[3]),
             "rolcreatedb": bool(row[4]),
+            "unsafe_grants": bool(row[5]),
         }
 
 

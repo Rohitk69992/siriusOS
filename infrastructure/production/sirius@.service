@@ -1,0 +1,12 @@
+[Unit]
+Description=SiriusOS %i
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/bash /opt/sirius/infrastructure/production/live.sh %i
+TimeoutStartSec=2h
+PrivateTmp=true
+NoNewPrivileges=true

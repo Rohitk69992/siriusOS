@@ -1,12 +1,10 @@
 # <img src="public/favicon.svg" width="32" height="32" alt=""> SiriusOS
 
-**A local-first personal operating system for knowledge, learning and projects.**
+**SiriusOS Celestial** is a private, single-owner workspace for knowledge, learning and projects.
 
-![Frontend prototype with local IndexedDB storage](docs/assets/status.svg)
+The production build uses same-origin HTTPS, FastAPI, PostgreSQL 18 and a private file vault. The [Linux deployment and recovery runbook](docs/PRODUCTION.md) covers synthetic verification, releases and the three owner decisions before cloud use. No live domain or personal cloud workspace has been activated.
 
-SiriusOS connects reading lists, notes, files and tasks in one private workspace. Save a field guide to a project, link two observation notes and schedule the next session.
-
-**Phase 2.8 integration is under review.** FastAPI authenticates the owner. IndexedDB remains the default for existing users. The server provider uses PostgreSQL and a private file vault. See the [integration review](docs/backend/PHASE_2_8_REVIEW.md), [module map](docs/backend/FULL_STACK_INTEGRATION_ARCHITECTURE.md) and [isolated Windows workflow](docs/backend/LOCAL_FULL_STACK_OPERATIONS.md). Personal migration and activation need separate approvals.
+The default development build retains the legacy browser provider. Keep frozen browser profiles closed. Use a fresh profile for [isolated development](docs/backend/LOCAL_FULL_STACK_OPERATIONS.md).
 
 [Preview](#workspace-preview) · [Get started](#getting-started) · [Workflows](#using-siriusos) · [Architecture](#architecture) · [Backups](#data-and-backups) · [Testing](#testing) · [Docs](#engineering-docs) · [Roadmap](#roadmap)
 
@@ -38,6 +36,8 @@ These Chromium screenshots show a fictional winter sky project created through t
 </details>
 
 ## Getting started
+
+For production use the [deployment runbook](docs/PRODUCTION.md). The instructions below describe local development.
 
 Use **Node.js 24** with **npm**. A clean install passed with Node.js 24.16.0 and npm 12.0.1. For Node.js 22, the dependencies in the [v3 lockfile](package-lock.json) require at least 22.13.0. Only Node.js 24 was tested here.
 
@@ -74,9 +74,9 @@ If Vite chooses another port, use the URL it prints. An existing workspace may [
 | Learning and insights | Log study sessions, compare topic competency from L0 to L5, track goals and save weekly or monthly reflections alongside activity metrics. |
 | Workspace tools | Customize Home, convert scratchpad text into a note, pin items and recover soft-deleted records from Trash. |
 
-### Midnight design
+### Celestial design
 
-Midnight uses Inter for reading, JetBrains Mono for code and counters, and indigo for selection and primary actions. Home measures the space left by navigation and the inspector. At 900 px of **workspace width** the utility rail docks beside the main column. Below that, it stacks underneath.
+Celestial uses Inter for reading, JetBrains Mono for code and counters, and indigo for selection and primary actions. Home measures the space left by navigation and the inspector. At 900 px of **workspace width** the utility rail docks beside the main column. Below that, it stacks underneath.
 
 In Settings, choose a dark, light or system theme and adjust density, text scale and motion. The UI respects reduced-motion preferences. Performance mode disables ambient effects and interactive 3D. The graph can fall back to SVG.
 
@@ -88,7 +88,10 @@ In Settings, choose a dark, light or system theme and adjust density, text scale
 flowchart TD
     UI["AppShell and feature pages"] --> Q["TanStack Query hooks"]
     UI --> Z["Zustand stores<br/>UI, session and timer"]
-    Q --> S["MockWorkspaceService<br/>implements WorkspaceServiceContract"]
+    Q --> A["Server provider via Caddy and FastAPI"]
+    A --> PG[("PostgreSQL 18")]
+    A --> V["Private vault"]
+    Q -->|legacy only| S["MockWorkspaceService<br/>implements WorkspaceServiceContract"]
     S --> DB[("IndexedDB · siriusos-db")]
     DB --> W["workspace<br/>Records and preferences"]
     DB --> B["blobs<br/>Files by attachment ID"]
@@ -112,6 +115,10 @@ flowchart TD
 | Verification | Vitest, Testing Library, jsdom, fake-indexeddb and Playwright Chromium |
 
 ## Data and backups
+
+**Server mode** uses versioned writes, owner sessions and encrypted PostgreSQL plus vault recovery sets. Keep the key separate and verify restoration before cutover. Follow the [recovery procedure](docs/PRODUCTION.md). Browser ZIP archives cannot replace a server recovery set.
+
+### Legacy browser storage
 
 Git tracks the application source. **Cloning, pulling or pushing does not transfer your workspace.** IndexedDB belongs to a browser profile and origin (scheme, host and port). Switching from development to preview, or from `localhost` to `127.0.0.1`, opens separate storage. Return to the original URL and profile to find your records.
 
@@ -200,7 +207,7 @@ Treat JSON exports and ZIP backups as private. JSON can contain full note text. 
 
 ## Known limitations
 
-- Storage depends on browser quota. There is no cross-device sync, and simultaneous edits across tabs can overwrite one another.
+- Legacy storage depends on browser quota. There is no cross-device sync, and simultaneous edits across tabs can overwrite one another.
 - Weekly Review shares one saved reflection across all weeks in a calendar month. Save separate notes if you need a weekly history.
 - URL previews infer metadata locally. Calendar sync is unavailable. Recurring tasks are evaluated when the workspace opens or reloads.
 - PDF search needs a text layer. There is no OCR. The Library stores Office files and shows metadata, but opening them requires a download.
@@ -209,10 +216,10 @@ Treat JSON exports and ZIP backups as private. JSON can contain full note text. 
 
 | Milestone | Status | Scope |
 | --- | --- | --- |
-| 1 · Frontend | In progress | The shell, modules, local storage and backups are implemented. UI refinement and broader workflow testing continue. |
-| 2 - Self-managed backend | In progress | FastAPI, PostgreSQL, private file storage and single-owner authentication |
-| 3 · Integration | Planned | API client, migration of local records and files, integration tests and security verification |
-| 4 · Deployment | Planned | Linux VPS, containers, HTTPS, monitoring, encrypted backups and recovery drills |
+| 1 · Frontend | Implemented | Workspace modules and browser storage |
+| 2 · Backend | Implemented | Owner authentication, relational persistence, private vault, migration and recovery |
+| 3 · Celestial | Implemented | Responsive shell, themes, motion and server workspace |
+| 4 · Deployment | Synthetic verification | Linux containers, HTTPS, backups and recovery. Live operations await approval. |
 | 5 · Intelligence | Optional | Semantic search, retrieval and study assistance |
 
 ## License and maintainership
@@ -221,6 +228,6 @@ Maintained by [Rohitk69992](https://github.com/Rohitk69992). This repository con
 
 [Final engineering closure through Phase 2.4](docs/backend/PHASE_2_4_FINAL_CLOSURE.md)
 
-[Phase 2.5 migration engineering status](docs/backend/PHASE_2_5_REVIEW.md) covers the isolated IndexedDB export and PostgreSQL rehearsal. The active workspace continues to use IndexedDB.
+[Phase 2.5 migration engineering status](docs/backend/PHASE_2_5_REVIEW.md) covers the isolated IndexedDB export and PostgreSQL rehearsal.
 
 [Phase 2.7 backup and disaster recovery architecture](docs/backend/BACKUP_ARCHITECTURE.md) and the [operations and DR runbook](docs/backend/BACKUP_OPERATIONS_AND_DR_RUNBOOK.md) cover consistent PostgreSQL + File Vault backups, authenticated encryption, retention, scheduling, and isolated restoration.

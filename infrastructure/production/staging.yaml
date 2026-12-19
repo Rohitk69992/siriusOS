@@ -1,0 +1,7 @@
+services:
+  web:
+    environment:
+      TLS_OPTIONS: tls internal
+    ports: !override
+      - "127.0.0.1:18443:443"
+      - "127.0.0.1:18080:80"

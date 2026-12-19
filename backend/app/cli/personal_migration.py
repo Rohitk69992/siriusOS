@@ -140,9 +140,10 @@ def checked_run(conn, store, snapshot, mode):
     run_id = uuid5(NAMESPACE_URL, "siriusos:migration:" + snapshot)
     row = conn.execute(text("SELECT notes,source_name FROM workspace_import_logs WHERE id=:id"),
                        {"id": run_id}).one()
-    if mode == "server" and (row.source_name or "").startswith("server/recovered/"):
+    if (mode == "server" or store.cfg.environment == "production") and (
+            row.source_name or "").startswith(mode + "/recovered/"):
         from app.cli.recovery_authority import replacement_receipt
-        expected = replacement_receipt(conn, store, snapshot)
+        expected = replacement_receipt(conn, store, snapshot).replace("server/", mode + "/", 1)
     else:
         expected = receipt(conn, store, snapshot, mode)
     require(row.notes.startswith("completed/") and row.source_name == expected,

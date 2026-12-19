@@ -1,0 +1,122 @@
+x-service: &service
+  restart: unless-stopped
+  stop_grace_period: 135s
+  logging: {driver: local, options: {max-size: "10m", max-file: "3"}}
+  security_opt: [no-new-privileges:true]
+  pids_limit: 180
+x-app: &app
+  <<: *service
+  read_only: true
+  cap_drop: [ALL]
+  tmpfs: ["/tmp:size=128m,mode=1777"]
+  mem_limit: 1g
+  cpus: 1.5
+  networks: [private]
+  depends_on:
+    db: {condition: service_healthy}
+  environment: &settings
+    SIRIUSOS_ENVIRONMENT: production
+    SIRIUSOS_USE_TEST_DB: "0"
+    SIRIUSOS_DB_HOST: db
+    SIRIUSOS_DB_PORT: "5432"
+    SIRIUSOS_DB_NAME: celestial_recovery
+    SIRIUSOS_DB_POOL_SIZE: "4"
+    SIRIUSOS_DB_MAX_OVERFLOW: "3"
+    SIRIUSOS_ALLOWED_ORIGINS: '["https://${DOMAIN:?}${HTTPS_SUFFIX:-}"]'
+    SIRIUSOS_TRUSTED_HOSTS: '["${DOMAIN:?}"]'
+    SIRIUSOS_TRUSTED_PROXY_CIDRS: '["${EDGE_NET:-172.29.214}.2/32"]'
+    SIRIUSOS_BOOTSTRAP_SETUP_ENABLED: "false"
+    SIRIUSOS_SESSION_COOKIE_SECURE: "true"
+    SIRIUSOS_STORAGE_ROOT: /vault
+    SIRIUSOS_STORAGE_QUOTA_BYTES: "${QUOTA_BYTES:-10737418240}"
+    SIRIUSOS_STORAGE_MAX_FILE_BYTES: "52428800"
+    SIRIUSOS_MAX_UPLOAD_REQUEST_BYTES: "53477376"
+    SIRIUSOS_BACKUP_ROOT: /points
+    SIRIUSOS_WORKSPACE_MODE: ${MODE:?}
+    SIRIUSOS_APPROVED_SNAPSHOT: ${SNAPSHOT:?}
+services:
+  db:
+    <<: *service
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    networks: [private]
+    mem_limit: 1g
+    shm_size: 192m
+    cpus: 1.5
+    environment:
+      POSTGRES_USER: cluster_admin
+      POSTGRES_DB: celestial_recovery
+      POSTGRES_PASSWORD_FILE: /run/admin
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --encoding=UTF8"
+    command: ["postgres","-c","max_connections=40","-c","shared_buffers=192MB","-c","log_min_error_statement=panic","-c","log_parameter_max_length_on_error=0"]
+    volumes:
+      - pg:/var/lib/postgresql
+      - ${STATE:?}/pg-admin:/run/admin:ro
+    healthcheck:
+      test: ["CMD", "pg_isready","-h","127.0.0.1","-U","cluster_admin","-d","celestial_recovery"]
+      interval: 3s
+      retries: 20
+  ops:
+    <<: *app
+    profiles: [maintenance]
+    restart: "no"
+    image: ${OPS_IMAGE:?}
+    build: {context: ../.., dockerfile: infrastructure/production/api.Dockerfile, target: operations}
+    environment:
+      <<: *settings
+      SIRIUSOS_BACKUP_KEY_FILE: /run/keys/recovery.bkey
+      SIRIUSOS_BACKUP_SECONDARY_MARKER_ID: ${SECONDARY_ID:-}
+    volumes:
+      - ${STATE}/keys:/run/keys:ro
+      - ${STATE}/vault:/vault
+      - ${STATE}/points:/points
+      - ${STATE}/incoming:/incoming
+      - ${STATE}/secondary:/secondary
+  api:
+    <<: *app
+    image: ${API_IMAGE:?}
+    build: {context: ../.., dockerfile: infrastructure/production/api.Dockerfile, target: runtime}
+    networks:
+      edge: {ipv4_address: "${EDGE_NET:-172.29.214}.3"}
+      private: {}
+    volumes:
+      - ${STATE}/keys/app:/run/keys/app:ro
+      - ${STATE}/keys/csrf:/run/keys/csrf:ro
+      - ${STATE}/vault:/vault
+      - ${STATE}/points:/points:ro
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/api/v1/health',headers={'Host':'${DOMAIN}'}),timeout=4)"]
+      interval: 4s
+      timeout: 6s
+      retries: 10
+  web:
+    <<: *service
+    image: ${WEB_IMAGE:?}
+    build: {context: ../.., dockerfile: infrastructure/production/web.Dockerfile}
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    cpus: 0.75
+    environment:
+      DOMAIN: ${DOMAIN}
+      AUTHORITY: ${MODE}
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    networks:
+      edge: {ipv4_address: "${EDGE_NET:-172.29.214}.2"}
+    volumes: [tls:/data, config:/config]
+    healthcheck:
+      test: ["CMD-SHELL","wget -q --spider http://127.0.0.1:8081/ready"]
+      interval: 5s
+      retries: 10
+networks:
+  private: {internal: true}
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_NET:-172.29.214}.0/28
+volumes:
+  pg:
+  tls:
+  config:

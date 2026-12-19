@@ -1,0 +1,54 @@
+{
+	skip_install_trust
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 150s
+			idle 2m
+		}
+	}
+}
+
+http://127.0.0.1:8081 {
+	respond /ready 200
+}
+
+{$DOMAIN} {
+	{$TLS_OPTIONS}
+	root * /srv
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	@blocked path /api/v1/auth/setup* /api/v1/imports/migration* /api/v1/admin*
+	@spoof {
+		header X-Sirius-Workspace *
+		not header X-Sirius-Workspace server
+	}
+	@spa path / /login /inbox /today /favorites /activity /knowledge/* /execution/* /learning /learning/* /insights/* /system/*
+	route {
+		respond @blocked 404
+		respond @spoof 403
+		handle /api/* {
+			request_body {
+				max_size 53477376
+			}
+			reverse_proxy api:8000 {
+				header_up -Forwarded
+				header_up -X-Real-IP
+				header_up -X-Request-ID
+				header_up X-Sirius-Workspace {$AUTHORITY}
+			}
+		}
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header @spa Cache-Control "no-cache"
+		rewrite @spa /index.html
+		encode zstd gzip
+		file_server
+	}
+}
