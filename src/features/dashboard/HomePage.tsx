@@ -65,10 +65,13 @@ export function HomePage() {
 
   if (isLoading || !snapshot) {
     return (
-      <div className="space-y-6 w-full">
-        <Skeleton className="h-12 w-72" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-40 w-full" />
+      <div className="space-y-6 w-full" aria-label="Loading command centre">
+        <Skeleton className="h-36 w-full rounded-[var(--radius-lg)]" />
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          <Skeleton className="h-52 xl:col-span-2 rounded-[var(--radius-md)]" />
+          <Skeleton className="h-48 rounded-[var(--radius-md)]" />
+          <Skeleton className="h-48 rounded-[var(--radius-md)]" />
+        </div>
       </div>
     );
   }

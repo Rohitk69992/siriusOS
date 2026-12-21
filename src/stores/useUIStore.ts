@@ -1,4 +1,11 @@
 import { create } from 'zustand';
+import {
+  persistContextRailPrefs,
+  persistVisualMode,
+  readStoredContextRailPrefs,
+  readStoredVisualMode,
+  type CelestialVisualMode,
+} from '@/types/presentation';
 import type { EntityType } from '@/types/domain';
 import type { ResourceFilters, TaskFilters } from '@/types/settings';
 
@@ -29,6 +36,9 @@ interface UIState {
   resourceFilters: ResourceFilters;
   taskFilters: TaskFilters;
   saveIndicator: 'idle' | 'saving' | 'saved' | 'error';
+  visualMode: CelestialVisualMode;
+  contextRailUserCollapsed: boolean;
+  contextRailWidth: number;
 
   setMobileDrawerOpen: (open: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
@@ -44,6 +54,9 @@ interface UIState {
   resetResourceFilters: () => void;
   setTaskFilters: (patch: Partial<TaskFilters>) => void;
   setSaveIndicator: (status: 'idle' | 'saving' | 'saved' | 'error') => void;
+  setVisualMode: (mode: CelestialVisualMode) => void;
+  setContextRailUserCollapsed: (collapsed: boolean) => void;
+  setContextRailWidth: (width: number) => void;
 }
 
 export const DEFAULT_RESOURCE_FILTERS: ResourceFilters = {
@@ -84,13 +97,21 @@ export const useUIStore = create<UIState>((set) => ({
   resourceFilters: { ...DEFAULT_RESOURCE_FILTERS },
   taskFilters: { ...DEFAULT_TASK_FILTERS },
   saveIndicator: 'idle',
+  visualMode: readStoredVisualMode(),
+  contextRailUserCollapsed: readStoredContextRailPrefs().collapsed ?? false,
+  contextRailWidth: readStoredContextRailPrefs().width ?? 328,
 
   setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
-  setInspectorOpen: (open) => set({ inspectorOpen: open }),
+  setInspectorOpen: (open) =>
+    set({
+      inspectorOpen: open,
+      ...(open ? { contextRailUserCollapsed: false } : {}),
+    }),
   inspectItem: (item) =>
     set({
       inspectedItem: item,
       inspectorOpen: item !== null,
+      ...(item !== null ? { contextRailUserCollapsed: false } : {}),
     }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
@@ -124,4 +145,17 @@ export const useUIStore = create<UIState>((set) => ({
   resetResourceFilters: () => set({ resourceFilters: { ...DEFAULT_RESOURCE_FILTERS } }),
   setTaskFilters: (patch) => set((s) => ({ taskFilters: { ...s.taskFilters, ...patch } })),
   setSaveIndicator: (status) => set({ saveIndicator: status }),
+  setVisualMode: (visualMode) => {
+    persistVisualMode(visualMode);
+    set({ visualMode });
+  },
+  setContextRailUserCollapsed: (contextRailUserCollapsed) => {
+    persistContextRailPrefs({ collapsed: contextRailUserCollapsed });
+    set({ contextRailUserCollapsed });
+  },
+  setContextRailWidth: (width) => {
+    const clamped = Math.min(440, Math.max(260, Math.round(width)));
+    persistContextRailPrefs({ width: clamped });
+    set({ contextRailWidth: clamped });
+  },
 }));

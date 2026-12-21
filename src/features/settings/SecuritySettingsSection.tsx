@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   AuthApiError,
   listOwnerSessions,
@@ -183,7 +184,7 @@ export function SecuritySettingsSection() {
   return (
     <div className="space-y-6">
       {/* Live Security Status Banner */}
-      <div className="rounded-[8px] border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] p-3.5 text-xs space-y-1.5">
+      <SpatialSurface level="panel" className="border-[var(--status-success)]/30 bg-[var(--status-success-soft)] p-4 text-xs space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-medium text-[var(--status-success)]">
             <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -193,14 +194,13 @@ export function SecuritySettingsSection() {
         </div>
         <p className="text-[var(--text-secondary)] leading-relaxed">
           {owner?.display_name ? `Owner label: ${owner.display_name} · ` : ''}
-          Password updated: {formatTimestamp(owner?.password_updated_at)}. Workspace items
-          currently remain stored locally in browser IndexedDB until Phase 2.3 API integration.
+          Password updated: {formatTimestamp(owner?.password_updated_at)}. Single-owner authority and fail-closed session guards are enforced.
         </p>
-      </div>
+      </SpatialSurface>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Password Change Form */}
-        <section className="space-y-3.5 rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4">
+        <SpatialSurface level="workspace" className="space-y-3.5 p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-medium flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-[var(--accent-primary)]" />
@@ -331,10 +331,10 @@ export function SecuritySettingsSection() {
               Update Password
             </Button>
           </form>
-        </section>
+        </SpatialSurface>
 
         {/* Active Sessions & Devices */}
-        <section className="space-y-3.5 rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4">
+        <SpatialSurface level="workspace" className="space-y-3.5 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium flex items-center gap-1.5">
               <Laptop className="w-4 h-4 text-[var(--accent-primary)]" />
@@ -415,10 +415,10 @@ export function SecuritySettingsSection() {
               Revoke All Sessions
             </Button>
           </div>
-        </section>
+        </SpatialSurface>
 
         {/* Recent Security Audit Events */}
-        <section className="lg:col-span-2 space-y-3 rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-4">
+        <SpatialSurface level="workspace" className="lg:col-span-2 space-y-3 p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-medium flex items-center gap-1.5">
               <Activity className="w-4 h-4 text-[var(--accent-primary)]" />
@@ -451,7 +451,7 @@ export function SecuritySettingsSection() {
               </div>
             ))}
           </div>
-        </section>
+        </SpatialSurface>
       </div>
     </div>
   );

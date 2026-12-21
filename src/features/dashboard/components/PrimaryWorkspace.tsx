@@ -18,6 +18,9 @@ import {
   SlidersHorizontal,
   Youtube,
 } from 'lucide-react';
+import { ParticleMorphCanvas } from '@/components/spatial/ParticleMorphCanvas';
+import type { ParticleFormation } from '@/components/spatial/formations';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { SiriusCelestialMark } from '@/components/shared/SiriusCelestialMark';
 import { PriorityBadge } from '@/components/shared/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
@@ -28,13 +31,12 @@ import {
   ContextualActions,
   ItemRow,
   MinimalEmptyState,
-  PageHeader,
-  SectionDivider,
 } from '@/components/ui/WorkspacePrimitives';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useUpdatePreferences, useWorkspaceMutation } from '@/hooks/useWorkspaceData';
 import { workspaceService } from '@/services/workspace';
 import { DEFAULT_DASHBOARD_WIDGETS } from '@/storage/migrations';
+import { useFocusStore } from '@/stores/useFocusStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { MOTION_SPRINGS } from '@/styles/motion';
 import type { EntityType, SourcePlatform, WorkspaceSnapshot } from '@/types/domain';
@@ -110,7 +112,9 @@ export function PrimaryWorkspace({
   const updatePrefs = useUpdatePreferences();
   const inspectItem = useUIStore((s) => s.inspectItem);
   const pushToast = useUIStore((s) => s.pushToast);
-  const { ambientEffects } = useEffectiveMotion();
+  const { ambientEffects, visualMode } = useEffectiveMotion();
+  const focusActive = useFocusStore((s) => s.active);
+  const [heroFormation, setHeroFormation] = useState<ParticleFormation>('celestial_core');
 
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
   const [headerGlow, setHeaderGlow] = useState({ x: 32, y: 40, active: false });
@@ -511,7 +515,7 @@ export function PrimaryWorkspace({
             action={
               <Link
                 to="/knowledge/vault"
-                className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                className="text-[12.5px] whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 Knowledge Vault →
               </Link>
@@ -728,11 +732,14 @@ export function PrimaryWorkspace({
     }
   };
 
+  const activeFormation: ParticleFormation = focusActive ? 'focus_ring' : heroFormation;
+
   return (
     <div className="space-y-6 min-w-0 flex-1">
-      {/* Subtle header area with restrained cursor-responsive ambient wash */}
-      <div
-        className="relative"
+      {/* Celestial Personal Command Centre Hero Surface */}
+      <SpatialSurface
+        level="panel"
+        spotlight
         onMouseMove={(e) => {
           if (!ambientEffects) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -742,34 +749,41 @@ export function PrimaryWorkspace({
           setHeaderGlow({ x, y, active: true });
         }}
         onMouseLeave={() => setHeaderGlow((prev) => ({ ...prev, active: false }))}
+        className="relative rounded-[var(--radius-lg)] p-5 sm:p-6 overflow-hidden"
       >
-        {ambientEffects && (
+        {ambientEffects && visualMode !== 'focus' && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-3 -inset-y-2 rounded-[10px] transition-opacity duration-300"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-300"
             style={{
-              opacity: headerGlow.active ? 1 : 0.45,
-              background: `radial-gradient(460px circle at ${headerGlow.x}% ${headerGlow.y}%, rgba(129, 140, 248, 0.06), transparent 68%)`,
+              opacity: headerGlow.active ? 1 : 0.55,
+              background: `radial-gradient(480px circle at ${headerGlow.x}% ${headerGlow.y}%, rgba(99, 102, 241, 0.11), rgba(103, 232, 249, 0.04) 48%, transparent 72%)`,
             }}
           />
         )}
-        <div className="relative z-10">
-          <PageHeader
-            eyebrow={formatDateKey(todayKey, df)}
-            title={
-              <>
-                {ambientEffects && <SiriusCelestialMark size={20} ambientRing />}
-                <span>
-                  {prefs?.ownerName?.trim()
-                    ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
-                    : getGreetingForTimezone(tz)}
-                </span>
-              </>
-            }
-            actions={
-              <div className="flex items-center gap-1.5">
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-4 min-w-0 flex-1">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--accent-starlight)]">
+                  <span>{formatDateKey(todayKey, df)}</span>
+                  <span className="text-[var(--border-strong)]">·</span>
+                  <span>{focusActive ? 'Focus Active' : 'Command Centre'}</span>
+                </div>
+                <h1 className="flex items-center gap-2.5 text-[24px] sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--text-primary)] leading-tight">
+                  <SiriusCelestialMark size={22} ambientRing />
+                  <span className="truncate">
+                    {prefs?.ownerName?.trim()
+                      ? `${getGreetingForTimezone(tz)}, ${prefs.ownerName.trim()}`
+                      : getGreetingForTimezone(tz)}
+                  </span>
+                </h1>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
                   icon={
                     railCollapsed ? (
@@ -786,7 +800,7 @@ export function PrimaryWorkspace({
                   </span>
                 </Button>
                 <Button
-                  variant={customizing ? 'secondary' : 'ghost'}
+                  variant={customizing ? 'primary' : 'secondary'}
                   size="sm"
                   icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
                   onClick={() => setCustomizing((v) => !v)}
@@ -794,33 +808,85 @@ export function PrimaryWorkspace({
                   {customizing ? 'Done' : 'Customize'}
                 </Button>
               </div>
-            }
-          />
-        </div>
-      </div>
+            </div>
 
-      {/* Inline clickable workspace metrics */}
-      <InlineMetrics
-        inboxCount={inboxCount}
-        vaultCount={vaultCount}
-        notesCount={notesCount}
-        pendingTasksCount={openTasks.length}
-        dueRevisionCount={dueRevisionCount}
-      />
+            {/* Inline clickable workspace metrics */}
+            <InlineMetrics
+              inboxCount={inboxCount}
+              vaultCount={vaultCount}
+              notesCount={notesCount}
+              pendingTasksCount={openTasks.length}
+              dueRevisionCount={dueRevisionCount}
+            />
+          </div>
+
+          {/* Signature Spatial Particle Morph Core Viewport */}
+          <div className="hidden sm:flex flex-col items-center gap-2 shrink-0">
+            <div className="relative h-[126px] w-[196px] rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-app)]/75 overflow-hidden">
+              <ParticleMorphCanvas
+                formation={activeFormation}
+                particleCount={240}
+                interactive
+                driftSpeed={focusActive ? 0.55 : 0.9}
+                opacity={0.92}
+                pointSize={5.4}
+                radiusScale={1.08}
+                className="w-full h-full"
+              />
+            </div>
+            <div
+              role="group"
+              aria-label="Core particle formation"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-app)]/80 p-0.5 text-[10px]"
+            >
+              {(
+                [
+                  ['celestial_core', 'Core'],
+                  ['orbital_system', 'Orbits'],
+                  ['knowledge_nebula', 'Nebula'],
+                  ['data_wave', 'Wave'],
+                ] as const
+              ).map(([fId, label]) => (
+                <button
+                  key={fId}
+                  type="button"
+                  onClick={() => setHeroFormation(fId)}
+                  className={`rounded-full px-2 py-0.5 transition-colors cursor-pointer ${
+                    activeFormation === fId
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-starlight)] font-medium'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </SpatialSurface>
 
       {/* Inline dashboard & rail customization drawer */}
       {customizationSlot}
 
-      {/* Open vertical workspace sections */}
-      <div className="space-y-8">
+      {/* Asymmetric modular workspace grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         {widgets
           .filter((w) => w.visible && w.id !== 'upcoming_schedule')
-          .map((w, idx, visibleArr) => (
-            <motion.div key={w.id} layout transition={MOTION_SPRINGS.soft} className="space-y-8">
-              {renderSection(w.id)}
-              {idx < visibleArr.length - 1 && <SectionDivider />}
-            </motion.div>
-          ))}
+          .map((w) => {
+            const isWide = w.id === 'priorities' || w.id === 'progress_summary';
+            return (
+              <motion.div
+                key={w.id}
+                layout
+                transition={MOTION_SPRINGS.soft}
+                className={isWide ? 'xl:col-span-2' : 'xl:col-span-1'}
+              >
+                <SpatialSurface level="workspace" spotlight className="p-5 h-full">
+                  {renderSection(w.id)}
+                </SpatialSurface>
+              </motion.div>
+            );
+          })}
       </div>
 
       {widgets.filter((w) => w.visible && w.id !== 'upcoming_schedule').length === 0 && (

@@ -7,7 +7,8 @@ import { TagSelector } from '@/components/shared/TagSelector';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
-import { MinimalEmptyState, SectionDivider } from '@/components/ui/WorkspacePrimitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
+import { MinimalEmptyState, PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
@@ -119,82 +120,84 @@ export function ResourceDetailPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<ArrowLeft className="w-4 h-4" />}
-            onClick={() => navigate('/knowledge/vault')}
-          >
-            Vault
-          </Button>
-          <span className="text-[var(--text-muted)]">/</span>
-          <h1 className="text-[20px] font-semibold text-[var(--text-primary)] truncate">
-            {resource.title}
-          </h1>
-        </div>
+    <div className="space-y-6 w-full">
+      <PageHeader
+        eyebrow="Knowledge Vault"
+        title={
+          <span className="inline-flex items-center gap-2.5 min-w-0">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ArrowLeft className="w-4 h-4" />}
+              onClick={() => navigate('/knowledge/vault')}
+            >
+              Vault
+            </Button>
+            <span className="text-[var(--text-muted)]">/</span>
+            <span className="truncate">{resource.title}</span>
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={resource.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-3 text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-floating)] transition-colors"
+            >
+              Open Original <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={
+                <Star
+                  className={`w-3.5 h-3.5 ${
+                    resource.favorite
+                      ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
+                      : ''
+                  }`}
+                />
+              }
+              onClick={() =>
+                updateResource.mutate({ id: resource.id, patch: { favorite: !resource.favorite } })
+              }
+            >
+              {resource.favorite ? 'Favorited' : 'Favorite'}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Save className="w-3.5 h-3.5" />}
+              loading={updateResource.isPending}
+              onClick={() => void handleSave()}
+            >
+              Save Changes
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              onClick={async () => {
+                await deleteResource.mutateAsync(resource.id);
+                pushToast({
+                  title: 'Moved resource to Trash',
+                  variant: 'info',
+                  actionLabel: 'Undo',
+                  onAction: () => restoreResource.mutate(resource.id),
+                });
+                navigate('/knowledge/vault');
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={resource.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            Open Original <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={
-              <Star
-                className={`w-3.5 h-3.5 ${
-                  resource.favorite
-                    ? 'fill-[var(--status-warning)] text-[var(--status-warning)]'
-                    : ''
-                }`}
-              />
-            }
-            onClick={() =>
-              updateResource.mutate({ id: resource.id, patch: { favorite: !resource.favorite } })
-            }
-          >
-            {resource.favorite ? 'Favorited' : 'Favorite'}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Save className="w-3.5 h-3.5" />}
-            loading={updateResource.isPending}
-            onClick={() => void handleSave()}
-          >
-            Save Changes
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            icon={<Trash2 className="w-3.5 h-3.5" />}
-            onClick={async () => {
-              await deleteResource.mutateAsync(resource.id);
-              pushToast({
-                title: 'Moved resource to Trash',
-                variant: 'info',
-                actionLabel: 'Undo',
-                onAction: () => restoreResource.mutate(resource.id),
-              });
-              navigate('/knowledge/vault');
-            }}
-          >
-            Delete
-          </Button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-8">
-        <div className="space-y-6">
-          <div className="space-y-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_316px] gap-6 items-start">
+        <SpatialSurface level="workspace" className="p-5 sm:p-6 space-y-6">
+          <div className="space-y-4">
             <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
             <Input label="Original URL" mono value={url} onChange={(e) => setUrl(e.target.value)} />
             <Input
@@ -267,9 +270,10 @@ export function ResourceDetailPage() {
               </div>
             )}
           </div>
-        </div>
+        </SpatialSurface>
 
-        <aside className="space-y-6 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+        <SpatialSurface level="panel" className="p-5 space-y-6">
+          <aside className="space-y-6">
           <div className="space-y-3.5">
             <div className="flex items-center gap-2">
               <ResourceStatusBadge status={status} />
@@ -328,7 +332,8 @@ export function ResourceDetailPage() {
           <SectionDivider />
 
           <BacklinksPanel entityType="resource" entityId={resource.id} />
-        </aside>
+          </aside>
+        </SpatialSurface>
       </div>
     </div>
   );

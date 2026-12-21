@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { ParticleMorphCanvas } from '@/components/spatial/ParticleMorphCanvas';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
@@ -89,14 +91,23 @@ export function FocusPage() {
     pushToast({ title: 'Focus session logged locally', variant: 'success' });
   };
 
+  const totalPhaseSeconds = Math.max(
+    60,
+    (timer.phase === 'focus' ? timer.focusDurationMinutes : timer.breakDurationMinutes) * 60,
+  );
+  const progressFraction = Math.min(1, Math.max(0, 1 - remainingSeconds / totalPhaseSeconds));
+  const ringCircumference = 2 * Math.PI * 108;
+
   return (
-    <div className={`space-y-6 ${fullScreen ? 'max-w-2xl mx-auto py-8' : ''}`}>
+    <div className={`space-y-6 ${fullScreen ? 'max-w-3xl mx-auto py-8 w-full' : 'w-full'}`}>
       <PageHeader
+        eyebrow="Deep Work Studio"
         title="Focus Sessions"
+        subtitle="Distraction-free Pomodoro and focus interval console with authoritative timekeeping."
         actions={
           <Button
             size="sm"
-            variant="ghost"
+            variant="secondary"
             icon={fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             onClick={() => setFullScreen(!fullScreen)}
           >
@@ -105,15 +116,15 @@ export function FocusPage() {
         }
       />
 
-      <div className={`grid gap-8 ${fullScreen ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[1.2fr_1fr]'}`}>
-        <div className="space-y-7 text-center py-6">
-          <div className="inline-flex justify-center gap-1 rounded-[7px] border border-[var(--border-subtle)] p-0.5">
+      <div className={`grid gap-6 items-start ${fullScreen ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.85fr)]'}`}>
+        <SpatialSurface level="panel" spotlight className="p-6 sm:p-8 space-y-7 text-center relative overflow-hidden">
+          <div className="inline-flex justify-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-1 relative z-10">
             <button
               type="button"
               onClick={() => timer.switchPhase('focus')}
-              className={`rounded-[5px] px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${
+              className={`rounded-[var(--radius-xs)] px-3.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
                 timer.phase === 'focus'
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -122,9 +133,9 @@ export function FocusPage() {
             <button
               type="button"
               onClick={() => timer.switchPhase('break')}
-              className={`rounded-[5px] px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${
+              className={`rounded-[var(--radius-xs)] px-3.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
                 timer.phase === 'break'
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -132,18 +143,63 @@ export function FocusPage() {
             </button>
           </div>
 
-          <div>
-            <div className="text-[11px] uppercase tracking-[0.12em] font-mono text-[var(--text-muted)]">
-              {timer.phase === 'focus' ? 'Focus Block' : 'Recovery Break'}
+          {/* Celestial Focus Ring Dial */}
+          <div className="relative mx-auto flex h-[268px] w-[268px] items-center justify-center">
+            <div className="pointer-events-none absolute inset-0 rounded-full overflow-hidden opacity-90">
+              <ParticleMorphCanvas
+                formation={timer.phase === 'focus' ? 'focus_ring' : 'data_wave'}
+                particleCount={240}
+                interactive={!fullScreen}
+                driftSpeed={timer.active && !timer.paused ? 0.85 : 0.25}
+                opacity={0.78}
+                pointSize={5.2}
+                radiusScale={1.08}
+                allowInFocus={false}
+                className="w-full h-full"
+              />
             </div>
-            <div
-              aria-live="off"
-              className="mt-3 font-mono text-[60px] sm:text-[72px] font-light tracking-tight text-[var(--text-primary)] leading-none tabular-nums"
+
+            <svg
+              className="pointer-events-none absolute inset-2 -rotate-90"
+              viewBox="0 0 240 240"
+              aria-hidden="true"
             >
-              {formatClock(remainingSeconds)}
-            </div>
-            <div className="mt-2.5 text-xs font-mono text-[var(--text-muted)]">
-              Elapsed: {formatClock(elapsedSeconds)}
+              <circle
+                cx="120"
+                cy="120"
+                r="108"
+                fill="none"
+                stroke="var(--border-primary)"
+                strokeWidth="3"
+                strokeOpacity="0.45"
+              />
+              <circle
+                cx="120"
+                cy="120"
+                r="108"
+                fill="none"
+                stroke={timer.phase === 'focus' ? 'var(--accent-vibrant)' : 'var(--accent-cyan)'}
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringCircumference * (1 - progressFraction)}
+                style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+              />
+            </svg>
+
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="text-[10.5px] uppercase tracking-[0.14em] font-mono text-[var(--accent-starlight)]">
+                {timer.phase === 'focus' ? 'Focus Block' : 'Recovery Break'}
+              </div>
+              <div
+                aria-live="off"
+                className="mt-2 font-mono text-[52px] sm:text-[60px] font-light tracking-tight text-[var(--text-primary)] leading-none tabular-nums"
+              >
+                {formatClock(remainingSeconds)}
+              </div>
+              <div className="mt-2 text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                Elapsed: {formatClock(elapsedSeconds)}
+              </div>
             </div>
           </div>
 
@@ -264,36 +320,38 @@ export function FocusPage() {
               />
             </div>
           </div>
-        </div>
+        </SpatialSurface>
 
         {!fullScreen && (
-          <aside className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
-            <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Session History ({snapshot.focusSessions.length})
-            </h2>
-            {snapshot.focusSessions.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)] py-2">
-                No completed focus sessions yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[var(--border-subtle)] max-h-[460px] overflow-y-auto">
-                {snapshot.focusSessions.map((fs) => (
-                  <li key={fs.id} className="py-2.5 text-xs space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[var(--text-primary)]">{fs.title}</span>
-                      <Badge variant={fs.status === 'completed' ? 'success' : 'neutral'}>
-                        {Math.round(fs.elapsedSeconds / 60)}m
-                      </Badge>
-                    </div>
-                    <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {formatTimestamp(fs.startedAt, tz, df)}
-                    </div>
-                    {fs.notes && <p className="text-[var(--text-secondary)]">{fs.notes}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </aside>
+          <SpatialSurface level="workspace" className="p-5">
+            <aside className="space-y-3">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Session History ({snapshot.focusSessions.length})
+              </h2>
+              {snapshot.focusSessions.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-2">
+                  No completed focus sessions yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)] max-h-[520px] overflow-y-auto">
+                  {snapshot.focusSessions.map((fs) => (
+                    <li key={fs.id} className="py-2.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[var(--text-primary)]">{fs.title}</span>
+                        <Badge variant={fs.status === 'completed' ? 'success' : 'neutral'}>
+                          {Math.round(fs.elapsedSeconds / 60)}m
+                        </Badge>
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                        {formatTimestamp(fs.startedAt, tz, df)}
+                      </div>
+                      {fs.notes && <p className="text-[var(--text-secondary)]">{fs.notes}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </aside>
+          </SpatialSurface>
         )}
       </div>
     </div>

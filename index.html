@@ -1,22 +1,30 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="dark" data-visual-mode="celestial">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101113" />
-    <title>SiriusOS — Personal Knowledge &amp; Productivity OS</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#080A10" />
+    <title>SiriusOS — Celestial Spatial Workspace</title>
     <script>
       (function () {
         try {
-          var raw = localStorage.getItem('siriusos.theme');
-          var mode = raw || 'dark';
-          var resolved = mode === 'system'
-            ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-            : mode;
-          document.documentElement.classList.remove('dark', 'light');
-          document.documentElement.classList.add(resolved);
-          document.documentElement.dataset.theme = resolved;
+          var saved = localStorage.getItem('siriusos.theme');
+          var resolved =
+            saved === 'light'
+              ? 'light'
+              : saved === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          var root = document.documentElement;
+          root.classList.remove('dark', 'light');
+          root.classList.add(resolved);
+          root.setAttribute('data-theme', resolved);
+          var vm = localStorage.getItem('siriusos.visual_mode');
+          if (vm === 'focus' || vm === 'celestial' || vm === 'immersive') {
+            root.setAttribute('data-visual-mode', vm);
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', resolved === 'light' ? '#EFF2F8' : '#080A10');
         } catch (e) {}
       })();
     </script>

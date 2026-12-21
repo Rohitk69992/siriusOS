@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   InlineMetric,
   MinimalEmptyState,
   PageHeader,
-  SectionDivider,
 } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
@@ -280,9 +280,9 @@ export function LearningOSPage() {
         }
       />
 
-      {/* Flat Track Selector Tabs */}
+      {/* Spatial Track Selector Tabs */}
       {tracks.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2.5">
+        <SpatialSurface level="panel" className="p-2 flex flex-wrap gap-1.5">
           {tracks.map((tr) => {
             const tp = progress(tr);
             const active = activeTrack?.id === tr.id;
@@ -291,43 +291,45 @@ export function LearningOSPage() {
                 key={tr.id}
                 type="button"
                 onClick={() => { browse(); setSelectedTrackId(tr.id); }}
-                className={`rounded-[6px] px-3 py-1.5 text-left text-xs cursor-pointer transition-colors ${
+                className={`rounded-[var(--radius-md)] px-3 py-1.5 text-left text-xs cursor-pointer transition-all ${
                   active
-                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
                 <span>{tr.name}{serverMode && ' · ' + tp.completedTopics + ' / ' + tp.totalTopics + ' topics complete'}</span>
-                <span className="ml-2 font-mono text-[10.5px] text-[var(--text-muted)]">
+                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
                   {tp.completionPct}% · L{tp.averageCompetency}
                 </span>
               </button>
             );
           })}
-        </div>
+        </SpatialSurface>
       )}
 
       {!activeTrack ? (
-        <MinimalEmptyState
-          title="No learning tracks created."
-          description="Create your own learning track to organize modules, topics, study sessions, and competency levels."
-          action={
-            <Button size="sm" variant="primary" onClick={() => setTrackModalOpen(true)}>
-              Create learning track
-            </Button>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="No learning tracks created."
+            description="Create your own learning track to organize modules, topics, study sessions, and competency levels."
+            action={
+              <Button size="sm" variant="primary" onClick={() => setTrackModalOpen(true)}>
+                Create learning track
+              </Button>
+            }
+          />
+        </SpatialSurface>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Open Track Overview Header */}
-          <div className="space-y-4">
+          <SpatialSurface level="panel" className="p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div>
-                <h2 className="text-[18px] font-semibold text-[var(--text-primary)]">
+                <h2 className="text-[19px] font-semibold text-[var(--text-primary)] tracking-tight">
                   {activeTrack.name}
                 </h2>
                 {(activeTrack.objective || activeTrack.description) && (
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
                     {activeTrack.objective || activeTrack.description}
                   </p>
                 )}
@@ -352,49 +354,59 @@ export function LearningOSPage() {
             {(() => {
               const tp = progress(activeTrack);
               return (
-                <div className="flex flex-wrap items-center gap-x-8 gap-y-2 border-y border-[var(--border-subtle)] py-3">
-                  <InlineMetric
-                    label="Topic Completion"
-                    value={`${tp.completedTopics}/${tp.totalTopics} (${tp.completionPct}%)`}
-                  />
-                  <InlineMetric
-                    label="Avg Competency"
-                    value={`L${tp.averageCompetency} / 5`}
-                  />
-                  <InlineMetric
-                    label="Independent Mastery (L4+)"
-                    value={tp.masteredTopics}
-                  />
+                <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
+                    <InlineMetric
+                      label="Topic Completion"
+                      value={`${tp.completedTopics}/${tp.totalTopics} (${tp.completionPct}%)`}
+                    />
+                    <InlineMetric
+                      label="Avg Competency"
+                      value={`L${tp.averageCompetency} / 5`}
+                    />
+                    <InlineMetric
+                      label="Independent Mastery (L4+)"
+                      value={tp.masteredTopics}
+                    />
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-cyan)] transition-all"
+                      style={{ width: `${tp.completionPct}%` }}
+                    />
+                  </div>
                 </div>
               );
             })()}
-          </div>
+          </SpatialSurface>
 
-          {serverMode && <div className="flex flex-wrap items-center gap-3 text-xs">
-            <Input aria-label="Search track topics" placeholder="Search all modules" maxLength={200}
-              value={search} onChange={e => browse('', e.target.value)} />
-            {(page.isError || linked.isError) && <p role="alert">Topics unavailable or changed.
-              <button onClick={async () => { await refetch(); await (topicId ? linked : page).refetch(); }}>Refresh</button>
-            </p>}
-            {topicId ? <Button onClick={() => browse(linked.data?.moduleId)}>Back to module</Button> :
-              page.data && <>
-                <Button disabled={!offset} onClick={() => setOffset(offset-pageSize)}>Previous topics</Button>
-                <span>{page.data.total ? offset+1 : 0}–{offset+visible.length} of {page.data.total}</span>
-                <Button disabled={offset+pageSize >= page.data.total} onClick={() => setOffset(offset+pageSize)}>Next topics</Button>
-              </>}
-          </div>}
-          {/* Flat Outline Modules & Topics */}
-          <div className="space-y-6">
+          {serverMode && (
+            <SpatialSurface level="panel" className="p-3 flex flex-wrap items-center gap-3 text-xs">
+              <Input aria-label="Search track topics" placeholder="Search all modules" maxLength={200}
+                value={search} onChange={e => browse('', e.target.value)} />
+              {(page.isError || linked.isError) && <p role="alert">Topics unavailable or changed.
+                <button onClick={async () => { await refetch(); await (topicId ? linked : page).refetch(); }}>Refresh</button>
+              </p>}
+              {topicId ? <Button onClick={() => browse(linked.data?.moduleId)}>Back to module</Button> :
+                page.data && <>
+                  <Button disabled={!offset} onClick={() => setOffset(offset-pageSize)}>Previous topics</Button>
+                  <span className="font-mono tabular-nums text-[var(--text-muted)]">{page.data.total ? offset+1 : 0}–{offset+visible.length} of {page.data.total}</span>
+                  <Button disabled={offset+pageSize >= page.data.total} onClick={() => setOffset(offset+pageSize)}>Next topics</Button>
+                </>}
+            </SpatialSurface>
+          )}
+          {/* Spatial Curriculum Modules & Topics */}
+          <div className="space-y-4">
             {activeTrack.modules.map((mod) => (
-              <section key={mod.id} className="space-y-2.5">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
+              <SpatialSurface key={mod.id} level="workspace" className="p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                   <div>
-                    <h3 className="text-[14px] font-medium text-[var(--text-primary)]">{mod.title}</h3>
+                    <h3 className="text-[14.5px] font-semibold text-[var(--text-primary)]">{mod.title}</h3>
                     {mod.description && (
                       <p className="text-xs text-[var(--text-muted)]">{mod.description}</p>
                     )}
                   </div>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                     {serverMode ? <Button size="xs" onClick={() => browse(mod.id)}>View topics in {mod.title}</Button>
                       : mod.topics.length + ' topics'}
                   </span>
@@ -463,18 +475,18 @@ export function LearningOSPage() {
                       setTopicInputs((prev) => ({ ...prev, [mod.id]: e.target.value }))
                     }
                     placeholder="+ Add topic to this module…"
-                    className="h-8 flex-1 rounded-[6px] border border-[var(--border-subtle)] bg-transparent px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    className="h-8 flex-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-focus)] focus:outline-none"
                   />
                   <Button size="xs" variant="ghost" onClick={() => addTopic(mod.id)}>
                     Add Topic
                   </Button>
                 </div>
-              </section>
+              </SpatialSurface>
             ))}
           </div>
 
           {/* Add Module bar */}
-          <div className="flex items-center gap-2 pt-1">
+          <SpatialSurface level="panel" className="p-3 flex items-center gap-2">
             <Input
               placeholder="+ New module title…"
               value={newModuleTitle}
@@ -488,12 +500,10 @@ export function LearningOSPage() {
             >
               Add Module
             </Button>
-          </div>
-
-          <SectionDivider />
+          </SpatialSurface>
 
           {/* Learning Sessions History */}
-          <section className="space-y-2.5">
+          <SpatialSurface level="workspace" className="p-4 space-y-3">
             <h3 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
               Learning Sessions ({trackSessions.length})
             </h3>
@@ -533,7 +543,7 @@ export function LearningOSPage() {
                 ))}
               </div>
             )}
-          </section>
+          </SpatialSurface>
         </div>
       )}
 

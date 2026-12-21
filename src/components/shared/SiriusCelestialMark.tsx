@@ -1,9 +1,10 @@
+import { useId } from 'react';
 import { motion } from 'motion/react';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 
 /**
- * Lightweight Sirius celestial geometric mark for navigation header and brand lockup.
- * Rotates subtly only when ambient effects & full motion are active and tab is visible.
+ * Custom SiriusOS Celestial star & orbital constellation mark.
+ * Uses unique SVG gradient IDs per instance so multiple marks on screen never collide.
  */
 export function SiriusCelestialMark({
   size = 18,
@@ -14,8 +15,9 @@ export function SiriusCelestialMark({
   className?: string;
   ambientRing?: boolean;
 }) {
-  const { mode, ambientEffects, pageVisible } = useEffectiveMotion();
-  const shouldRotate = ambientRing && ambientEffects && mode === 'full' && pageVisible;
+  const gradId = useId();
+  const { allowAmbient, pageVisible } = useEffectiveMotion();
+  const shouldRotate = allowAmbient && pageVisible;
 
   return (
     <span
@@ -35,42 +37,38 @@ export function SiriusCelestialMark({
             : { duration: 0.2 }
         }
       >
-        <ellipse
+        <defs>
+          <linearGradient id={gradId} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#A5B4FC" />
+            <stop offset="52%" stopColor="#6366F1" />
+            <stop offset="100%" stopColor="#67E8F9" />
+          </linearGradient>
+        </defs>
+        <circle
           cx="16"
           cy="16"
-          rx="13"
-          ry="5.5"
-          transform="rotate(-28 16 16)"
-          stroke="var(--accent-primary)"
-          strokeOpacity="0.45"
-          strokeWidth="1.2"
+          r="12.5"
+          stroke={`url(#${gradId})`}
+          strokeWidth="1.25"
+          strokeDasharray={ambientRing ? '4 4' : '1.5 3.5'}
+          opacity="0.72"
         />
         <ellipse
           cx="16"
           cy="16"
-          rx="13"
+          rx="13.5"
           ry="5.5"
-          transform="rotate(28 16 16)"
-          stroke="#A78BFA"
-          strokeOpacity="0.3"
+          transform="rotate(-24 16 16)"
+          stroke="#67E8F9"
+          strokeOpacity="0.48"
           strokeWidth="1"
         />
-      </motion.svg>
-      <svg
-        width={Math.round(size * 0.72)}
-        height={Math.round(size * 0.72)}
-        viewBox="0 0 32 32"
-        fill="none"
-        className="absolute inset-0 m-auto"
-      >
         <path
-          d="M16 4L19.2 12.8L28 16L19.2 19.2L16 28L12.8 19.2L4 16L12.8 12.8L16 4Z"
-          stroke="var(--accent-primary)"
-          strokeWidth="2.1"
-          strokeLinejoin="round"
+          d="M16 5.5L18.1 13.9L26.5 16L18.1 18.1L16 26.5L13.9 18.1L5.5 16L13.9 13.9L16 5.5Z"
+          fill={`url(#${gradId})`}
         />
-        <circle cx="16" cy="16" r="2.2" fill="var(--text-primary)" />
-      </svg>
+        <circle cx="16" cy="16" r="2.1" fill="#F1F5F9" />
+      </motion.svg>
     </span>
   );
 }

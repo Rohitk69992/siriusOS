@@ -1,5 +1,6 @@
 import { Activity } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ItemRow,
   MinimalEmptyState,
@@ -17,7 +18,7 @@ export function RecentActivityPage() {
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6">
       <PageHeader
         title={
           <>
@@ -29,18 +30,20 @@ export function RecentActivityPage() {
       />
 
       {snapshot.activities.length === 0 ? (
-        <MinimalEmptyState
-          title="No recent activity yet"
-          description="Your recent activity will appear here as you use SiriusOS."
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="No recent activity yet"
+            description="Your recent activity will appear here as you use SiriusOS."
+          />
+        </SpatialSurface>
       ) : (
-        <div>
+        <SpatialSurface level="workspace" className="px-4 divide-y divide-[var(--border-subtle)]">
           {snapshot.activities.map((entry) => (
             <ItemRow
               key={entry.id}
               interactive={false}
               actions={
-                <span className="font-mono text-[11.5px] text-[var(--text-muted)]">
+                <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                   {formatTimestamp(entry.timestamp, tz, df)}
                 </span>
               }
@@ -48,14 +51,14 @@ export function RecentActivityPage() {
               <div className="flex items-center gap-2 flex-wrap text-[13.5px]">
                 <Badge variant="neutral">{entry.entityType.replace('_', ' ')}</Badge>
                 <span className="font-medium text-[var(--text-primary)]">{entry.action}</span>
-                <span className="text-[var(--accent-primary)] truncate">{entry.entityTitle}</span>
+                <span className="text-[var(--accent-starlight)] truncate">{entry.entityTitle}</span>
                 {entry.details && (
                   <span className="text-[12px] text-[var(--text-muted)]">— {entry.details}</span>
                 )}
               </div>
             </ItemRow>
           ))}
-        </div>
+        </SpatialSurface>
       )}
     </div>
   );

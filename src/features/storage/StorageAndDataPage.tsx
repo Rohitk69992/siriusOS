@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContentSection,
   InlineMetric,
@@ -267,16 +268,16 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           {!serverMode && <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>}
         </TabsList>
 
-        {serverMode ? <TabsContent value="overview"><VaultStatus /></TabsContent> : (
+        {serverMode ? <TabsContent value="overview" className="pt-6"><VaultStatus /></TabsContent> : (
         <TabsContent value="overview" className="pt-6 space-y-6">
-          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
+          <SpatialSurface level="panel" className="p-4 flex flex-wrap items-baseline gap-x-8 gap-y-3">
             <InlineMetric label="Resources" value={snapshot.resources.length} />
             <InlineMetric label="Notes" value={snapshot.notes.length} />
             <InlineMetric label="Tasks" value={snapshot.tasks.length} />
             <InlineMetric label="Projects" value={snapshot.projects.length} />
             <InlineMetric label="Uploaded Files" value={snapshot.attachments.length} />
             <InlineMetric label="App File Bytes" value={formatBytes(totalAttachmentBytes)} />
-          </div>
+          </SpatialSurface>
 
           {cleanupMeta?.lastCleanupRemovedCount !== undefined &&
             cleanupMeta.lastCleanupRemovedCount > 0 && (
@@ -381,8 +382,8 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
 
         )}
         <TabsContent value="import-export" className="pt-6 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <section className="space-y-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SpatialSurface level="workspace" className="p-5 space-y-3.5">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Import Data (Non-Destructive Preview)
               </h2>
@@ -475,9 +476,9 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                   </Button>
                 </div>
               )}
-            </section>
+            </SpatialSurface>
 
-            <section className="space-y-3.5 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+            <SpatialSurface level="workspace" className="p-5 space-y-3.5">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Portable Metadata Exports
               </h2>
@@ -506,7 +507,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Export Metadata-Only JSON
               </Button>
-            </section>
+            </SpatialSurface>
           </div>
         </TabsContent>
 
@@ -532,9 +533,9 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                 Confirm this browser profile contains the intended workspace. Enter its origin ({location.origin}).
                 Save the unencrypted archive outside the repository in private storage.
               </p>
-              <label className="block text-xs">Source origin
+              <label className="block text-xs space-y-1">Source origin
                 <input value={migrationOrigin} onChange={e => setMigrationOrigin(e.target.value)}
-                  className="block w-full rounded border p-2" />
+                  className="block w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--border-focus)] focus:outline-none" />
               </label>
               <Button size="sm" disabled={exportingMigration || migrationOrigin !== location.origin}
                 onClick={() => void handleMigrationExport()}>
@@ -681,20 +682,43 @@ function VaultStatus() {
   if (status.isError) return <button onClick={() => void status.refetch()}>Storage status unavailable. Retry</button>;
   if (!status.data) return <p>Checking private storage…</p>;
   const [vault, backup] = status.data;
-  return <section className="space-y-3 py-6">
-    <h2 className="text-lg font-semibold">Private File Vault</h2>
-    <p>{vault.logicalAttachments} attachments · {formatBytes(vault.physicalBytes)} on disk</p>
-    <p>{vault.missingObjects} missing · {vault.corruptedObjects} corrupted</p>
-    <h2 className="text-lg font-semibold">Encrypted backups</h2>
-    <p>{backup.configured ? backup.lastStatus : 'Backup destination not configured'}</p>
-    <p>{backup.verifiedRecoveryPoints} verified · {backup.restoreVerifiedPoints} restore-tested</p>
-    <p>Secondary destination {backup.secondaryDestinationAvailable ? 'available' : 'unavailable'}</p>
-    {backup.configured && <>
-      <p>Last attempt {backup.lastAttemptAt ?? 'unknown'} · Last success {backup.lastSuccessAt ?? 'unknown'}</p>
-      <p>Latest verification {backup.lastBackupVerified == null ? 'unknown' : backup.lastBackupVerified ? 'passed' : 'unverified'}</p>
-      {backup.recoveryPointAgeSeconds != null && <p>Recovery point age {Math.floor(backup.recoveryPointAgeSeconds / 60)} min</p>}
-      <p>{backup.missedScheduleDetected ? 'Missed schedule detected' : 'No missed schedule reported'} · {backup.consecutiveFailures} consecutive failures</p>
-    </>}
-    <p>Use the administrative tools for backup and recovery.</p>
-  </section>;
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <SpatialSurface level="workspace" className="p-5 space-y-2.5">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Private File Vault</h2>
+        <p className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+          {vault.logicalAttachments} attachments · {formatBytes(vault.physicalBytes)} on disk
+        </p>
+        <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+          {vault.missingObjects} missing · {vault.corruptedObjects} corrupted
+        </p>
+      </SpatialSurface>
+
+      <SpatialSurface level="workspace" className="p-5 space-y-2.5">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Encrypted backups</h2>
+        <p className="text-xs font-medium text-[var(--text-primary)]">
+          {backup.configured ? backup.lastStatus : 'Backup destination not configured'}
+        </p>
+        <p className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+          {backup.verifiedRecoveryPoints} verified · {backup.restoreVerifiedPoints} restore-tested
+        </p>
+        <p className="text-xs text-[var(--text-muted)]">
+          Secondary destination {backup.secondaryDestinationAvailable ? 'available' : 'unavailable'}
+        </p>
+        {backup.configured && (
+          <div className="space-y-1 pt-1 text-xs text-[var(--text-secondary)]">
+            <p className="font-mono">Last attempt {backup.lastAttemptAt ?? 'unknown'} · Last success {backup.lastSuccessAt ?? 'unknown'}</p>
+            <p>Latest verification {backup.lastBackupVerified == null ? 'unknown' : backup.lastBackupVerified ? 'passed' : 'unverified'}</p>
+            {backup.recoveryPointAgeSeconds != null && (
+              <p className="font-mono tabular-nums">Recovery point age {Math.floor(backup.recoveryPointAgeSeconds / 60)} min</p>
+            )}
+            <p className="font-mono">
+              {backup.missedScheduleDetected ? 'Missed schedule detected' : 'No missed schedule reported'} · {backup.consecutiveFailures} consecutive failures
+            </p>
+          </div>
+        )}
+        <p className="text-[11px] text-[var(--text-muted)] pt-1">Use the administrative tools for backup and recovery.</p>
+      </SpatialSurface>
+    </div>
+  );
 }

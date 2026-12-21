@@ -75,10 +75,8 @@ export function UtilityRail({
   return (
     <aside
       aria-label="Home utility rail"
-      className={`relative min-w-0 ${
-        docked
-          ? 'border-l border-[var(--border-subtle)] pl-5 lg:pl-6'
-          : 'border-t border-[var(--border-subtle)] pt-6'
+      className={`relative min-w-0 celestial-surface-panel rounded-[var(--radius-lg)] p-4 ${
+        docked ? '' : 'mt-2'
       }`}
     >
       {/* Subtle desktop resize handle along hairline separator */}
