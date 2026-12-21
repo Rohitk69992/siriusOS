@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bookmark, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useUpdatePreferences, useWorkspaceMutation } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { WorkspacePreferences } from '@/types/settings';
 import { formatTimestamp } from '@/utils/dates';

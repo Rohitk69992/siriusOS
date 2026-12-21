@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input, NativeSelect } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContextualActions,
   ItemRow,
@@ -32,7 +33,10 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useQuery } from '@tanstack/react-query';
+import { resourcePage } from '@/services/serverWorkspace';
+import { pages } from '@/services/workspaceApi';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, Resource, ResourceStatus } from '@/types/domain';
 import type { ResourceViewMode } from '@/types/settings';
@@ -106,7 +110,21 @@ export function KnowledgeVaultPage() {
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
   const todayKey = getTodayDateKey(tz);
 
+  const [cursor,setCursor] = useState({filter:'',offset:0});
+  const params = new URLSearchParams({includeDescendants:'true',includeArchived:String(viewMode === 'kanban')});
+  for (const [field,value] of Object.entries(filters)) {
+    if (field === 'favoriteOnly') {
+      if (value) params.set('favorite','true');
+    } else if (value && value !== 'all') params.set(field,String(value));
+  }
+  const filter = params.toString();
+  const offset = cursor.filter === filter ? cursor.offset : 0;
+  const page = useQuery({
+    queryKey:['server','vault',filter,offset],enabled:serverMode,retry:false,gcTime:0,
+    queryFn:({signal}) => resourcePage(filter + '&limit=40&offset=' + offset,signal),
+  });
   const filteredResources = useMemo(() => {
+    if (serverMode) return page.data?.items ?? [];
     if (!snapshot) return [];
     const q = filters.search.trim().toLowerCase();
 
@@ -178,7 +196,19 @@ export function KnowledgeVaultPage() {
     });
 
     return list;
-  }, [snapshot, filters, todayKey, viewMode]);
+  }, [snapshot, filters, todayKey, viewMode, page.data]);
+
+  async function exportMatches(markdown:boolean) {
+    if (!snapshot) return;
+    try {
+      const items = serverMode ? await pages<Resource>('resources?' + filter) : filteredResources;
+      const format = markdown ? exportResourcesToMarkdown : exportResourcesToCsv;
+      triggerTextDownload('siriusos-resources.' + (markdown ? 'md' : 'csv'),
+        format(items,snapshot.collections,snapshot.tags), markdown ? 'text/markdown;charset=utf-8' : 'text/csv;charset=utf-8');
+    } catch {
+      pushToast({title:'Could not export all matches. Refresh and retry.',variant:'error'});
+    }
+  }
 
   if (!snapshot) return null;
 
@@ -198,23 +228,19 @@ export function KnowledgeVaultPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full">
       <div className="no-print">
         <PageHeader
+          eyebrow="Curated Archive"
           title="Knowledge Vault"
+          subtitle="Structured URLs, research papers, documentation references, and reading takeaways."
           actions={
             <>
               <Button
                 size="sm"
                 variant="ghost"
                 icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() =>
-                  triggerTextDownload(
-                    'siriusos-resources.csv',
-                    exportResourcesToCsv(filteredResources, snapshot.collections, snapshot.tags),
-                    'text/csv;charset=utf-8',
-                  )
-                }
+                onClick={() => void exportMatches(false)}
               >
                 CSV
               </Button>
@@ -222,13 +248,7 @@ export function KnowledgeVaultPage() {
                 size="sm"
                 variant="ghost"
                 icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() =>
-                  triggerTextDownload(
-                    'siriusos-resources.md',
-                    exportResourcesToMarkdown(filteredResources, snapshot.collections, snapshot.tags),
-                    'text/markdown;charset=utf-8',
-                  )
-                }
+                onClick={() => void exportMatches(true)}
               >
                 Markdown
               </Button>
@@ -256,66 +276,67 @@ export function KnowledgeVaultPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[224px_1fr] gap-6 items-start">
-        {/* Collections & Saved Views Rail */}
-        <aside className="space-y-4 lg:border-r lg:border-[var(--border-subtle)] lg:pr-5 no-print">
-          <CollectionsManager
-            selectedCollectionId={filters.collectionId}
-            onSelectCollection={(id) => setFilters({ collectionId: id })}
-          />
+      <div className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
+        {/* Celestial Collections & Saved Views Rail */}
+        <SpatialSurface level="panel" className="p-4 space-y-4 lg:sticky lg:top-4 no-print">
+          <aside className="space-y-4">
+            <CollectionsManager
+              selectedCollectionId={filters.collectionId}
+              onSelectCollection={(id) => setFilters({ collectionId: id })}
+            />
 
-          <SectionDivider />
+            <SectionDivider />
 
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] px-1">
-              Saved Views
-            </span>
-            {savedResourceViews.map((sv) => (
-              <button
-                key={sv.id}
-                type="button"
-                onClick={() => {
-                  setFilters(sv.filters as Partial<typeof filters>);
-                  if (sv.viewMode) setViewMode(sv.viewMode as ResourceViewMode);
-                }}
-                className="block w-full text-left rounded-[6px] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer truncate"
-              >
-                {sv.name}
-              </button>
-            ))}
-            <div className="flex gap-1 pt-1">
-              <input
-                type="text"
-                placeholder="Save current view..."
-                value={savedViewName}
-                onChange={(e) => setSavedViewName(e.target.value)}
-                className="h-7 flex-1 min-w-0 rounded-[5px] border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-              />
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={!savedViewName.trim()}
-                onClick={async () => {
-                  await saveCustomView.mutateAsync({
-                    module: 'resources',
-                    name: savedViewName.trim(),
-                    filters: { ...filters },
-                    viewMode,
-                  });
-                  setSavedViewName('');
-                  pushToast({ title: 'Saved custom Vault view', variant: 'success' });
-                }}
-              >
-                Save
-              </Button>
+            <div className="space-y-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] px-1">
+                Saved Views
+              </span>
+              {savedResourceViews.map((sv) => (
+                <button
+                  key={sv.id}
+                  type="button"
+                  onClick={() => {
+                    setFilters(sv.filters as Partial<typeof filters>);
+                    if (sv.viewMode) setViewMode(sv.viewMode as ResourceViewMode);
+                  }}
+                  className="block w-full text-left rounded-[var(--radius-xs)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer truncate"
+                >
+                  {sv.name}
+                </button>
+              ))}
+              <div className="flex gap-1 pt-1">
+                <input
+                  type="text"
+                  placeholder="Save current view..."
+                  value={savedViewName}
+                  onChange={(e) => setSavedViewName(e.target.value)}
+                  className="h-7 flex-1 min-w-0 rounded-[var(--radius-xs)] border border-[var(--border-primary)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:outline-none"
+                />
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={!savedViewName.trim()}
+                  onClick={async () => {
+                    await saveCustomView.mutateAsync({
+                      module: 'resources',
+                      name: savedViewName.trim(),
+                      filters: { ...filters },
+                      viewMode,
+                    });
+                    setSavedViewName('');
+                    pushToast({ title: 'Saved custom Vault view', variant: 'success' });
+                  }}
+                >
+                  Save
+                </Button>
+              </div>
             </div>
-          </div>
-        </aside>
+          </aside>
+        </SpatialSurface>
 
-        {/* Main Vault Area */}
-        <div className="space-y-4 min-w-0">
-          {/* Flat Filter & View Switcher Strip */}
-          <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3 no-print">
+        {/* Main Vault Surface */}
+        <SpatialSurface level="workspace" className="p-4 sm:p-5 space-y-4 min-w-0">
+          <div className="space-y-3 border-b border-[var(--border-subtle)] pb-3.5 no-print">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex-1 min-w-[200px]">
                 <Input
@@ -326,7 +347,7 @@ export function KnowledgeVaultPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-0.5 rounded-[6px] border border-[var(--border-subtle)] p-0.5">
+              <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-0.5">
                 {(
                   [
                     { id: 'list', label: 'List', icon: <List className="w-3.5 h-3.5" /> },
@@ -340,9 +361,9 @@ export function KnowledgeVaultPage() {
                     type="button"
                     aria-label={`${v.label} view`}
                     onClick={() => setViewMode(v.id)}
-                    className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-xs cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-[var(--radius-xs)] px-2 py-1 text-xs cursor-pointer transition-colors ${
                       viewMode === v.id
-                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium shadow-[var(--shadow-sm)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -457,7 +478,13 @@ export function KnowledgeVaultPage() {
           </div>
 
           {/* Views */}
-          {filteredResources.length === 0 ? (
+          {serverMode && page.data && <div className="flex gap-2 items-center text-xs">
+            <Button disabled={!offset} onClick={() => setCursor({filter,offset:offset-40})}>Previous resources</Button>
+            {page.data.total} matching resources · page {offset/40+1}
+            <Button disabled={offset+40 >= page.data.total} onClick={() => setCursor({filter,offset:offset+40})}>Next resources</Button>
+          </div>}
+          {page.isError ? <Button onClick={() => void page.refetch()}>Retry resources</Button>
+            : page.isLoading ? <p>Loading resources…</p> : filteredResources.length === 0 ? (
             <MinimalEmptyState
               title={
                 snapshot.resources.filter((r) => !r.deletedAt).length === 0
@@ -714,7 +741,7 @@ export function KnowledgeVaultPage() {
               })}
             </div>
           )}
-        </div>
+        </SpatialSurface>
       </div>
 
       <ResourceModal

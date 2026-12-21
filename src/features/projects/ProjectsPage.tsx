@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContextualActions,
   ItemRow,
@@ -16,7 +17,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { ProjectCategory, ProjectStatus } from '@/types/domain';
 import { formatDateKey, getTodayDateKey } from '@/utils/dates';
@@ -105,40 +106,43 @@ export function ProjectsPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
+      <SpatialSurface level="panel" className="p-2 flex flex-wrap gap-1.5">
         {(['all', 'software', 'research', 'academic', 'personal'] as const).map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setCategoryFilter(cat)}
-            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium capitalize cursor-pointer transition-colors ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium capitalize cursor-pointer transition-all ${
               categoryFilter === cat
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
             {cat}
           </button>
         ))}
-      </div>
+      </SpatialSurface>
 
       {projects.length === 0 ? (
-        <MinimalEmptyState
-          title="You haven't created any projects."
-          description="Create a software, research, academic, or personal project workspace to track tasks, milestones, notes, and resources."
-          action={
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => setModalOpen(true)}
-            >
-              New project
-            </Button>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="You haven't created any projects."
+            description="Create a software, research, academic, or personal project workspace to track tasks, milestones, notes, and resources."
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => setModalOpen(true)}
+              >
+                New project
+              </Button>
+            }
+          />
+        </SpatialSurface>
       ) : (
-        <div className="divide-y divide-[var(--border-subtle)]">
+        <SpatialSurface level="workspace">
+          <div className="divide-y divide-[var(--border-subtle)] px-4">
           {projects.map((p) => {
             const prog = calculateProjectProgress(p, snapshot.tasks);
             return (
@@ -146,14 +150,14 @@ export function ProjectsPage() {
                 key={p.id}
                 actions={
                   <div className="flex items-center gap-2 shrink-0">
-                    <div className="hidden sm:flex items-center gap-2 w-28">
-                      <div className="h-[3px] flex-1 rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                    <div className="hidden sm:flex items-center gap-2 w-32">
+                      <div className="h-[4px] flex-1 rounded-full bg-[var(--bg-surface)] overflow-hidden">
                         <div
-                          className="h-full bg-[var(--accent-primary)] transition-all"
+                          className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-cyan)] transition-all"
                           style={{ width: `${prog.percentage}%` }}
                         />
                       </div>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)] w-8 text-right">
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)] w-8 text-right">
                         {prog.percentage}%
                       </span>
                     </div>
@@ -233,7 +237,8 @@ export function ProjectsPage() {
               </ItemRow>
             );
           })}
-        </div>
+          </div>
+        </SpatialSurface>
       )}
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen} title="Create Project" maxWidth="md">

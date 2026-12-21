@@ -4,13 +4,14 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { PageHeader } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { CalendarEvent } from '@/types/domain';
 import {
@@ -227,10 +228,10 @@ export function CalendarPage() {
         }
       />
 
-      {/* Flat Navigation & View bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+      {/* Spatial Calendar Toolbar */}
+      <SpatialSurface level="panel" className="p-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Button size="xs" variant="ghost" onClick={() => setSelectedDate(todayKey)}>
+          <Button size="xs" variant="secondary" onClick={() => setSelectedDate(todayKey)}>
             Today
           </Button>
           <Button
@@ -247,18 +248,18 @@ export function CalendarPage() {
             icon={<ChevronRight className="w-4 h-4" />}
             onClick={() => stepPeriod(1)}
           />
-          <span className="text-sm font-medium text-[var(--text-primary)] ml-1">
+          <span className="text-sm font-semibold text-[var(--text-primary)] ml-2 tracking-tight">
             {MONTHS[activeParts.month - 1]} {activeParts.year}
           </span>
         </div>
 
-        <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5 text-xs">
+        <div className="flex items-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs">
           {(['month', 'week', 'day'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => setViewMode(m)}
-              className={`rounded px-2.5 py-1 capitalize cursor-pointer transition-colors ${
+              className={`rounded-[var(--radius-sm)] px-3 py-1 capitalize cursor-pointer transition-colors ${
                 viewMode === m
                   ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -268,17 +269,17 @@ export function CalendarPage() {
             </button>
           ))}
         </div>
-      </div>
+      </SpatialSurface>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">
         {viewMode === 'month' && (
-          <div className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)]">
+          <SpatialSurface level="workspace" className="overflow-x-auto">
             <div className="min-w-[600px]">
-              <div className="grid grid-cols-7 border-b border-[var(--border-subtle)]">
+              <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60">
                 {WEEKDAYS.map((w) => (
                   <div
                     key={w}
-                    className="px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]"
+                    className="px-3 py-2 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]"
                   >
                     {w}
                   </div>
@@ -296,34 +297,34 @@ export function CalendarPage() {
                       key={dKey}
                       type="button"
                       onClick={() => setSelectedDate(dKey)}
-                      className={`min-h-[86px] border-b border-r border-[var(--border-subtle)] p-1.5 text-left align-top transition-colors cursor-pointer ${
+                      className={`min-h-[96px] border-b border-r border-[var(--border-subtle)] p-2 text-left align-top transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[var(--bg-active)]'
+                          ? 'bg-[var(--accent-soft)]/50 ring-1 ring-inset ring-[var(--border-focus)]/50'
                           : 'hover:bg-[var(--bg-hover)]'
-                      } ${!inMonth ? 'opacity-45' : ''}`}
+                      } ${!inMonth ? 'opacity-40' : ''}`}
                     >
                       <div className="flex items-center justify-between">
                         <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] ${
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] tabular-nums ${
                             isToday
-                              ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-semibold'
+                              ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-semibold shadow-[var(--shadow-accent-glow)]'
                               : 'text-[var(--text-secondary)]'
                           }`}
                         >
                           {p.day}
                         </span>
                       </div>
-                      <div className="mt-1 space-y-0.5">
+                      <div className="mt-1.5 space-y-1">
                         {dayItems.slice(0, 3).map((it) => (
                           <div
                             key={it.id}
-                            className="truncate rounded px-1 py-0.5 text-[10.5px] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                            className="truncate rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-primary)]"
                           >
                             {it.title}
                           </div>
                         ))}
                         {dayItems.length > 3 && (
-                          <div className="text-[10px] font-mono text-[var(--text-muted)] px-1">
+                          <div className="text-[10px] font-mono text-[var(--accent-starlight)] px-1">
                             +{dayItems.length - 3} more
                           </div>
                         )}
@@ -333,22 +334,22 @@ export function CalendarPage() {
                 })}
               </div>
             </div>
-          </div>
+          </SpatialSurface>
         )}
 
         {viewMode === 'week' && (
-          <div className="grid grid-cols-1 sm:grid-cols-7 rounded-[8px] border border-[var(--border-subtle)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+          <SpatialSurface level="workspace" className="grid grid-cols-1 sm:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] overflow-hidden">
             {weekGrid.map((dKey) => {
               const dayItems = itemsByDate.get(dKey) ?? [];
               return (
                 <div
                   key={dKey}
-                  className={`p-2.5 min-h-[160px] space-y-2 cursor-pointer transition-colors ${
-                    dKey === selectedDate ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+                  className={`p-3 min-h-[180px] space-y-2 cursor-pointer transition-colors ${
+                    dKey === selectedDate ? 'bg-[var(--accent-soft)]/40' : 'hover:bg-[var(--bg-hover)]'
                   }`}
                   onClick={() => setSelectedDate(dKey)}
                 >
-                  <div className="text-xs font-mono font-medium text-[var(--text-primary)]">
+                  <div className="text-xs font-mono font-medium tabular-nums text-[var(--text-primary)]">
                     {formatDateKey(dKey, df)}
                   </div>
                   {dayItems.length === 0 ? (
@@ -358,7 +359,7 @@ export function CalendarPage() {
                       {dayItems.map((it) => (
                         <li
                           key={it.id}
-                          className="rounded bg-[var(--bg-surface)] px-1.5 py-1 text-[11px] truncate text-[var(--text-primary)]"
+                          className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] truncate text-[var(--text-primary)]"
                         >
                           {it.title}
                         </li>
@@ -368,12 +369,12 @@ export function CalendarPage() {
                 </div>
               );
             })}
-          </div>
+          </SpatialSurface>
         )}
 
         {viewMode === 'day' && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+          <SpatialSurface level="workspace" className="p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Agenda for {formatDateKey(selectedDate, df)}
               </h2>
@@ -382,7 +383,7 @@ export function CalendarPage() {
               </Button>
             </div>
             {selectedAgenda.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)] py-4">Nothing scheduled for this date.</p>
+              <p className="text-xs text-[var(--text-muted)] py-6 text-center">Nothing scheduled for this date.</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {selectedAgenda.map((it) => (
@@ -397,7 +398,7 @@ export function CalendarPage() {
                       </span>
                     </div>
                     {it.timeLabel && (
-                      <span className="font-mono text-[var(--text-muted)] shrink-0">
+                      <span className="font-mono text-[var(--text-muted)] tabular-nums shrink-0">
                         {it.timeLabel}
                       </span>
                     )}
@@ -405,13 +406,13 @@ export function CalendarPage() {
                 ))}
               </ul>
             )}
-          </div>
+          </SpatialSurface>
         )}
 
         {/* Selected Date Agenda Rail */}
-        <aside className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-5">
-          <div className="flex items-center justify-between">
-            <div className="text-xs font-medium text-[var(--text-primary)]">
+        <SpatialSurface level="panel" className="p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
               {formatDateKey(selectedDate, df)}
             </div>
             <Button size="xs" variant="ghost" onClick={() => openCreateModal(selectedDate)}>
@@ -419,7 +420,7 @@ export function CalendarPage() {
             </Button>
           </div>
           {selectedAgenda.length === 0 ? (
-            <div className="space-y-2 py-2">
+            <div className="space-y-2.5 py-3">
               <p className="text-xs text-[var(--text-muted)]">No scheduled events.</p>
               <Button size="xs" variant="secondary" onClick={() => openCreateModal(selectedDate)}>
                 Create event
@@ -432,7 +433,7 @@ export function CalendarPage() {
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="neutral">{item.source}</Badge>
                     {item.timeLabel && (
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                         {item.timeLabel}
                       </span>
                     )}
@@ -460,7 +461,7 @@ export function CalendarPage() {
               ))}
             </ul>
           )}
-        </aside>
+        </SpatialSurface>
       </div>
 
       <Dialog

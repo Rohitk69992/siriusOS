@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContentSection,
   InlineMetric,
@@ -96,7 +97,7 @@ export function AnalyticsPage() {
       .filter((t) => !t.deletedAt)
       .map((t) => ({
         name: t.name,
-        ...calculateTrackProgress(t),
+        ...('totalTopics' in t ? t as typeof t & ReturnType<typeof calculateTrackProgress> : calculateTrackProgress(t)),
       }));
 
     return {
@@ -123,13 +124,13 @@ export function AnalyticsPage() {
       <PageHeader
         title="Analytics"
         actions={
-          <div className="flex items-center rounded-[6px] border border-[var(--border-subtle)] p-0.5 text-xs">
+          <div className="flex items-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs">
             {(['daily', 'weekly', 'monthly'] as const).map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => setWindowFilter(w)}
-                className={`rounded px-2.5 py-1 capitalize cursor-pointer transition-colors ${
+                className={`rounded-[var(--radius-sm)] px-2.5 py-1 capitalize cursor-pointer transition-colors ${
                   windowFilter === w
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-medium'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -143,115 +144,136 @@ export function AnalyticsPage() {
       />
 
       {!metrics.hasAnyData ? (
-        <MinimalEmptyState
-          title="Not enough activity to display insights."
-          description="As you create tasks, save resources, write notes, and log study or focus sessions, real progress analytics appear here."
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="Not enough activity to display insights."
+            description="As you create tasks, save resources, write notes, and log study or focus sessions, real progress analytics appear here."
+          />
+        </SpatialSurface>
       ) : (
         <>
-          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
+          <SpatialSurface
+            level="panel"
+            className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4"
+          >
             <InlineMetric label="Completed Tasks" value={metrics.completedTasks} />
             <InlineMetric label="Pending Tasks" value={metrics.pendingTasks} />
             <InlineMetric label="Study Time" value={`${metrics.studyMinutes}m`} />
             <InlineMetric label="Focus Time" value={`${metrics.focusMinutes}m`} />
             <InlineMetric label="Saved Resources" value={metrics.resourcesTotal} />
             <InlineMetric label="Consumed" value={metrics.consumedResources} />
-          </div>
+          </SpatialSurface>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <ContentSection title="Activity Over Time">
-              <div className="h-56 w-full pt-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={metrics.activitySeries}>
-                    <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
-                    <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} />
-                    <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-primary)',
-                        fontSize: 12,
-                      }}
-                    />
-                    <Bar dataKey="events" fill="var(--accent-primary)" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </ContentSection>
-
-            <ContentSection title="Resources by Platform">
-              {metrics.platformData.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)] py-4">No resources saved yet.</p>
-              ) : (
-                <div className="h-56 w-full pt-2">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SpatialSurface level="workspace" className="p-4">
+              <ContentSection title="Activity Over Time">
+                <div className="h-60 w-full pt-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.platformData}>
-                      <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
-                      <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={11} />
+                    <BarChart data={metrics.activitySeries}>
+                      <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} />
                       <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-primary)',
+                          backgroundColor: 'var(--bg-floating)',
+                          borderColor: 'var(--border-focus)',
+                          borderRadius: '8px',
+                          color: 'var(--text-primary)',
                           fontSize: 12,
                         }}
                       />
-                      <Bar dataKey="count" fill="var(--status-info)" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="events" fill="var(--accent-primary)" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              )}
-            </ContentSection>
+              </ContentSection>
+            </SpatialSurface>
 
-            <ContentSection title="Resources by Collection">
-              {metrics.collectionData.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No collection assignments yet.</p>
-              ) : (
-                <ul className="divide-y divide-[var(--border-subtle)] text-xs">
-                  {metrics.collectionData.map((c) => (
-                    <li key={c.name} className="flex items-center justify-between py-2">
-                      <span className="text-[var(--text-primary)]">{c.name}</span>
-                      <span className="font-mono text-[var(--accent-primary)]">{c.count}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </ContentSection>
+            <SpatialSurface level="workspace" className="p-4">
+              <ContentSection title="Resources by Platform">
+                {metrics.platformData.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] py-6 text-center">No resources saved yet.</p>
+                ) : (
+                  <div className="h-60 w-full pt-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={metrics.platformData}>
+                        <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={11} />
+                        <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'var(--bg-floating)',
+                            borderColor: 'var(--border-focus)',
+                            borderRadius: '8px',
+                            color: 'var(--text-primary)',
+                            fontSize: 12,
+                          }}
+                        />
+                        <Bar dataKey="count" fill="var(--accent-cyan)" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </ContentSection>
+            </SpatialSurface>
 
-            <ContentSection title="Project & Learning Progress">
-              <div className="space-y-3 text-xs pt-1">
-                {metrics.activeProjects.map((p) => (
-                  <div key={p.name} className="space-y-1">
-                    <div className="flex justify-between">
-                      <span>{p.name}</span>
-                      <span className="font-mono text-[var(--text-muted)]">{p.percentage}%</span>
-                    </div>
-                    <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
-                      <div
-                        className="h-full bg-[var(--status-success)]"
-                        style={{ width: `${p.percentage}%` }}
-                      />
-                    </div>
+            <SpatialSurface level="workspace" className="p-4">
+              <ContentSection title="Resources by Collection">
+                {metrics.collectionData.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] py-4">No collection assignments yet.</p>
+                ) : (
+                  <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                    {metrics.collectionData.map((c) => (
+                      <li key={c.name} className="flex items-center justify-between py-2.5">
+                        <span className="text-[var(--text-primary)]">{c.name}</span>
+                        <span className="font-mono tabular-nums text-[var(--accent-starlight)]">{c.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </ContentSection>
+            </SpatialSurface>
+
+            <SpatialSurface level="workspace" className="p-4">
+              <ContentSection title="Project & Learning Progress">
+                {metrics.activeProjects.length === 0 && metrics.learningTracks.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] py-4">No active projects or learning tracks yet.</p>
+                ) : (
+                  <div className="space-y-3.5 text-xs pt-1">
+                    {metrics.activeProjects.map((p) => (
+                      <div key={p.name} className="space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-primary)] font-medium">{p.name}</span>
+                          <span className="font-mono tabular-nums text-[var(--text-muted)]">{p.percentage}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-[var(--status-success)] to-[var(--accent-cyan)]"
+                            style={{ width: `${p.percentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    {metrics.learningTracks.map((tr) => (
+                      <div key={tr.name} className="space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-primary)] font-medium">{tr.name}</span>
+                          <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                            {tr.completionPct}% · L{tr.averageCompetency}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-violet)]"
+                            style={{ width: `${tr.completionPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-                {metrics.learningTracks.map((tr) => (
-                  <div key={tr.name} className="space-y-1">
-                    <div className="flex justify-between">
-                      <span>{tr.name}</span>
-                      <span className="font-mono text-[var(--text-muted)]">
-                        {tr.completionPct}% · L{tr.averageCompetency}
-                      </span>
-                    </div>
-                    <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
-                      <div
-                        className="h-full bg-[var(--accent-primary)]"
-                        style={{ width: `${tr.completionPct}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </ContentSection>
+                )}
+              </ContentSection>
+            </SpatialSurface>
           </div>
         </>
       )}

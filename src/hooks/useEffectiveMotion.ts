@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useWorkspacePreferences } from '@/hooks/useWorkspaceData';
+import { useUIStore } from '@/stores/useUIStore';
+import { resolveEffectiveVisualMode, type CelestialVisualMode } from '@/types/presentation';
 import type { MotionPreference } from '@/types/settings';
 
 export function usePrefersOsReducedMotion(): boolean {
@@ -11,10 +13,10 @@ export function usePrefersOsReducedMotion(): boolean {
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mql.matches);
-    const handler = (ev: MediaQueryListEvent) => setReduced(ev.matches);
-    mql.addEventListener('change', handler);
-    return () => mql.removeEventListener('change', handler);
+    const onChange = () => setReduced(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
   }, []);
 
   return reduced;
@@ -26,10 +28,9 @@ export function usePageVisibility(): boolean {
   );
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const onChange = () => setVisible(!document.hidden);
-    document.addEventListener('visibilitychange', onChange);
-    return () => document.removeEventListener('visibilitychange', onChange);
+    const onVisibility = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
   return visible;
@@ -41,7 +42,6 @@ export function useIsMobileViewport(): boolean {
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const onResize = () => setMobile(window.innerWidth < 768);
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
@@ -64,8 +64,8 @@ export function isWebGLAvailable(): boolean {
   try {
     const canvas = document.createElement('canvas');
     const gl =
-      canvas.getContext('webgl2', { powerPreference: 'default', failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext('webgl') ||
+      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
       canvas.getContext('experimental-webgl');
     cachedWebGLSupport = Boolean(gl);
     return cachedWebGLSupport;
@@ -77,42 +77,88 @@ export function isWebGLAvailable(): boolean {
 
 export interface EffectiveVisualState {
   mode: MotionPreference;
+  visualMode: CelestialVisualMode;
   osReduced: boolean;
   pageVisible: boolean;
   isMobile: boolean;
+  allowAmbient: boolean;
+  allow3D: boolean;
   performanceMode: boolean;
   ambientEffects: boolean;
   interactive3d: boolean;
   webglSupported: boolean;
+  particleBudgetMultiplier: number;
 }
 
 export function useEffectiveMotion(): EffectiveVisualState {
   const { data: prefs } = useWorkspacePreferences();
+  const explicitVisualMode = useUIStore((s) => s.visualMode);
   const osReduced = usePrefersOsReducedMotion();
   const pageVisible = usePageVisibility();
   const isMobile = useIsMobileViewport();
 
-  const rawPref: MotionPreference =
+  const rawMode: MotionPreference =
     prefs?.motionPreference ?? (prefs?.reducedMotion ? 'reduced' : 'full');
+  const performanceMode = prefs?.performanceMode ?? false;
+  const ambientEffects = prefs?.ambientEffects ?? true;
+  const interactive3d = prefs?.interactive3d ?? true;
 
-  // OS reduced-motion overrides 'full' down to 'reduced' while preserving 'off'
+  const effectiveVisualMode = resolveEffectiveVisualMode(
+    explicitVisualMode,
+    prefs
+      ? {
+          motionPreference: rawMode,
+          reducedMotion: prefs.reducedMotion,
+          ambientEffects,
+          interactive3d,
+          performanceMode,
+        }
+      : undefined,
+    osReduced,
+  );
+
   const effectiveMode: MotionPreference =
-    rawPref === 'off' ? 'off' : osReduced || rawPref === 'reduced' ? 'reduced' : 'full';
+    osReduced || performanceMode || rawMode === 'off'
+      ? 'off'
+      : effectiveVisualMode === 'focus' && rawMode === 'full'
+        ? 'reduced'
+        : rawMode;
 
-  const performanceMode = Boolean(prefs?.performanceMode);
-  const ambientEffects =
-    effectiveMode !== 'off' && !performanceMode && (prefs?.ambientEffects ?? true);
-  const interactive3d =
-    effectiveMode !== 'off' && !performanceMode && (prefs?.interactive3d ?? true);
+  const allowAmbient =
+    effectiveVisualMode !== 'focus' &&
+    effectiveMode === 'full' &&
+    ambientEffects &&
+    !performanceMode;
+  const allow3D =
+    effectiveVisualMode !== 'focus' &&
+    effectiveMode !== 'off' &&
+    interactive3d &&
+    !performanceMode &&
+    !osReduced;
+
+  const particleBudgetMultiplier =
+    effectiveVisualMode === 'focus' || effectiveMode === 'off'
+      ? 0
+      : effectiveVisualMode === 'immersive'
+        ? isMobile
+          ? 0.85
+          : 1.25
+        : isMobile
+          ? 0.65
+          : 1;
 
   return {
     mode: effectiveMode,
+    visualMode: effectiveVisualMode,
     osReduced,
     pageVisible,
     isMobile,
+    allowAmbient,
+    allow3D,
     performanceMode,
     ambientEffects,
     interactive3d,
     webglSupported: isWebGLAvailable(),
+    particleBudgetMultiplier,
   };
 }

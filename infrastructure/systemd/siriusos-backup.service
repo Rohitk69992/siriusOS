@@ -1,0 +1,21 @@
+[Unit]
+Description=SiriusOS Consistent PostgreSQL + Private File Vault Backup
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=siriusos
+Group=siriusos
+WorkingDirectory=/opt/siriusos/backend
+EnvironmentFile=/etc/siriusos/siriusos.env
+ExecStart=/opt/siriusos/backend/.venv/bin/python -m app.cli backup scheduled-run --target dev --apply-retention
+TimeoutStartSec=3600
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/siriusos
+ReadOnlyPaths=/var/lib/siriusos/storage
+
+[Install]
+WantedBy=multi-user.target

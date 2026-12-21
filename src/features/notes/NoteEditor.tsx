@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { request } from '@/services/workspaceApi';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Node as TiptapNode, mergeAttributes } from '@tiptap/core';
@@ -98,6 +101,7 @@ export function NoteEditor({
   note,
   allNotes,
   onSaveContent,
+  onDraft,
   onCreateLinkedNote,
   onNavigateNote,
   fullScreen,
@@ -107,6 +111,7 @@ export function NoteEditor({
   note: Note;
   allNotes: Note[];
   onSaveContent: (html: string) => void;
+  onDraft?: (html:string)=>void;
   onCreateLinkedNote: (title: string) => Promise<Note>;
   onNavigateNote: (noteId: string) => void;
   fullScreen: boolean;
@@ -121,11 +126,15 @@ export function NoteEditor({
   const [mathLatex, setMathLatex] = useState('E = mc^2');
   const [mathBlockMode, setMathBlockMode] = useState(true);
 
+  const pending = useRef<(() => void) | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentNoteIdRef = useRef(note.id);
+  const initialOutlineEmittedRef = useRef(false);
+  const onNavigateNoteRef = useRef(onNavigateNote);
+  onNavigateNoteRef.current = onNavigateNote;
 
-  const editor = useEditor({
-    extensions: [
+  const extensions = useMemo(
+    () => [
       StarterKit.configure({
         codeBlock: false,
         link: false,
@@ -136,7 +145,7 @@ export function NoteEditor({
       TableKit.configure({ table: { resizable: false } }),
       Image,
       Mathematics.configure({
-        katexOptions: { throwOnError: false },
+        katexOptions: { throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 },
       }),
       WikiCapableLink.configure({
         openOnClick: false,
@@ -149,32 +158,46 @@ export function NoteEditor({
         placeholder: 'Write here, type "/" for blocks, or "[[" to reference another note…',
       }),
     ],
-    content: note.contentHtml || '<p></p>',
-    editorProps: {
+    [],
+  );
+
+  const editorProps = useMemo(
+    () => ({
       attributes: {
-        class: 'sirius-editor min-h-[420px] py-2',
+        class: 'sirius-editor min-h-[440px] py-2',
         'aria-label': 'Note document editor',
       },
-      transformPastedHTML(html) {
+      transformPastedHTML(html: string) {
         return sanitizeRichHtml(html);
       },
-      handleClick(_view, _pos, event) {
+      handleClick(_view: unknown, _pos: number, event: MouseEvent) {
         const target = event.target as HTMLElement | null;
         const linkEl = target?.closest('a[data-note-id]') as HTMLAnchorElement | null;
         if (linkEl) {
           event.preventDefault();
           const targetId = linkEl.getAttribute('data-note-id');
-          if (targetId) onNavigateNote(targetId);
+          if (targetId) onNavigateNoteRef.current(targetId);
           return true;
         }
         return false;
       },
-    },
+    }),
+    [],
+  );
+
+  const editor = useEditor({
+    extensions,
+    content: note.contentHtml || '<p></p>',
+    editorProps,
     onUpdate({ editor: ed }) {
       const html = ed.getHTML();
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      onDraft?.(html);
+      pending.current = () => onSaveContent(html);
       saveTimerRef.current = setTimeout(() => {
-        onSaveContent(html);
+        const save = pending.current;
+        pending.current = null;
+        save?.();
       }, 450);
 
       // Update outline
@@ -215,32 +238,46 @@ export function NoteEditor({
     },
   });
 
-  // Sync editor contents when switching notes
+  // Sync editor contents when switching notes & emit initial outline cleanly
   useEffect(() => {
     if (!editor) return;
+    const emitOutline = () => {
+      if (!onOutlineChange) return;
+      const headings: HeadingOutlineItem[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'heading') {
+          headings.push({
+            id: `h-${pos}`,
+            level: Number(node.attrs.level ?? 1),
+            text: node.textContent || 'Untitled section',
+          });
+        }
+      });
+      onOutlineChange(headings);
+    };
+
     if (currentNoteIdRef.current !== note.id) {
       currentNoteIdRef.current = note.id;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       editor.commands.setContent(note.contentHtml || '<p></p>', { emitUpdate: false });
-      if (onOutlineChange) {
-        const headings: HeadingOutlineItem[] = [];
-        editor.state.doc.descendants((node, pos) => {
-          if (node.type.name === 'heading') {
-            headings.push({
-              id: `h-${pos}`,
-              level: Number(node.attrs.level ?? 1),
-              text: node.textContent || 'Untitled section',
-            });
-          }
-        });
-        onOutlineChange(headings);
-      }
+      emitOutline();
+    } else if (!initialOutlineEmittedRef.current) {
+      initialOutlineEmittedRef.current = true;
+      emitOutline();
     }
   }, [editor, note.id, note.contentHtml, onOutlineChange]);
 
   useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pending.current) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
     return () => {
+      window.removeEventListener('beforeunload', warn);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      const save = pending.current;
+      pending.current = null;
+      save?.();
     };
   }, []);
 
@@ -283,6 +320,7 @@ export function NoteEditor({
       .run();
     setWikiOpen(false);
     setWikiQuery('');
+    pending.current = null;
     onSaveContent(editor.getHTML());
   };
 
@@ -405,23 +443,27 @@ export function NoteEditor({
     );
   }, [editor, slashFilter]);
 
+  const matches = useQuery({
+    queryKey:['server','wiki',wikiQuery], enabled:serverMode && wikiOpen, retry:false, gcTime:0,
+    queryFn:({signal}) => request<{items:Note[]}>('notes?limit=100&search=' + encodeURIComponent(wikiQuery.slice(0,200)), {signal}),
+  });
   const matchingNotes = useMemo(() => {
     const q = wikiQuery.trim().toLowerCase();
-    return allNotes
+    return (serverMode ? matches.data?.items ?? [] : allNotes)
       .filter((n) => !n.deletedAt && n.id !== note.id)
       .filter((n) => !q || (n.title || '').toLowerCase().includes(q))
       .slice(0, 8);
-  }, [allNotes, wikiQuery, note.id]);
+  }, [allNotes, matches.data, wikiQuery, note.id]);
 
   if (!editor) return null;
 
   return (
-    <div className="relative space-y-2">
-      {/* Compact formatting toolbar */}
+    <div className="relative space-y-3">
+      {/* Compact Celestial formatting ribbon */}
       <div
         role="toolbar"
         aria-label="Document formatting toolbar"
-        className="flex flex-wrap items-center gap-0.5 border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/95 backdrop-blur-sm py-1.5 sticky top-0 z-10"
+        className="flex flex-wrap items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/95 px-2 py-1.5 sticky top-0 z-10 shadow-[var(--shadow-sm)]"
       >
         <ToolbarBtn
           label="Undo"
@@ -607,7 +649,9 @@ export function NoteEditor({
                 {n.title || 'Untitled note'}
               </button>
             ))}
-            {wikiQuery.trim() && (
+            {serverMode && matches.isLoading && <p>Searching notes…</p>}
+            {serverMode && matches.isError && <button onClick={() => void matches.refetch()}>Retry search</button>}
+            {wikiQuery.trim() && (!serverMode || (matches.isSuccess && !matches.isFetching)) && (
               <button
                 type="button"
                 onClick={async () => {
@@ -703,9 +747,9 @@ function ToolbarBtn({
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-[5px] p-1.5 cursor-pointer transition-colors ${
+      className={`rounded-[var(--radius-xs)] p-1.5 cursor-pointer transition-colors ${
         active
-          ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+          ? 'bg-[var(--accent-soft)] text-[var(--accent-starlight)]'
           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
       }`}
     >

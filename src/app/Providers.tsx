@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'motion/react';
-import { useState, type ReactNode } from 'react';
+import { useUIStore } from '@/stores/useUIStore';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { serverMode } from '@/services/workspace';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { useThemeEffect } from '@/hooks/useThemeEffect';
 import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
@@ -34,6 +37,13 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       }),
   );
+
+  useEffect(() => useAuthStore.subscribe((state, before) => {
+    if (serverMode && (!state.unlocked || state.currentSessionId !== before.currentSessionId)) {
+      queryClient.clear();
+      useUIStore.setState(useUIStore.getInitialState());
+    }
+  }), [queryClient]);
 
   return (
     <ErrorBoundary>

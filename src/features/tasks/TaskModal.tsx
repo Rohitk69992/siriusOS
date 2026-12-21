@@ -5,7 +5,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, RecurrenceConfig, Subtask, Task, TaskStatus } from '@/types/domain';
 import { getTodayDateKey } from '@/utils/dates';

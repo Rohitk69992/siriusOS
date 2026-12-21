@@ -2,7 +2,11 @@ import { ArrowUpRight, Link2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import type { EntityType } from '@/types/domain';
-import { getBacklinksForRecord } from '@/utils/graph';
+import { useQuery } from '@tanstack/react-query';
+import { request } from '@/services/workspaceApi';
+import { serverMode } from '@/services/workspace';
+import { routes } from '@/utils/entityRoutes';
+import { getBacklinksForRecord, type BacklinkEntry } from '@/utils/graph';
 
 const TYPE_LABEL: Record<EntityType, string> = {
   resource: 'Resource',
@@ -27,9 +31,17 @@ export function BacklinksPanel({
   entityId: string;
 }) {
   const { data: snapshot } = useWorkspaceSnapshot();
+  const incoming = useQuery({
+    queryKey:['server','backlinks',entityType,entityId], enabled:serverMode, retry:false, gcTime:0,
+    queryFn:({signal}) => request<{items:Omit<BacklinkEntry,'route'>[]}>(
+      'graph/backlinks/' + entityType + '/' + encodeURIComponent(entityId), {signal}),
+  });
   if (!snapshot) return null;
-
-  const backlinks = getBacklinksForRecord(snapshot, entityType, entityId);
+  if (serverMode && incoming.isError) return <button onClick={() => void incoming.refetch()}>Retry backlinks</button>;
+  if (serverMode && !incoming.data) return <p>Loading backlinks…</p>;
+  const backlinks = serverMode ? incoming.data!.items.map(item => ({
+    ...item, route:routes[item.sourceType] + encodeURIComponent(item.sourceId),
+  })) : getBacklinksForRecord(snapshot, entityType, entityId);
 
   return (
     <div className="space-y-2">

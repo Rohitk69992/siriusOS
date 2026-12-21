@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, MoreHorizontal } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { MOTION_DURATIONS, MOTION_EASING } from '@/styles/motion';
+import { Button } from './Button';
 
 export function PageHeader({
   title,
@@ -17,23 +16,23 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
       <div className="min-w-0">
         {eyebrow && (
-          <div className="text-[11.5px] font-medium text-[var(--text-muted)] mb-1">
+          <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--accent-starlight)] mb-1">
             {eyebrow}
           </div>
         )}
-        <h1 className="text-[26px] sm:text-[28px] font-semibold tracking-[-0.025em] text-[var(--text-primary)] leading-tight flex items-center gap-2.5">
+        <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.025em] text-[var(--text-primary)] leading-tight">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-1 text-[13px] text-[var(--text-secondary)] max-w-2xl">
+          <p className="text-[13px] text-[var(--text-secondary)] mt-1 max-w-2xl leading-relaxed">
             {subtitle}
           </p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-1.5 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -52,19 +51,21 @@ export function ContentSection({
   className?: string;
 }) {
   return (
-    <section className={`space-y-2.5 ${className}`}>
-      <div className="flex items-center justify-between gap-3">
+    <section className={`space-y-3 ${className}`}>
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-2">
-          <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+          <h2 className="text-[13.5px] font-semibold tracking-tight text-[var(--text-primary)]">
             {title}
           </h2>
           {count !== undefined && (
-            <span className="text-[12px] font-mono text-[var(--text-muted)]">{count}</span>
+            <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+              {count}
+            </span>
           )}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className="flex items-center gap-1.5">{action}</div>}
       </div>
-      {children}
+      <div>{children}</div>
     </section>
   );
 }
@@ -83,19 +84,17 @@ export function InlineMetric({
   to?: string;
 }) {
   const inner = (
-    <span className="inline-flex items-baseline gap-1.5 text-[12.5px] whitespace-nowrap">
-      <span className="text-[var(--text-muted)]">{label}</span>
-      <span className="font-mono font-medium text-[var(--text-primary)] tabular-nums">
+    <div className="inline-flex items-baseline gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 transition-colors hover:border-[var(--border-active)]">
+      <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
         {value}
       </span>
-    </span>
+      <span className="text-xs text-[var(--text-secondary)]">{label}</span>
+    </div>
   );
+
   if (to) {
     return (
-      <Link
-        to={to}
-        className="rounded-[5px] px-1.5 py-0.5 -mx-1.5 hover:bg-[var(--bg-hover)] transition-colors"
-      >
+      <Link to={to} className="inline-flex rounded-[var(--radius-sm)] focus:outline-none">
         {inner}
       </Link>
     );
@@ -116,13 +115,13 @@ export function ItemRow({
 }) {
   return (
     <div
-      className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-[var(--density-pad-y)] px-2 -mx-2 rounded-[6px] transition-colors duration-150 ${
+      className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-[var(--density-pad-y)] px-2.5 -mx-2 rounded-[var(--radius-xs)] transition-colors duration-150 ${
         interactive ? 'hover:bg-[var(--bg-hover)]' : ''
       } ${className}`}
     >
       <div className="min-w-0 flex-1">{children}</div>
       {actions && (
-        <div className="flex items-center gap-1 shrink-0 sm:opacity-75 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-75 sm:group-hover:opacity-100 transition-opacity duration-150">
           {actions}
         </div>
       )}
@@ -142,12 +141,16 @@ export function MinimalEmptyState({
   className?: string;
 }) {
   return (
-    <div className={`py-3 space-y-1.5 ${className}`}>
-      <p className="text-[13.5px] font-medium text-[var(--text-secondary)]">{title}</p>
+    <div
+      className={`rounded-[var(--radius-md)] border border-dashed border-[var(--border-primary)] bg-[var(--bg-subtle)]/50 px-5 py-7 text-center space-y-2 ${className}`}
+    >
+      <p className="text-sm font-medium text-[var(--text-primary)]">{title}</p>
       {description && (
-        <p className="text-[12.5px] text-[var(--text-muted)] max-w-xl">{description}</p>
+        <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
+          {description}
+        </p>
       )}
-      {action && <div className="pt-1">{action}</div>}
+      {action && <div className="pt-2 flex justify-center">{action}</div>}
     </div>
   );
 }
@@ -161,7 +164,7 @@ export interface OverflowMenuItem {
 
 export function ContextualActions({
   primary,
-  overflow,
+  overflow = [],
   menuLabel = 'More actions',
 }: {
   primary?: ReactNode;
@@ -169,30 +172,31 @@ export function ContextualActions({
   menuLabel?: string;
 }) {
   return (
-    <div className="inline-flex items-center gap-0.5">
+    <div className="inline-flex items-center gap-1">
       {primary}
-      {overflow && overflow.length > 0 && (
+      {overflow.length > 0 && (
         <DropdownMenuPrimitive.Root>
           <DropdownMenuPrimitive.Trigger asChild>
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="ghost"
               aria-label={menuLabel}
-              className="rounded-[5px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="px-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
-            </button>
+            </Button>
           </DropdownMenuPrimitive.Trigger>
           <DropdownMenuPrimitive.Portal>
             <DropdownMenuPrimitive.Content
               align="end"
-              sideOffset={4}
-              className="sirius-popover-animate z-50 min-w-[160px] rounded-[8px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-md)]"
+              sideOffset={5}
+              className="sirius-popover-animate celestial-surface-floating z-[60] min-w-[172px] rounded-[var(--radius-sm)] p-1.5"
             >
               {overflow.map((item) => (
                 <DropdownMenuPrimitive.Item
                   key={item.label}
                   onSelect={item.onSelect}
-                  className={`flex items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-xs outline-none cursor-pointer ${
+                  className={`flex items-center gap-2 rounded-[var(--radius-xs)] px-2.5 py-1.5 text-xs outline-none cursor-pointer transition-colors ${
                     item.danger
                       ? 'text-[var(--status-error)] focus:bg-[var(--status-error-soft)]'
                       : 'text-[var(--text-primary)] focus:bg-[var(--bg-hover)]'
@@ -212,48 +216,46 @@ export function ContextualActions({
 
 export function CompactNavigationGroup({
   label,
-  collapsed,
-  compact,
+  collapsed = false,
+  compact = false,
   onToggle,
   children,
 }: {
   label: string;
-  collapsed: boolean;
-  compact: boolean;
-  onToggle: () => void;
+  collapsed?: boolean;
+  compact?: boolean;
+  onToggle?: () => void;
   children: ReactNode;
 }) {
-  const showChildren = !collapsed || compact;
+  if (compact) {
+    return (
+      <div className="space-y-0.5 py-1 border-t first:border-t-0 border-[var(--border-subtle)]/60">
+        {children}
+      </div>
+    );
+  }
   return (
-    <div className="space-y-0.5">
-      {!compact && (
+    <div className="space-y-1">
+      {onToggle ? (
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={!collapsed}
-          className="flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer transition-colors"
+          className="flex w-full items-center justify-between px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors cursor-pointer"
         >
           <span>{label}</span>
-          <ChevronDown
-            className={`w-3 h-3 opacity-70 transition-transform duration-[var(--motion-duration-micro)] ${
-              collapsed ? '-rotate-90' : 'rotate-0'
-            }`}
-          />
+          {collapsed ? (
+            <ChevronRight className="w-3 h-3 opacity-70" />
+          ) : (
+            <ChevronDown className="w-3 h-3 opacity-70" />
+          )}
         </button>
+      ) : (
+        <div className="px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+          {label}
+        </div>
       )}
-      <AnimatePresence initial={false}>
-        {showChildren && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASING.out }}
-            className="overflow-hidden"
-          >
-            {children}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!collapsed && <div className="space-y-0.5">{children}</div>}
     </div>
   );
 }

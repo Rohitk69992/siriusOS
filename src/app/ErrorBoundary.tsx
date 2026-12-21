@@ -12,26 +12,30 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: error.message || 'An unexpected rendering error occurred.',
+      message: error?.message || 'An unexpected rendering error occurred.',
     };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('SiriusOS ErrorBoundary:', error, info);
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('SiriusOS ErrorBoundary caught error:', error, info);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-6 max-w-xl mx-auto">
+        <div className="min-h-screen celestial-atmosphere flex items-center justify-center p-6">
           <ErrorState
-            title="Workspace view encountered an error"
+            title="Workspace view interrupted"
             message={this.state.message}
-            onRetry={() => this.setState({ hasError: false, message: '' })}
+            onRetry={() => {
+              this.setState({ hasError: false, message: '' });
+              window.location.href = '/';
+            }}
           />
         </div>
       );
     }
+
     return this.props.children;
   }
 }

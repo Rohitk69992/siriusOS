@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MinimalEmptyState, SectionDivider } from '@/components/ui/WorkspacePrimitives';
 import { TaskKanbanBoard } from '@/features/tasks/TaskKanbanBoard';
 import { TaskModal } from '@/features/tasks/TaskModal';
@@ -15,7 +16,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import type { Project, ProjectStatus, Task } from '@/types/domain';
 import { formatDateKey, formatTimestamp } from '@/utils/dates';
 import { calculateProjectProgress } from '@/utils/progress';
@@ -83,8 +84,11 @@ export function ProjectWorkspacePage() {
   const prog = calculateProjectProgress(project, snapshot.tasks);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+    <div className="space-y-5">
+      <SpatialSurface
+        level="panel"
+        className="p-4 flex flex-wrap items-center justify-between gap-3"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <Button
             size="sm"
@@ -130,7 +134,7 @@ export function ProjectWorkspacePage() {
             Add Task
           </Button>
         </div>
-      </div>
+      </SpatialSurface>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
@@ -146,13 +150,13 @@ export function ProjectWorkspacePage() {
         </TabsList>
 
         <TabsContent value="overview" className="pt-5 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-8">
-            <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">
+            <SpatialSurface level="workspace" className="p-5 space-y-5">
               <div className="space-y-2">
-                <h2 className="text-[13px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <h2 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
                   Objective &amp; Scope
                 </h2>
-                <p className="text-[14px] text-[var(--text-primary)]">{project.objective || '—'}</p>
+                <p className="text-[14.5px] leading-relaxed text-[var(--text-primary)]">{project.objective || '—'}</p>
                 {project.description && (
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {project.description}
@@ -164,14 +168,14 @@ export function ProjectWorkspacePage() {
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--text-primary)]">
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
                     Calculated Progress · {prog.percentage}%
                   </span>
                   <span className="text-[var(--text-muted)]">{prog.explanation}</span>
                 </div>
-                <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
                   <div
-                    className="h-full bg-[var(--accent-primary)] transition-all"
+                    className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-cyan)] transition-all"
                     style={{ width: `${prog.percentage}%` }}
                   />
                 </div>
@@ -207,50 +211,52 @@ export function ProjectWorkspacePage() {
                   )}
                 </div>
               </div>
-            </div>
+            </SpatialSurface>
 
-            <aside className="lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+            <SpatialSurface level="panel" className="p-4">
               <BacklinksPanel entityType="project" entityId={project.id} />
-            </aside>
+            </SpatialSurface>
           </div>
         </TabsContent>
 
         <TabsContent value="tasks" className="pt-4">
           {projectTasks.length === 0 ? (
-            <div className="py-8 text-xs text-[var(--text-muted)] text-center">
+            <SpatialSurface level="workspace" className="p-6 text-xs text-[var(--text-muted)] text-center">
               No tasks linked to this project yet.
-            </div>
+            </SpatialSurface>
           ) : (
-            <ul className="divide-y divide-[var(--border-subtle)]">
-              {projectTasks.map((t) => (
-                <li
-                  key={t.id}
-                  className="flex items-center justify-between gap-3 px-2 py-2.5 -mx-2 rounded-[6px] hover:bg-[var(--bg-hover)] text-xs"
-                >
-                  <Checkbox
-                    checked={t.status === 'done'}
-                    onCheckedChange={(checked) =>
-                      updateTask.mutate({ id: t.id, patch: { status: checked ? 'done' : 'todo' } })
-                    }
-                    label={t.title}
-                  />
-                  <div className="flex items-center gap-2">
-                    <TaskStatusBadge status={t.status} />
-                    <PriorityBadge priority={t.priority} />
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditingTask(t);
-                        setTaskModalOpen(true);
-                      }}
-                    >
-                      Edit
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <SpatialSurface level="workspace">
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {projectTasks.map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--bg-hover)] text-xs transition-colors"
+                  >
+                    <Checkbox
+                      checked={t.status === 'done'}
+                      onCheckedChange={(checked) =>
+                        updateTask.mutate({ id: t.id, patch: { status: checked ? 'done' : 'todo' } })
+                      }
+                      label={t.title}
+                    />
+                    <div className="flex items-center gap-2">
+                      <TaskStatusBadge status={t.status} />
+                      <PriorityBadge priority={t.priority} />
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditingTask(t);
+                          setTaskModalOpen(true);
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </SpatialSurface>
           )}
         </TabsContent>
 

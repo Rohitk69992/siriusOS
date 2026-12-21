@@ -3,13 +3,16 @@ import { RotateCcw, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import {
   useWorkspaceMutation,
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useQuery } from '@tanstack/react-query';
+import { serverTrash } from '@/services/serverWorkspace';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import { formatTimestamp } from '@/utils/dates';
 
@@ -40,12 +43,15 @@ export function TrashPage() {
     successToast: 'Trash emptied permanently',
   });
 
-  if (!snapshot) return null;
+  const trash = useQuery({ queryKey: ['server','trash'], enabled: serverMode,
+    queryFn: ({signal}) => serverTrash(signal), retry: false });
+  if (serverMode && trash.isError) return <button onClick={() => void trash.refetch()}>Trash unavailable. Retry</button>;
+  if (!snapshot || (serverMode && !trash.data)) return null;
 
   const tz = prefs?.timezone ?? 'Asia/Kolkata';
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
 
-  const entries: TrashedEntry[] = [
+  const entries: TrashedEntry[] = serverMode ? trash.data! : [
     ...snapshot.resources
       .filter((x) => x.deletedAt)
       .map((x) => ({ entityType: 'resource', id: x.id, title: x.title, deletedAt: x.deletedAt! })),
@@ -117,52 +123,56 @@ export function TrashPage() {
       />
 
       {entries.length === 0 ? (
-        <MinimalEmptyState
-          title="Trash is empty"
-          description="Items deleted from Inbox, Vault, Notes, Tasks, Projects, Collections, or Library appear here for recovery."
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="Trash is empty"
+            description="Items deleted from Inbox, Vault, Notes, Tasks, Projects, Collections, or Library appear here for recovery."
+          />
+        </SpatialSurface>
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
-          {entries.map((entry) => (
-            <li
-              key={`${entry.entityType}:${entry.id}`}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2 py-3 -mx-2 rounded-[6px] hover:bg-[var(--bg-hover)] text-xs transition-colors"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <Badge variant="neutral">{entry.entityType.replace('_', ' ')}</Badge>
-                  <span className="font-medium text-[var(--text-primary)] truncate">
-                    {entry.title}
-                  </span>
+        <SpatialSurface level="workspace">
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {entries.map((entry) => (
+              <li
+                key={`${entry.entityType}:${entry.id}`}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 hover:bg-[var(--bg-hover)] text-xs transition-colors"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="neutral">{entry.entityType.replace('_', ' ')}</Badge>
+                    <span className="font-medium text-[var(--text-primary)] truncate">
+                      {entry.title}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    Deleted {formatTimestamp(entry.deletedAt, tz, df)}
+                  </div>
                 </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Deleted {formatTimestamp(entry.deletedAt, tz, df)}
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  icon={<RotateCcw className="w-3.5 h-3.5" />}
-                  onClick={async () => {
-                    await restore.mutateAsync({ entityType: entry.entityType, id: entry.id });
-                    pushToast({ title: `Restored "${entry.title}"`, variant: 'success' });
-                  }}
-                >
-                  Restore
-                </Button>
-                <Button
-                  size="xs"
-                  variant="danger"
-                  onClick={() => setConfirmPerm(entry)}
-                >
-                  Delete Forever
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    icon={<RotateCcw className="w-3.5 h-3.5" />}
+                    onClick={async () => {
+                      await restore.mutateAsync({ entityType: entry.entityType, id: entry.id });
+                      pushToast({ title: `Restored "${entry.title}"`, variant: 'success' });
+                    }}
+                  >
+                    Restore
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="danger"
+                    onClick={() => setConfirmPerm(entry)}
+                  >
+                    Delete Forever
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </SpatialSurface>
       )}
 
       <ConfirmDialog

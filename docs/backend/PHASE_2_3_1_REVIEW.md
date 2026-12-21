@@ -1,0 +1,35 @@
+# SiriusOS Phase 2.3.1 — REST API Hardening, Repository Security & Final Engineering Review
+
+- **Branch:** `phase2-backend` (no changes to `main`; no automatic commits or pushes)
+- **Database Status:** Isolated test cluster (`siriusos_test`, port `5436`) upgraded to Alembic revision **`0005`** (`alembic -x target=test check`: `No new upgrade operations detected.`). Development cluster (`siriusos`, port `5435`) remains untouched at **`0004`** and ready for additive `alembic -x target=dev upgrade head`.
+- **API & Schema Scope:** FastAPI **`0.3.0`** — **119** distinct paths, **174** registered operations (`docs/backend/openapi.v1.json` matches live `create_app().openapi()`), **55** physical PostgreSQL tables + `alembic_version` (**56** `CREATE TABLE` statements in `docs/backend/physical_schema.sql`). Zero Phase 2.4–3.0 features enabled.
+
+## 1. Hardening Deliverables Implemented
+
+1. **Repository & Secret Exclusions:** Hardened [.gitignore](file:///C:/SiriusOS/.gitignore), [.dockerignore](file:///C:/SiriusOS/.dockerignore), [backend/.dockerignore](file:///C:/SiriusOS/backend/.dockerignore), [.gitleaks.toml](file:///C:/SiriusOS/.gitleaks.toml), [AGENTS.md](file:///C:/SiriusOS/AGENTS.md), and [scripts/verify_repo_security.ps1](file:///C:/SiriusOS/scripts/verify_repo_security.ps1).
+2. **Production Config, Rate Limiting & DB Role Guards:** Added `rate_limit_password_change_max_failures` (`5`), `max_upload_request_bytes` (`50 MiB`), `max_json_nesting_depth` (`32`), production `csrf_secret_key` entropy/diversity validation, and `"0.0.0.0"` rejection in production `allowed_origins`/`trusted_hosts` ([config.py](file:///C:/SiriusOS/backend/app/core/config.py)); `verify_database_role_privileges` startup guard for `rolsuper`/`rolbypassrls` and `db_echo` ([session.py](file:///C:/SiriusOS/backend/app/database/session.py), [main.py](file:///C:/SiriusOS/backend/app/main.py)); `pw_change:*` rate limiting and Argon2id slot protection on `change_owner_password` ([rate_limits.py](file:///C:/SiriusOS/backend/app/auth/rate_limits.py), [service.py](file:///C:/SiriusOS/backend/app/auth/service.py)).
+3. **Pure-ASGI Streaming Guard & Pre-Body Auth/CSRF/415 Order:** Replaced buffering middleware with `SecurityHeadersAndBodyLimitMiddleware` in [main.py](file:///C:/SiriusOS/backend/app/main.py) (`PayloadTooLargeHttpError` -> `413 payload_too_large` without full-body buffering; `ClientDisconnect` -> `400`; `redirect_slashes=False`), added `CamelModel` `_assert_max_json_depth` (`max_json_nesting_depth = 32`), and wired `PreBodyGuardedRoute` ([dependencies.py](file:///C:/SiriusOS/backend/app/auth/dependencies.py), [deps.py](file:///C:/SiriusOS/backend/app/api/v1/deps.py)) onto `protected_router` and all **18** `/api/v1` sub-router modules so auth (`401`) -> CSRF/origin (`403`) -> JSON media type (`415`, including `Transfer-Encoding: chunked`) execute before FastAPI reads request bodies.
+4. **Rich-Text, `<details>`, `<img>` & MathML Sanitization:** Upgraded `_skip_stack` tuple tracking in [html_sanitizer.py](file:///C:/SiriusOS/backend/app/domains/html_sanitizer.py) and synchronized DOMPurify rules in [sanitize.ts](file:///C:/SiriusOS/src/utils/sanitize.ts) to safely preserve `<details open><summary>`, constrained `<img>` tags, and presentational KaTeX MathML while neutralizing HTML comments, protocol-relative `//` hrefs, `<svg>`, `<annotation-xml>`, `<maction>`, `<mglyph>`, `<script>`, event handlers, and invisible Unicode characters (verified in headless Edge Chromium CDP DOM execution).
+5. **Migration `0005` & Strict Database-Backed Concurrency:** Added Alembic migration [20261207_0005_record_concurrency_versions.py](file:///C:/SiriusOS/backend/alembic/versions/20261207_0005_record_concurrency_versions.py) adding monotonic `version`, check constraints, and `BEFORE UPDATE` `trg_*_touch` triggers to `custom_database_records`, `learning_modules`, and `learning_topics`. Enforced strict `check_version_precondition(..., required=True)` (`428` missing, `422` mismatched `If-Match`/`expectedVersion`, `412`/`409` stale), atomic `ensure_version_bumped` (`flush + refresh` `+1` guarantee on child-only edits), conditional `DELETE` `If-Match`, Trash `409 already_restored` + trashed-parent detaching, and the `options is not None` empty-options bugfix in [database_service.py](file:///C:/SiriusOS/backend/app/domains/database_service.py).
+6. **Frontend Resilience & PDF Viewer Hardening:** Updated [useAuthStore.ts](file:///C:/SiriusOS/src/stores/useAuthStore.ts), [LoginPage.tsx](file:///C:/SiriusOS/src/features/auth/LoginPage.tsx), and [Router.tsx](file:///C:/SiriusOS/src/app/Router.tsx) with immediate local lock, `useFocusStore.getState().reset()`, `logoutRevocationPending` + `retryServerLogout()`, CSRF retry inside `logout()`, expiry-timer cleanup, and `BroadcastChannel('siriusos.auth')` cross-tab coordination. Hardened [PdfViewerModal.tsx](file:///C:/SiriusOS/src/features/library/PdfViewerModal.tsx) (`enableXfa: false`, `useWorkerFetch: false`, `maxImageSize: 16 * 1024 * 1024`).
+
+## 2. Final Verification Matrix (All Executed After Final Code Edit)
+
+| Check | Command / Target | Result |
+|---|---|---|
+| Phase 2.3.1 Hardening Suite | `pytest backend/tests/test_phase231_hardening.py -v` (`test` PG) | **7 passed in 19.96s** (0 failed, 0 skipped) |
+| Full Unified Backend Suite | `pytest backend/tests -v -s` (`test` PG) | **65 passed in 151.34s (0:02:31)** (0 failed, 0 skipped) |
+| Real PostgreSQL Stop/Start & Restart | Included in full suite (`test_persistence_across_real_postgres_stop_and_start`) | **PASSED** (`manage_local_pg.ps1` stop/start verified data + session recovery) |
+| Alembic Schema Drift Check | `alembic -x target=test check` | **PASSED** (`No new upgrade operations detected.` at revision `0005`) |
+| Frontend Typecheck, Tests & Build | `npm run typecheck; npm test; npm run build` | **PASSED** (`tsc -b` 0 errors; Vitest **12 files / 46 tests** in **9.74s**; Vite built in **1.40s**) |
+| Repository Security & Gitleaks | `powershell -ExecutionPolicy Bypass -File scripts/verify_repo_security.ps1` | **PASSED** (`exit 0`, 11 commits + working tree clean) |
+| Static & Dependency Audits | `bandit`, `detect-secrets`, `pip-audit`, `npm audit --json` | Bandit: 0 High/Low, 2 false-positive Medium (`B104` `0.0.0.0` blocklists); `detect-secrets`: 0 in `backend/app/`; `pip-audit`: 40 pkgs, **0 vulns**; `npm audit`: 2 documented breaking-major advisories (`pdfjs-dist`, `katex`) |
+
+## 3. Approval Readiness Checklist
+
+- [x] Working tree verified free of secrets, credentials, PG volumes, or unignored sensitive data; `verify_repo_security.ps1` passed cleanly after all edits.
+- [x] Development PostgreSQL (`dev`, port `5435`) untouched and isolated; all tests executed against `siriusos_test` (`5436`).
+- [x] `phase2-backend` remains isolated from `main`; no automatic commits or pushes executed.
+- [x] Zero unapproved Phase 2.4+ implementation introduced; IndexedDB workspace persistence remains intact.
+
+**SIRIUSOS PHASE 2.3.1 — REST API HARDENING & REPOSITORY SECURITY VERIFIED — AWAITING PRODUCT OWNER APPROVAL**

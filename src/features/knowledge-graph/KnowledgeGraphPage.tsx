@@ -1,4 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { serverMode } from '@/services/workspace';
+import { request } from '@/services/workspaceApi';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -10,10 +13,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { ParticleMorphCanvas } from '@/components/spatial/ParticleMorphCanvas';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Feedback';
 import { Input } from '@/components/ui/Input';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useEffectiveMotion } from '@/hooks/useEffectiveMotion';
 import { resolveTheme } from '@/hooks/useThemeEffect';
@@ -26,12 +31,12 @@ const LazyKnowledgeGraph3D = lazy(() =>
 );
 
 const TYPE_COLORS: Record<string, string> = {
-  note: 'var(--accent-primary)',
-  resource: 'var(--status-info)',
-  project: 'var(--status-success)',
-  task: 'var(--status-warning)',
-  learning_topic: '#C084FC',
-  goal: '#F472B6',
+  note: 'var(--cat-note)',
+  resource: 'var(--cat-resource)',
+  project: 'var(--cat-project)',
+  task: 'var(--cat-task)',
+  learning_topic: 'var(--cat-topic)',
+  goal: 'var(--cat-goal)',
 };
 
 const FILTERABLE_TYPES: Array<{ type: EntityType; label: string }> = [
@@ -69,10 +74,35 @@ export function KnowledgeGraphPage() {
   const resolvedTheme = resolveTheme(prefs?.theme ?? 'dark');
   const canRender3d = interactive3d && !performanceMode && webglSupported && !webglFailed;
 
-  const rawGraph = useMemo(
-    () => (snapshot ? buildKnowledgeGraph(snapshot) : { nodes: [], edges: [] }),
-    [snapshot],
-  );
+  const params = new URLSearchParams({ limit: '250' });
+  for (const type of enabledTypes) params.append('entityTypes', type);
+  if (search.trim()) params.set('search', search.trim());
+  if (localNeighborhoodOnly && selectedKey) {
+    const [type, id] = selectedKey.split(':');
+    params.set('focusEntityType', type);
+    params.set('focusEntityId', id);
+  }
+  const serverGraph = useQuery({
+    queryKey: ['server', 'graph', params.toString()], enabled: serverMode && enabledTypes.size > 0,
+    queryFn: ({signal}) => request<{
+      nodes: Array<{key:string; id:string; entityType:EntityType; title:string; degree:number}>;
+      edges: Array<{id:string|null; sourceKey:string; targetKey:string; label:string}>;
+      truncated:boolean; totalNodes:number;
+    }>('graph?' + params, {signal}),
+  });
+  const rawGraph = useMemo(() => {
+    if (!serverMode) return snapshot ? buildKnowledgeGraph(snapshot) : { nodes: [], edges: [] };
+    const graph = serverGraph.data;
+    const routes: Record<string, string> = {
+      note: '/knowledge/notes/', resource: '/knowledge/vault/', project: '/execution/projects/',
+      task: '/execution/tasks?task=', goal: '/learning/goals?goal=', learning_topic: '/learning?topic=',
+    };
+    return {
+      nodes: (graph?.nodes ?? []).map(n => ({...n, label: n.title, route: routes[n.entityType] + n.id})),
+      edges: (graph?.edges ?? []).map(e => ({id: e.id ?? [e.sourceKey,e.targetKey,e.label].join('/'),
+        source: e.sourceKey, target: e.targetKey, relationLabel:e.label})),
+    };
+  }, [snapshot, serverGraph.data]);
 
   const visibleGraph = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -96,7 +126,7 @@ export function KnowledgeGraphPage() {
       );
     }
 
-    if (q) {
+    if (q && !serverMode) {
       const matched = new Set(
         activeNodes.filter((n) => n.label.toLowerCase().includes(q)).map((n) => n.key),
       );
@@ -221,8 +251,12 @@ export function KnowledgeGraphPage() {
 
   return (
     <div className="space-y-6">
+      {serverGraph.data?.truncated && <p role="status">Showing {serverGraph.data.nodes.length} of {serverGraph.data.totalNodes} nodes. Refine the search to see more.</p>}
+      {serverGraph.isError && <button onClick={() => void serverGraph.refetch()}>Graph unavailable. Retry</button>}
       <PageHeader
+        eyebrow="Knowledge Universe"
         title="Knowledge Graph"
+        subtitle="Explore structural links across Notes, Vault resources, Projects, Tasks, and Learning topics."
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             {/* 2D / 3D Switcher */}
@@ -358,18 +392,31 @@ export function KnowledgeGraphPage() {
       </div>
 
       {rawGraph.edges.length === 0 ? (
-        <MinimalEmptyState
-          title="Create and connect your notes to begin building your knowledge graph."
-          description="Use [[wiki-links]] inside Notes or associate resources, projects, and tasks to visualize your connected knowledge."
-          action={
-            <Button size="sm" variant="primary" onClick={() => navigate('/knowledge/notes')}>
-              Open Notes
-            </Button>
-          }
-        />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-7">
+            <MinimalEmptyState
+              title="Create and connect your notes to begin building your knowledge graph."
+              description="Use [[wiki-links]] inside Notes or associate resources, projects, and tasks to visualize your connected knowledge."
+              action={
+                <Button size="sm" variant="primary" onClick={() => navigate('/knowledge/notes')}>
+                  Open Notes
+                </Button>
+              }
+            />
+          </div>
+          <SpatialSurface level="panel" className="lg:col-span-5 h-[240px] relative overflow-hidden">
+            <ParticleMorphCanvas
+              formation="knowledge_nebula"
+              particleCount={220}
+              interactive
+              opacity={0.78}
+              className="w-full h-full"
+            />
+          </SpatialSurface>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-6 items-start">
-          <div className="rounded-[8px] border border-[var(--border-subtle)] overflow-hidden relative bg-[var(--bg-app)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start">
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border-primary)] overflow-hidden relative bg-[var(--bg-app)] shadow-[var(--shadow-md)]">
             {graphView === '3d' && !canRender3d && (
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                 <span>
@@ -494,71 +541,73 @@ export function KnowledgeGraphPage() {
             )}
           </div>
 
-          <aside className="space-y-4 lg:border-l lg:border-[var(--border-subtle)] lg:pl-5">
-            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              Selected Node
-            </div>
-            {!selectedNode ? (
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Click any node in the graph to inspect its connections or open the underlying record.
-              </p>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <Badge variant="accent">{selectedNode.entityType.replace('_', ' ')}</Badge>
-                  <h2 className="text-sm font-semibold text-[var(--text-primary)] mt-1.5">
-                    {selectedNode.label}
-                  </h2>
-                  <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
-                    {selectedNode.degree} direct connection(s)
-                  </p>
-                </div>
-
-                <Button
-                  size="sm"
-                  variant="primary"
-                  className="w-full"
-                  icon={<ArrowUpRight className="w-3.5 h-3.5" />}
-                  onClick={() => navigate(selectedNode.route)}
-                >
-                  Open Record
-                </Button>
-
-                <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    Connected Items
-                  </div>
-                  <ul className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto text-xs">
-                    {visibleGraph.edges
-                      .filter(
-                        (e) => e.source === selectedNode.key || e.target === selectedNode.key,
-                      )
-                      .map((e) => {
-                        const otherKey = e.source === selectedNode.key ? e.target : e.source;
-                        const other = rawGraph.nodes.find((n) => n.key === otherKey);
-                        if (!other) return null;
-                        return (
-                          <li key={e.id}>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedKey(other.key)}
-                              className="w-full text-left px-1.5 py-2 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                            >
-                              <div className="font-medium text-[var(--text-primary)] truncate">
-                                {other.label}
-                              </div>
-                              <div className="text-[10.5px] text-[var(--text-muted)]">
-                                {e.relationLabel} · {other.entityType.replace('_', ' ')}
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
-                  </ul>
-                </div>
+          <SpatialSurface level="panel" className="p-4 lg:sticky lg:top-4">
+            <aside className="space-y-4">
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Selected Node
               </div>
-            )}
-          </aside>
+              {!selectedNode ? (
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  Click any node in the graph to inspect its connections or open the underlying record.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <div>
+                    <Badge variant="accent">{selectedNode.entityType.replace('_', ' ')}</Badge>
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)] mt-1.5">
+                      {selectedNode.label}
+                    </h2>
+                    <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
+                      {selectedNode.degree} direct connection(s)
+                    </p>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    className="w-full"
+                    icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+                    onClick={() => navigate(selectedNode.route)}
+                  >
+                    Open Record
+                  </Button>
+
+                  <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                      Connected Items
+                    </div>
+                    <ul className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto text-xs">
+                      {visibleGraph.edges
+                        .filter(
+                          (e) => e.source === selectedNode.key || e.target === selectedNode.key,
+                        )
+                        .map((e) => {
+                          const otherKey = e.source === selectedNode.key ? e.target : e.source;
+                          const other = rawGraph.nodes.find((n) => n.key === otherKey);
+                          if (!other) return null;
+                          return (
+                            <li key={e.id}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedKey(other.key)}
+                                className="w-full text-left px-1.5 py-2 rounded-[var(--radius-xs)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                              >
+                                <div className="font-medium text-[var(--text-primary)] truncate">
+                                  {other.label}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--text-muted)]">
+                                  {e.relationLabel} · {other.entityType.replace('_', ' ')}
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </aside>
+          </SpatialSurface>
         </div>
       )}
     </div>

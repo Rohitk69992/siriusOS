@@ -1,3 +1,4 @@
+import type { ServerBackupDiagnosticsResponse } from '@/services/workspaceFields.generated';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -13,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContentSection,
   InlineMetric,
@@ -20,8 +22,12 @@ import {
   SectionDivider,
 } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { useQuery } from '@tanstack/react-query';
+import type { StorageUsage } from '@/types/serverStorage.generated';
+import { request } from '@/services/workspaceApi';
+import { serverMode, workspaceService } from '@/services/workspace';
 import { estimateBrowserStorage, type WorkspaceMetaRecord } from '@/storage/db';
+import { createMigrationArchive } from '@/storage/migrationArchive';
 import { findAmbiguousLegacyCandidates } from '@/storage/demoCleanup';
 import { useUIStore } from '@/stores/useUIStore';
 import type { ParsedBackupArchive, RestoreMode } from '@/types/backup';
@@ -66,11 +72,17 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   // Clear workspace confirmation
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
 
+  // PostgreSQL migration archive export state
+  const [exportFingerprint, setExportFingerprint] = useState('');
+  const [migrationOrigin, setMigrationOrigin] = useState('');
+  const [exportingMigration, setExportingMigration] = useState(false);
+
   useEffect(() => {
-    setTab(defaultTab);
+    setTab(serverMode && defaultTab === 'backup' ? 'overview' : defaultTab);
   }, [defaultTab]);
 
   useEffect(() => {
+    if (serverMode) return;
     void estimateBrowserStorage().then(setBrowserEst);
     void workspaceService.getCleanupStatus().then(setCleanupMeta);
   }, [snapshot]);
@@ -100,7 +112,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   );
 
   const ambiguousCandidates = useMemo(
-    () => (snapshot ? findAmbiguousLegacyCandidates(snapshot) : []),
+    () => (!serverMode && snapshot ? findAmbiguousLegacyCandidates(snapshot) : []),
     [snapshot],
   );
 
@@ -125,6 +137,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
   };
 
   const handleExecuteResourceImport = async () => {
+    if (serverMode && previewRows.some(row => row.error)) {
+      setImportError('Correct the invalid rows before importing. Nothing was sent.');
+      return;
+    }
     const valid = previewRows.filter((r) => !r.error && !r.duplicateOfExistingId);
     if (valid.length === 0) {
       setImportError('No new valid non-duplicate records to import.');
@@ -134,7 +150,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
       valid.map((r) => toResourceCreationPayload(r, null)),
     );
     setImportSummary(
-      `Imported ${res.imported} resource(s). Skipped ${res.skippedDuplicates} duplicate(s).`,
+      `Imported ${res.imported} resource(s). Skipped ${res.skippedDuplicates + previewRows.filter(row => row.duplicateOfExistingId).length} duplicate(s).`,
     );
     setPreviewRows([]);
     setImportText('');
@@ -145,6 +161,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
     setImportError(null);
     setImportSummary(null);
 
+    if (serverMode && (files.length > 100 || Array.from(files).reduce((sum,f) => sum + f.size,0) > 10 * 1024 ** 2)) {
+      setImportError('Select at most 100 files and 10 MiB per import. Nothing was sent.');
+      return;
+    }
     if (importFormat === 'markdown') {
       const drafts = [];
       for (const f of Array.from(files)) {
@@ -160,6 +180,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
       try {
         const raw = JSON.parse(await files[0].text());
         if (Array.isArray(raw.resources)) {
+          if (serverMode && raw.resources.some((r:{url?:string}) => !r?.url)) {
+            setImportError('Every resource needs a URL. Nothing was sent.');
+            return;
+          }
           const validRows = raw.resources
             .filter((r: { url?: string }) => Boolean(r.url))
             .map((r: { title?: string; url: string; description?: string }) =>
@@ -184,7 +208,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           );
         }
       } catch {
-        setImportError('Invalid JSON file.');
+        setImportError('Could not complete import. Check the JSON and verify server records before retrying.');
       }
       return;
     }
@@ -197,6 +221,27 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
     const { blob, filename } = await workspaceService.exportBackupArchive();
     triggerBlobDownload(filename, blob);
     pushToast({ title: `Exported complete ZIP backup (${filename})`, variant: 'success' });
+  };
+
+  const handleMigrationExport = async (compare = false) => {
+    setExportingMigration(true);
+    try {
+      const archive = await createMigrationArchive(migrationOrigin);
+      if (compare) {
+        const current = archive.snapshotId === exportFingerprint;
+        pushToast({
+          title: current ? 'Workspace matches the exported snapshot' : 'Workspace changed. Export a new snapshot.',
+          variant: current ? 'success' : 'error',
+        });
+        return;
+      }
+      setExportFingerprint(archive.snapshotId);
+      triggerBlobDownload('siriusos-migration-' + archive.snapshotId.slice(0, 12) + '.zip', archive.blob);
+    } catch {
+      pushToast({ title: 'Migration export failed. Check the source origin, schema and storage limits.', variant: 'error' });
+    } finally {
+      setExportingMigration(false);
+    }
   };
 
   const handleSelectBackupZip = async (files: FileList | null) => {
@@ -220,18 +265,19 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
         <TabsList>
           <TabsTrigger value="overview">Storage Overview</TabsTrigger>
           <TabsTrigger value="import-export">Import &amp; Export</TabsTrigger>
-          <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>
+          {!serverMode && <TabsTrigger value="backup">Backup &amp; Restore (.zip)</TabsTrigger>}
         </TabsList>
 
+        {serverMode ? <TabsContent value="overview" className="pt-6"><VaultStatus /></TabsContent> : (
         <TabsContent value="overview" className="pt-6 space-y-6">
-          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b border-[var(--border-subtle)] pb-4">
+          <SpatialSurface level="panel" className="p-4 flex flex-wrap items-baseline gap-x-8 gap-y-3">
             <InlineMetric label="Resources" value={snapshot.resources.length} />
             <InlineMetric label="Notes" value={snapshot.notes.length} />
             <InlineMetric label="Tasks" value={snapshot.tasks.length} />
             <InlineMetric label="Projects" value={snapshot.projects.length} />
             <InlineMetric label="Uploaded Files" value={snapshot.attachments.length} />
             <InlineMetric label="App File Bytes" value={formatBytes(totalAttachmentBytes)} />
-          </div>
+          </SpatialSurface>
 
           {cleanupMeta?.lastCleanupRemovedCount !== undefined &&
             cleanupMeta.lastCleanupRemovedCount > 0 && (
@@ -334,9 +380,10 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           </ContentSection>
         </TabsContent>
 
+        )}
         <TabsContent value="import-export" className="pt-6 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <section className="space-y-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SpatialSurface level="workspace" className="p-5 space-y-3.5">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Import Data (Non-Destructive Preview)
               </h2>
@@ -429,9 +476,9 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                   </Button>
                 </div>
               )}
-            </section>
+            </SpatialSurface>
 
-            <section className="space-y-3.5 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
+            <SpatialSurface level="workspace" className="p-5 space-y-3.5">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
                 Portable Metadata Exports
               </h2>
@@ -442,14 +489,14 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
                 size="sm"
                 variant="secondary"
                 icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() =>
+                onClick={async () =>
                   triggerTextDownload(
                     `siriusos-metadata-${new Date().toISOString().slice(0, 10)}.json`,
                     JSON.stringify(
                       {
                         exportedAt: new Date().toISOString(),
                         note: 'Metadata-only JSON export. Binary files are excluded; use .zip backup for full restoration.',
-                        snapshot,
+                        snapshot: serverMode ? await workspaceService.getSnapshot() : snapshot,
                       },
                       null,
                       2,
@@ -460,11 +507,11 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Export Metadata-Only JSON
               </Button>
-            </section>
+            </SpatialSurface>
           </div>
         </TabsContent>
 
-        <TabsContent value="backup" className="pt-6 space-y-6">
+        {!serverMode && (        <TabsContent value="backup" className="pt-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <section className="space-y-3">
               <h2 className="text-sm font-medium text-[var(--text-primary)]">
@@ -481,6 +528,27 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               >
                 Download Full Backup (.zip)
               </Button>
+              <h3 className="text-sm font-medium">Private migration archive</h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Confirm this browser profile contains the intended workspace. Enter its origin ({location.origin}).
+                Save the unencrypted archive outside the repository in private storage.
+              </p>
+              <label className="block text-xs space-y-1">Source origin
+                <input value={migrationOrigin} onChange={e => setMigrationOrigin(e.target.value)}
+                  className="block w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--border-focus)] focus:outline-none" />
+              </label>
+              <Button size="sm" disabled={exportingMigration || migrationOrigin !== location.origin}
+                onClick={() => void handleMigrationExport()}>
+                {exportingMigration ? 'Preparing archive...' : 'Download migration archive'}
+              </Button>
+              {exportFingerprint && (
+                <div className="space-y-2 text-xs">
+                  <p>Snapshot SHA-256</p>
+                  <code className="block break-all select-all">{exportFingerprint}</code>
+                  <Button size="sm" disabled={exportingMigration || migrationOrigin !== location.origin}
+                    onClick={() => void handleMigrationExport(true)}>Check for workspace changes</Button>
+                </div>
+              )}
             </section>
 
             <section className="space-y-3 lg:border-l lg:border-[var(--border-subtle)] lg:pl-6">
@@ -539,7 +607,7 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
               )}
             </section>
           </div>
-        </TabsContent>
+        </TabsContent>)}
       </Tabs>
 
       <ConfirmDialog
@@ -599,6 +667,58 @@ export function StorageAndDataPage({ defaultTab = 'overview' }: { defaultTab?: s
           Phase 1 Backup Manifest v1 records UUIDs and schemaVersion to support future PostgreSQL migration.
         </span>
       </div>
+    </div>
+  );
+}
+
+function VaultStatus() {
+  const status = useQuery({
+    queryKey: ['server', 'vault'],
+    queryFn: ({ signal }) => Promise.all([
+      request<StorageUsage>('attachments/storage', { signal }),
+      request<ServerBackupDiagnosticsResponse>('backup/status', { signal }),
+    ]),
+  });
+  if (status.isError) return <button onClick={() => void status.refetch()}>Storage status unavailable. Retry</button>;
+  if (!status.data) return <p>Checking private storage…</p>;
+  const [vault, backup] = status.data;
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <SpatialSurface level="workspace" className="p-5 space-y-2.5">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Private File Vault</h2>
+        <p className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+          {vault.logicalAttachments} attachments · {formatBytes(vault.physicalBytes)} on disk
+        </p>
+        <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+          {vault.missingObjects} missing · {vault.corruptedObjects} corrupted
+        </p>
+      </SpatialSurface>
+
+      <SpatialSurface level="workspace" className="p-5 space-y-2.5">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Encrypted backups</h2>
+        <p className="text-xs font-medium text-[var(--text-primary)]">
+          {backup.configured ? backup.lastStatus : 'Backup destination not configured'}
+        </p>
+        <p className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+          {backup.verifiedRecoveryPoints} verified · {backup.restoreVerifiedPoints} restore-tested
+        </p>
+        <p className="text-xs text-[var(--text-muted)]">
+          Secondary destination {backup.secondaryDestinationAvailable ? 'available' : 'unavailable'}
+        </p>
+        {backup.configured && (
+          <div className="space-y-1 pt-1 text-xs text-[var(--text-secondary)]">
+            <p className="font-mono">Last attempt {backup.lastAttemptAt ?? 'unknown'} · Last success {backup.lastSuccessAt ?? 'unknown'}</p>
+            <p>Latest verification {backup.lastBackupVerified == null ? 'unknown' : backup.lastBackupVerified ? 'passed' : 'unverified'}</p>
+            {backup.recoveryPointAgeSeconds != null && (
+              <p className="font-mono tabular-nums">Recovery point age {Math.floor(backup.recoveryPointAgeSeconds / 60)} min</p>
+            )}
+            <p className="font-mono">
+              {backup.missedScheduleDetected ? 'Missed schedule detected' : 'No missed schedule reported'} · {backup.consecutiveFailures} consecutive failures
+            </p>
+          </div>
+        )}
+        <p className="text-[11px] text-[var(--text-muted)] pt-1">Use the administrative tools for backup and recovery.</p>
+      </SpatialSurface>
     </div>
   );
 }

@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<title>SiriusOS | Migration sign-out</title>
+<style>body{background:#101928;color:#f1f5fc;font:18px/1.55 system-ui;max-width:38rem;margin:12vh auto;padding:1rem}button{font:inherit;padding:.55rem 1rem;border-radius:.5rem;cursor:pointer}output{display:block;margin-top:1rem}</style>
+<h1>Migration sign-out</h1>
+<p>This signs out every SiriusOS session. Your frozen workspace stays closed.</p>
+<button disabled>Sign out all sessions</button><output role="status"></output>
+<script type="module">
+import {logoutAllOwnerSessions,getAuthStatus} from '/src/services/auth/authApi.ts';
+const button=document.querySelector('button'), status=document.querySelector('output');
+if(location.origin==='http://localhost:5173' && window===window.top){
+ button.disabled=false;
+ button.onclick=async event=>{
+  if(!event.isTrusted)return;
+  button.disabled=true;
+  try {
+    const response=await logoutAllOwnerSessions(null);
+    if(response.authenticated || (await getAuthStatus()).authenticated) throw Error();
+    status.textContent='Signed out. Close all SiriusOS tabs now.';
+  } catch {status.textContent='Sign-out unconfirmed. Stop here and report this message.'}
+ };
+}
+</script></html>

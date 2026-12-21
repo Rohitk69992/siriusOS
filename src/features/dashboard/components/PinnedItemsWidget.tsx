@@ -14,7 +14,7 @@ import {
   Target,
 } from 'lucide-react';
 import { useUpdatePreferences, useWorkspaceMutation } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { MOTION_SPRINGS } from '@/styles/motion';
 import type { EntityType, WorkspaceSnapshot } from '@/types/domain';
 import type { WorkspacePreferences } from '@/types/settings';

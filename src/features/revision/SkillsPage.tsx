@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { MinimalEmptyState, PageHeader, SectionDivider } from '@/components/ui/WorkspacePrimitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
+import { MinimalEmptyState, PageHeader } from '@/components/ui/WorkspacePrimitives';
 import { useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { COMPETENCY_LABELS, calculateTrackProgress } from '@/utils/progress';
 
@@ -21,37 +22,38 @@ export function SkillsPage() {
       />
 
       {tracks.length === 0 ? (
-        <MinimalEmptyState
-          title="No skill tracks created."
-          description="Add learning tracks and topics inside Learning OS to track competency progression here."
-          action={
-            <Link
-              to="/learning"
-              className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
-            >
-              Create learning track →
-            </Link>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="No skill tracks created."
+            description="Add learning tracks and topics inside Learning OS to track competency progression here."
+            action={
+              <Link
+                to="/learning"
+                className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+              >
+                Create learning track →
+              </Link>
+            }
+          />
+        </SpatialSurface>
       ) : (
-        <div className="space-y-6">
-          {tracks.map((tr, idx) => {
+        <div className="space-y-5">
+          {tracks.map((tr) => {
             const summary = calculateTrackProgress(tr);
             const topics = tr.modules.flatMap((m) => m.topics);
             return (
-              <section key={tr.id} className="space-y-3">
-                {idx > 0 && <SectionDivider />}
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
+              <SpatialSurface key={tr.id} level="workspace" className="p-5 space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
                   <div>
-                    <h2 className="text-[15.5px] font-medium text-[var(--text-primary)]">
+                    <h2 className="text-[16px] font-semibold text-[var(--text-primary)] tracking-tight">
                       {tr.name}
                     </h2>
-                    <p className="text-xs text-[var(--text-muted)]">
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
                       Avg Level {summary.averageCompetency} / 5 ·{' '}
                       {summary.masteredTopics} of {summary.totalTopics} topics at Level 4+
                     </p>
                   </div>
-                  <span className="font-mono text-xs text-[var(--accent-primary)]">
+                  <span className="font-mono text-xs font-medium tabular-nums text-[var(--accent-starlight)]">
                     {summary.completionPct}% complete
                   </span>
                 </div>
@@ -74,10 +76,10 @@ export function SkillsPage() {
                         {[1, 2, 3, 4, 5].map((bar) => (
                           <span
                             key={bar}
-                            className={`h-2 w-3 rounded-[2px] ${
+                            className={`h-2 w-3.5 rounded-[2px] transition-colors ${
                               bar <= tp.competencyLevel
-                                ? 'bg-[var(--accent-primary)]'
-                                : 'bg-[var(--border-subtle)]'
+                                ? 'bg-gradient-to-t from-[var(--accent-primary)] to-[var(--accent-starlight)]'
+                                : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)]'
                             }`}
                           />
                         ))}
@@ -85,7 +87,7 @@ export function SkillsPage() {
                     </div>
                   ))}
                 </div>
-              </section>
+              </SpatialSurface>
             );
           })}
         </div>

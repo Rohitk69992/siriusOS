@@ -1,0 +1,46 @@
+# Portable PostgreSQL 18 configuration for container environments.
+# All credentials must come from environment variables or an untracked `.env` file.
+# Note: Never use `docker compose down -v` on the development volume once holding real data.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: siriusos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SIRIUSOS_DB_NAME:-siriusos}
+      POSTGRES_USER: ${SIRIUSOS_DB_MIGRATION_USER:-siriusos_migrator}
+      POSTGRES_PASSWORD: ${SIRIUSOS_DB_MIGRATION_PASSWORD:?Set SIRIUSOS_DB_MIGRATION_PASSWORD in env}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --encoding=UTF8"
+    ports:
+      - "127.0.0.1:${SIRIUSOS_DB_PORT:-5435}:5432"
+    volumes:
+      - siriusos_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-test:
+    profiles: ["test"]
+    image: postgres:18-alpine
+    container_name: siriusos-postgres-test
+    environment:
+      POSTGRES_DB: ${SIRIUSOS_TEST_DB_NAME:-siriusos_test}
+      POSTGRES_USER: ${SIRIUSOS_TEST_DB_MIGRATION_USER:-siriusos_migrator}
+      POSTGRES_PASSWORD: ${SIRIUSOS_TEST_DB_MIGRATION_PASSWORD:?Set SIRIUSOS_TEST_DB_MIGRATION_PASSWORD in env}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --encoding=UTF8"
+    ports:
+      - "127.0.0.1:${SIRIUSOS_TEST_DB_PORT:-5436}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  siriusos_pgdata:
+    name: siriusos_pgdata

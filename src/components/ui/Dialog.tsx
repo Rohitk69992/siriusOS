@@ -31,32 +31,32 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="sirius-overlay-animate fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
+        <DialogPrimitive.Overlay
+          className="sirius-overlay-animate fixed inset-0 z-[55] bg-[var(--bg-scrim)]"
+          style={{ backdropFilter: 'blur(4px)' }}
+        />
         <DialogPrimitive.Content
-          className={`sirius-dialog-animate fixed left-1/2 top-1/2 z-50 w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-[var(--border-primary)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-md)] focus:outline-none max-h-[88vh] flex flex-col ${WIDTH_CLASS[maxWidth]}`}
+          className={`sirius-dialog-animate celestial-surface-modal fixed left-1/2 top-1/2 z-[56] w-[94vw] ${WIDTH_CLASS[maxWidth]} max-h-[88vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-lg)] p-5 focus:outline-none`}
         >
-          <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-subtle)] shrink-0">
-            <div>
-              <DialogPrimitive.Title className="text-[15.5px] font-semibold text-[var(--text-primary)]">
+          <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-3.5 mb-4">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
                 {title}
               </DialogPrimitive.Title>
               {description && (
-                <DialogPrimitive.Description className="text-xs text-[var(--text-secondary)] mt-0.5">
+                <DialogPrimitive.Description className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                   {description}
                 </DialogPrimitive.Description>
               )}
             </div>
-            <DialogPrimitive.Close asChild>
-              <button
-                type="button"
-                aria-label="Close dialog"
-                className="rounded-[6px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <DialogPrimitive.Close
+              aria-label="Close dialog"
+              className="rounded-[var(--radius-xs)] p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="overflow-y-auto pt-3 flex-1 min-h-0">{children}</div>
+          {children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -86,7 +86,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={title} maxWidth="sm">
-      <p className="text-[13.5px] text-[var(--text-secondary)] mb-4">{description}</p>
+      <p className="text-sm text-[var(--text-secondary)] leading-relaxed mb-5">{description}</p>
       <div className="flex items-center justify-end gap-2">
         <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={loading}>
           Cancel

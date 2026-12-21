@@ -4,6 +4,7 @@ import { Calendar as CalendarIcon } from 'lucide-react';
 import type { WorkspaceSnapshot } from '@/types/domain';
 import type { WorkspacePreferences } from '@/types/settings';
 import { addDaysToDateKey, compareDateKeys, formatDateKey } from '@/utils/dates';
+import { useRevisionCalendar, revisionItem } from '../utils/useRevisionCalendar';
 import { buildWorkspaceSchedule } from '../utils/scheduleItems';
 
 export interface UpcomingAgendaProps {
@@ -16,9 +17,11 @@ export function UpcomingAgenda({ snapshot, prefs, todayKey }: UpcomingAgendaProp
   const df = prefs?.dateFormat ?? 'DD MMM YYYY';
   const horizonKey = addDaysToDateKey(todayKey, 21);
 
+  const revisions = useRevisionCalendar(todayKey,todayKey);
   const upcomingItems = useMemo(() => {
     const { all } = buildWorkspaceSchedule(snapshot);
-    return all
+    return [...all,...(revisions.data?.upcoming ?? []).map(revisionItem)]
+      .sort((a,b) => compareDateKeys(a.date,b.date))
       .filter((item) => {
         if (item.source === 'revision') {
           return compareDateKeys(item.date, horizonKey) <= 0;
@@ -29,10 +32,11 @@ export function UpcomingAgenda({ snapshot, prefs, todayKey }: UpcomingAgendaProp
         );
       })
       .slice(0, 5);
-  }, [snapshot, todayKey, horizonKey]);
+  }, [snapshot, todayKey, horizonKey, revisions.data]);
 
   return (
     <div className="space-y-2">
+      {revisions.isError && <button onClick={() => void revisions.refetch()}>Retry upcoming revisions</button>}
       {upcomingItems.length === 0 ? (
         <div className="space-y-1.5">
           <p className="text-[12px] text-[var(--text-muted)]">No upcoming events or deadlines.</p>

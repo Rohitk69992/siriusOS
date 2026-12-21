@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { FileUp, Inbox, Link2, StickyNote, CheckSquare } from 'lucide-react';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { useUIStore } from '@/stores/useUIStore';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { detectPlatformAndType, extractUrlsFromText, validateSafeUrl } from '@/utils/url';
+import { ACCEPTED_FILE_INPUT_ATTR, validateUploadFile } from '@/utils/filePolicy';
 import { getTodayDateKey } from '@/utils/dates';
 
 type CaptureMode = 'inbox' | 'resource' | 'task' | 'note';
@@ -179,9 +180,14 @@ export function QuickCaptureModal() {
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    setError(null);
     setIsSubmitting(true);
     try {
       for (const file of Array.from(files)) {
+        const policy = validateUploadFile(file);
+        if (!policy.valid) {
+          throw new Error(policy.reason);
+        }
         const res = await uploadFile.mutateAsync(file);
         await createInbox.mutateAsync({
           kind: 'file_ref',
@@ -298,6 +304,7 @@ export function QuickCaptureModal() {
             <input
               type="file"
               multiple
+              accept={ACCEPTED_FILE_INPUT_ATTR}
               className="sr-only"
               onChange={(e) => void handleFilesSelected(e.target.files)}
             />

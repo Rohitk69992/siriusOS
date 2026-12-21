@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Tag as TagIcon, X } from 'lucide-react';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useWorkspaceMutation, useWorkspaceSnapshot } from '@/hooks/useWorkspaceData';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -60,7 +60,7 @@ export function TagSelector({
               key={tag.id}
               type="button"
               onClick={() => onChange([...selectedTagIds, tag.id])}
-              className="rounded-[5px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
             >
               + {tag.name}
             </button>
@@ -81,7 +81,7 @@ export function TagSelector({
           }}
           placeholder="Add or create tag..."
           aria-label="New tag name"
-          className="h-7.5 flex-1 rounded-[5px] border border-[var(--border-primary)] bg-[var(--bg-app)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+          className="h-8 flex-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-focus)] focus:outline-none transition-colors"
         />
         <Button
           size="xs"

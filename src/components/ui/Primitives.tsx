@@ -25,10 +25,16 @@ export function Tabs({
   );
 }
 
-export function TabsList({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function TabsList({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <TabsPrimitive.List
-      className={`inline-flex items-center gap-1 rounded-[7px] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-0.5 overflow-x-auto max-w-full ${className}`}
+      className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-primary)] bg-[var(--bg-subtle)] p-1 overflow-x-auto max-w-full ${className}`}
     >
       {children}
     </TabsPrimitive.List>
@@ -45,7 +51,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       value={value}
-      className="px-2.5 py-1 text-[12.5px] font-medium rounded-[5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] data-[state=active]:bg-[var(--bg-elevated)] data-[state=active]:text-[var(--text-primary)] transition-colors duration-150 whitespace-nowrap cursor-pointer"
+      className="px-3 py-1 text-[12.5px] font-medium rounded-[var(--radius-xs)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] data-[state=active]:bg-[var(--bg-elevated)] data-[state=active]:text-[var(--text-primary)] data-[state=active]:shadow-[var(--shadow-sm)] transition-all duration-150 whitespace-nowrap cursor-pointer"
     >
       {children}
     </TabsPrimitive.Trigger>
@@ -88,12 +94,19 @@ export function Switch({
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
-        className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-[var(--border-primary)] bg-[var(--bg-elevated)] transition-colors data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-transparent disabled:opacity-50"
+        aria-label={label}
+        className="relative h-5 w-9 rounded-full border border-[var(--border-primary)] bg-[var(--bg-subtle)] data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-[var(--accent-border)] transition-colors cursor-pointer disabled:opacity-50"
       >
-        <SwitchPrimitive.Thumb className="block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-[var(--text-primary)] data-[state=checked]:bg-[var(--text-on-accent)] transition-transform data-[state=checked]:translate-x-4.5" />
+        <SwitchPrimitive.Thumb asChild>
+          <motion.span
+            layout
+            transition={MOTION_SPRINGS.crisp}
+            className="block h-3.5 w-3.5 rounded-full bg-white shadow-sm translate-x-0.5 data-[state=checked]:translate-x-[18px]"
+          />
+        </SwitchPrimitive.Thumb>
       </SwitchPrimitive.Root>
       {label && (
-        <label htmlFor={id} className="text-[13px] text-[var(--text-primary)] cursor-pointer select-none">
+        <label htmlFor={id} className="text-[13px] text-[var(--text-primary)] cursor-pointer">
           {label}
         </label>
       )}
@@ -118,24 +131,17 @@ export function Checkbox({
     <div className="inline-flex items-center gap-2">
       <CheckboxPrimitive.Root
         id={id}
-        aria-label={ariaLabel ?? label}
         checked={checked}
-        onCheckedChange={(val) => onCheckedChange(val === true)}
-        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-app)] data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-[var(--accent-primary)] text-[var(--text-on-accent)] cursor-pointer transition-[background-color,border-color,transform] duration-[var(--motion-duration-micro)] active:scale-90"
+        onCheckedChange={(v) => onCheckedChange(Boolean(v))}
+        aria-label={ariaLabel ?? label}
+        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-primary)] bg-[var(--bg-surface)] data-[state=checked]:bg-[var(--accent-primary)] data-[state=checked]:border-[var(--accent-border)] transition-colors cursor-pointer"
       >
-        <CheckboxPrimitive.Indicator asChild>
-          <motion.span
-            initial={{ scale: 0.6, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={MOTION_SPRINGS.checkmark}
-            className="flex items-center justify-center"
-          >
-            <Check className="w-3 h-3 stroke-[2.5]" />
-          </motion.span>
+        <CheckboxPrimitive.Indicator>
+          <Check className="h-3 w-3 text-white stroke-[2.5]" />
         </CheckboxPrimitive.Indicator>
       </CheckboxPrimitive.Root>
       {label && (
-        <label htmlFor={id} className="text-[13px] text-[var(--text-primary)] cursor-pointer select-none">
+        <label htmlFor={id} className="text-sm text-[var(--text-primary)] cursor-pointer">
           {label}
         </label>
       )}
@@ -151,13 +157,13 @@ export function Tooltip({
   children: ReactNode;
 }) {
   return (
-    <TooltipPrimitive.Provider delayDuration={300}>
+    <TooltipPrimitive.Provider delayDuration={250}>
       <TooltipPrimitive.Root>
         <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
-            sideOffset={5}
-            className="sirius-popover-animate z-50 rounded-[6px] border border-[var(--border-primary)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+            sideOffset={6}
+            className="sirius-popover-animate celestial-surface-floating z-[60] rounded-[var(--radius-xs)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
           >
             {content}
           </TooltipPrimitive.Content>

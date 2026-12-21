@@ -1,10 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { Skeleton } from '@/components/ui/Feedback';
 import { MinimalEmptyState } from '@/components/ui/WorkspacePrimitives';
 import { LoginPage } from '@/features/auth/LoginPage';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { subscribeAuthBroadcast, useAuthStore } from '@/stores/useAuthStore';
 import { ErrorBoundary } from './ErrorBoundary';
 
 const HomePage = lazy(() =>
@@ -101,16 +101,39 @@ const TrashPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="space-y-4">
-      <Skeleton className="h-10 w-64" />
-      <Skeleton className="h-64 w-full" />
+    <div className="space-y-4 p-2">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-9 w-56 rounded-[var(--radius-md)]" />
+        <Skeleton className="h-7 w-24 rounded-full" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Skeleton className="h-44 md:col-span-2 rounded-[var(--radius-md)]" />
+        <Skeleton className="h-44 rounded-[var(--radius-md)]" />
+      </div>
+    </div>
+  );
+}
+
+function AuthGateLoading() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center celestial-atmosphere text-[var(--text-primary)] px-6">
+      <div className="celestial-surface-panel rounded-[var(--radius-lg)] px-6 py-5 flex flex-col items-center gap-3 text-center">
+        <Skeleton className="h-10 w-10 rounded-[var(--radius-md)]" />
+        <p className="text-xs font-medium text-[var(--text-secondary)]">
+          Verifying SiriusOS workspace authority…
+        </p>
+      </div>
     </div>
   );
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const unlocked = useAuthStore((s) => s.unlocked);
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
   const location = useLocation();
+  if (!statusLoaded) {
+    return <AuthGateLoading />;
+  }
   if (!unlocked) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
@@ -119,6 +142,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function PublicOnlyLogin() {
   const unlocked = useAuthStore((s) => s.unlocked);
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
+  if (!statusLoaded) {
+    return <AuthGateLoading />;
+  }
   if (unlocked) {
     return <Navigate to="/" replace />;
   }
@@ -141,6 +168,58 @@ function NotFoundPage() {
 }
 
 export function AppRoutes() {
+  const statusLoaded = useAuthStore((s) => s.statusLoaded);
+  const unlocked = useAuthStore((s) => s.unlocked);
+  const sessionExpiresAt = useAuthStore((s) => s.sessionExpiresAt);
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
+  const handleSessionExpired = useAuthStore((s) => s.handleSessionExpired);
+  const applyExternalLock = useAuthStore((s) => s.applyExternalLock);
+
+  useEffect(() => {
+    if (!statusLoaded) {
+      void initializeAuth();
+    }
+  }, [statusLoaded, initializeAuth]);
+
+  useEffect(() => {
+    return subscribeAuthBroadcast((ev) => {
+      if (ev.type === 'locked') {
+        applyExternalLock(ev.reason, ev.message);
+      } else if (ev.type === 'unlocked') {
+        const state = useAuthStore.getState();
+        if (!state.unlocked && !state.logoutRevocationPending) {
+          void initializeAuth(true);
+        }
+      }
+    });
+  }, [applyExternalLock, initializeAuth]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void initializeAuth(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [unlocked, initializeAuth]);
+
+  useEffect(() => {
+    if (!unlocked || !sessionExpiresAt) return;
+    const expiresMs = Date.parse(sessionExpiresAt);
+    if (!Number.isFinite(expiresMs)) return;
+    const remainingMs = expiresMs - Date.now();
+    if (remainingMs <= 0) {
+      handleSessionExpired('Your authentication session expired. Unlock SiriusOS again.');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void initializeAuth(true);
+    }, Math.min(remainingMs + 250, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [unlocked, sessionExpiresAt, handleSessionExpired, initializeAuth]);
+
   return (
     <ErrorBoundary>
       <Suspense fallback={<RouteLoadingFallback />}>
@@ -163,8 +242,7 @@ export function AppRoutes() {
 
             <Route path="knowledge/vault" element={<KnowledgeVaultPage />} />
             <Route path="knowledge/vault/:resourceId" element={<ResourceDetailPage />} />
-            <Route path="knowledge/notes" element={<NotesPage />} />
-            <Route path="knowledge/notes/:noteId" element={<NotesPage />} />
+            <Route path="knowledge/notes/:noteId?" element={<NotesPage />} />
             <Route path="knowledge/library" element={<DigitalLibraryPage />} />
             <Route path="knowledge/graph" element={<KnowledgeGraphPage />} />
             <Route path="knowledge/databases" element={<DatabasesPage />} />

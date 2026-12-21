@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, NativeSelect } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContextualActions,
   MinimalEmptyState,
@@ -22,7 +23,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Priority, Task, TaskStatus } from '@/types/domain';
 import type { TaskFilters } from '@/types/settings';
@@ -204,26 +205,26 @@ export function TasksPage() {
         }
       />
 
-      {/* Flat View Switcher Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)] pb-2">
+      {/* Spatial View Switcher */}
+      <SpatialSurface level="panel" className="p-2 flex flex-wrap gap-1.5">
         {TASK_VIEWS.map((v) => (
           <button
             key={v.id}
             type="button"
             onClick={() => setFilters({ view: v.id })}
-            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
               filters.view === v.id
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
             {v.label}
           </button>
         ))}
-      </div>
+      </SpatialSurface>
 
-      {/* Integrated Quick Create & Flat Filter Bar */}
-      <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3">
+      {/* Integrated Quick Create & Filter Console */}
+      <SpatialSurface level="panel" className="p-3.5 space-y-3">
         <form onSubmit={handleQuickCreate} className="flex items-center gap-2">
           <input
             type="text"
@@ -231,7 +232,7 @@ export function TasksPage() {
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder="+ Quick create task (press Enter)…"
             aria-label="Quick create task title"
-            className="h-9 flex-1 rounded-[6px] border border-[var(--border-subtle)] bg-transparent px-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            className="h-9 flex-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-focus)] focus:outline-none transition-colors"
           />
           <Button type="submit" size="sm" variant="secondary" disabled={!quickTitle.trim()}>
             Add Task
@@ -249,6 +250,7 @@ export function TasksPage() {
           </div>
           <NativeSelect
             aria-label="Filter tasks by priority"
+            className="w-auto min-w-[140px]"
             value={filters.priority}
             onChange={(e) => setFilters({ priority: e.target.value as typeof filters.priority })}
           >
@@ -260,6 +262,7 @@ export function TasksPage() {
           </NativeSelect>
           <NativeSelect
             aria-label="Filter tasks by project"
+            className="w-auto min-w-[148px]"
             value={filters.projectId}
             onChange={(e) => setFilters({ projectId: e.target.value })}
           >
@@ -272,6 +275,7 @@ export function TasksPage() {
           </NativeSelect>
           <NativeSelect
             aria-label="Sort tasks"
+            className="w-auto min-w-[152px]"
             value={`${filters.sortBy}:${filters.sortDir}`}
             onChange={(e) => {
               const [sortBy, sortDir] = e.target.value.split(':') as [
@@ -289,8 +293,8 @@ export function TasksPage() {
         </div>
 
         {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
-            <span className="font-medium text-[var(--text-primary)]">
+          <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[var(--border-subtle)] text-xs">
+            <span className="font-medium text-[var(--text-primary)] tabular-nums">
               {selectedIds.length} selected:
             </span>
             <Button size="xs" variant="secondary" onClick={() => void handleBulkAction('done')}>
@@ -304,7 +308,7 @@ export function TasksPage() {
             </Button>
           </div>
         )}
-      </div>
+      </SpatialSurface>
 
       {/* Main Content */}
       {filters.view === 'kanban' ? (
@@ -319,29 +323,32 @@ export function TasksPage() {
           }}
         />
       ) : filteredTasks.length === 0 ? (
-        <MinimalEmptyState
-          title={
-            snapshot.tasks.filter((t) => !t.deletedAt).length === 0
-              ? 'No tasks created yet.'
-              : 'No tasks in this view'
-          }
-          description="Create a task above or open the task editor to set priorities, dates, and projects."
-          action={
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setEditingTask(null);
-                setModalOpen(true);
-              }}
-            >
-              Create task
-            </Button>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title={
+              snapshot.tasks.filter((t) => !t.deletedAt).length === 0
+                ? 'No tasks created yet.'
+                : 'No tasks in this view'
+            }
+            description="Create a task above or open the task editor to set priorities, dates, and projects."
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setEditingTask(null);
+                  setModalOpen(true);
+                }}
+              >
+                Create task
+              </Button>
+            }
+          />
+        </SpatialSurface>
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
+        <SpatialSurface level="workspace">
+          <ul className="divide-y divide-[var(--border-subtle)]">
           {filteredTasks.map((task) => {
             const proj = task.projectId ? projectMap.get(task.projectId) : undefined;
             const isSelected = selectedIds.includes(task.id);
@@ -350,7 +357,7 @@ export function TasksPage() {
             return (
               <li
                 key={task.id}
-                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2 py-2.5 -mx-2 rounded-[6px] hover:bg-[var(--bg-hover)] transition-colors"
+                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                   <Checkbox
@@ -490,7 +497,8 @@ export function TasksPage() {
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </SpatialSurface>
       )}
 
       <TaskModal open={modalOpen} onOpenChange={setModalOpen} editing={editingTask} />

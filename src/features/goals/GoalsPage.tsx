@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, NativeSelect, Textarea } from '@/components/ui/Input';
 import { Checkbox } from '@/components/ui/Primitives';
+import { SpatialSurface } from '@/components/ui/SpatialSurface';
 import {
   ContextualActions,
   MinimalEmptyState,
@@ -15,7 +16,7 @@ import {
   useWorkspacePreferences,
   useWorkspaceSnapshot,
 } from '@/hooks/useWorkspaceData';
-import { workspaceService } from '@/services/mock/mockWorkspaceService';
+import { workspaceService } from '@/services/workspace';
 import { useUIStore } from '@/stores/useUIStore';
 import type { Goal, GoalHorizon, GoalStatus } from '@/types/domain';
 import { formatDateKey } from '@/utils/dates';
@@ -107,70 +108,73 @@ export function GoalsPage() {
         }
       />
 
-      <div className="flex gap-1 border-b border-[var(--border-subtle)] pb-2">
+      <SpatialSurface level="panel" className="p-2 flex flex-wrap gap-1.5 w-fit">
         {(['list', 'milestones', 'roadmap'] as const).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setViewMode(m)}
-            className={`rounded-[6px] px-2.5 py-1 text-xs font-medium capitalize cursor-pointer transition-colors ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium capitalize cursor-pointer transition-all ${
               viewMode === m
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] border border-[var(--border-focus)]/40'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
             {m}
           </button>
         ))}
-      </div>
+      </SpatialSurface>
 
       {goals.length === 0 ? (
-        <MinimalEmptyState
-          title="No goals created yet."
-          description="Set long-term, yearly, quarterly, monthly, or weekly goals linked to your projects and tasks."
-          action={
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => setModalOpen(true)}
-            >
-              Create goal
-            </Button>
-          }
-        />
+        <SpatialSurface level="workspace" className="p-6">
+          <MinimalEmptyState
+            title="No goals created yet."
+            description="Set long-term, yearly, quarterly, monthly, or weekly goals linked to your projects and tasks."
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => setModalOpen(true)}
+              >
+                Create goal
+              </Button>
+            }
+          />
+        </SpatialSurface>
       ) : viewMode === 'roadmap' ? (
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-6 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 pt-1">
           {(['long_term', 'yearly', 'quarterly', 'monthly', 'weekly'] as GoalHorizon[]).map(
             (h) => {
               const bucket = goals.filter((g) => g.horizon === h);
               return (
-                <div key={h} className="space-y-2.5 md:border-r md:last:border-r-0 md:border-[var(--border-subtle)] md:pr-4">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    {HORIZON_LABEL[h]} ({bucket.length})
+                <SpatialSurface key={h} level="panel" className="p-4 space-y-3">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                    <span>{HORIZON_LABEL[h]}</span>
+                    <span className="font-mono tabular-nums">{bucket.length}</span>
                   </div>
                   <div className="divide-y divide-[var(--border-subtle)]">
                     {bucket.map((g) => {
                       const prog = calculateGoalProgress(g, snapshot.tasks, snapshot.projects);
                       return (
-                        <div key={g.id} className="py-2 text-xs space-y-1">
+                        <div key={g.id} className="py-2.5 text-xs space-y-1">
                           <div className="font-medium text-[var(--text-primary)]">{g.title}</div>
-                          <div className="font-mono text-[11px] text-[var(--accent-primary)]">
+                          <div className="font-mono text-[11px] tabular-nums text-[var(--accent-starlight)]">
                             {prog.percentage}% · {g.status.replace('_', ' ')}
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                </SpatialSurface>
               );
             },
           )}
         </div>
       ) : viewMode === 'milestones' ? (
-        <div className="divide-y divide-[var(--border-subtle)]">
+        <div className="space-y-3">
           {goals.map((g) => (
-            <div key={g.id} className="py-4 space-y-2.5">
+            <SpatialSurface key={g.id} level="workspace" className="p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-medium text-[var(--text-primary)]">{g.title}</h2>
                 <Badge variant="accent">{HORIZON_LABEL[g.horizon]}</Badge>
@@ -199,16 +203,16 @@ export function GoalsPage() {
                   ))}
                 </ul>
               )}
-            </div>
+            </SpatialSurface>
           ))}
         </div>
       ) : (
-        <div className="divide-y divide-[var(--border-subtle)]">
+        <div className="space-y-3">
           {goals.map((g) => {
             const prog = calculateGoalProgress(g, snapshot.tasks, snapshot.projects);
             const parent = g.parentGoalId ? goals.find((p) => p.id === g.parentGoalId) : undefined;
             return (
-              <div key={g.id} className="group py-4 space-y-2.5">
+              <SpatialSurface key={g.id} level="workspace" className="p-4 group space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -265,21 +269,21 @@ export function GoalsPage() {
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[var(--text-muted)]">{prog.explanation}</span>
-                    <span className="font-mono font-medium text-[var(--text-primary)]">
+                    <span className="font-mono font-medium tabular-nums text-[var(--text-primary)]">
                       {prog.percentage}%
                     </span>
                   </div>
-                  <div className="h-[3px] rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
                     <div
-                      className="h-full bg-[var(--accent-primary)] transition-all"
+                      className="h-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-cyan)] transition-all"
                       style={{ width: `${prog.percentage}%` }}
                     />
                   </div>
                 </div>
-              </div>
+              </SpatialSurface>
             );
           })}
         </div>
