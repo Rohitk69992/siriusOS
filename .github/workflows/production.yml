@@ -42,7 +42,11 @@ jobs:
           python scripts/generate_workspace_fields.py --check
       - run: |
           npm audit --audit-level=high
-          pipx run pip-audit -r infrastructure/production/requirements.lock --no-deps --disable-pip
+          # Temporary exception: CVE-2026-137940 (Pillow ImageMath INT32_MIN/-1) has no released
+          # Pillow fix on PyPI yet (latest is 13.0.0 as of 2026-12-23; fix targeted for 13.1.0).
+          # ImageMath is unused and storage.py restricts Image.open to JPEG/PNG only.
+          # Remove --ignore-vuln CVE-2026-137940 once pillow>=13.1.0 is published and locked.
+          pipx run pip-audit -r infrastructure/production/requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - run: |
           cd infrastructure/production
           docker compose --profile maintenance config -q
