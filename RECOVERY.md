@@ -1,115 +1,101 @@
-# siriusOS recovery
+# SiriusOS — Complete Recovery & Archival Guide
 
-SiriusOS links notes, reading lists, tasks and files. The Vite client includes browser storage and server integration. FastAPI handles owner authentication, session and CSRF checks, PostgreSQL persistence and protected file storage.
+**Archival date:** 2026-12-23
+**Repository URL:** https://github.com/Rohitk69992/siriusOS
+**Recommended / Latest development branch:** `phase4-production-deployment` (source commit `d1b84cada5b538cf29bcaf7db6dd3d4371dac9e5`, `PRODUCTION ENGINEERING VERIFIED`)
+**Other preserved branches & tags:**
+- `main`: `d598952f3ef96109c63b29d426fb3045b22dfc6d` (docs at `cb239077d109bf9d0ff5bd6806ac4c9996b11869`)
+- `phase3-ui-redesign`: `d14bae465d477fa15559a160e44f0ed863f82db4` (local `b0392e074302a7fac0673f94d80eeb58e3e76d52` is an ancestor of both `phase3-ui-redesign` and `phase4-production-deployment`)
+- `phase2-backend`: `bd882c315dd79219a8c635002f52268ec0f2c432`
+- Tag: `v0.1.0-frontend` -> `2ab5a8ea89fd5d5d7755a110056c99c304b90ff8`
+**Recovery script:** [`scripts/recover_siriusos.ps1`](scripts/recover_siriusos.ps1) (PowerShell 5.1 & 7+, non-destructive, idempotent)
 
-## Source record for 2026-12-23
+> Existing `README.md` is preserved unchanged. No secrets, keys, `.env` files, or private workspace data are stored in Git.
 
-[siriusOS](https://github.com/Rohitk69992/siriusOS) on `main` at `d598952f3ef96109c63b29d426fb3045b22dfc6d` is the inspected source before this guide. Source date 2026-12-21T17:26:21+05:30. A commit identifies source, not a last known passing build.
+## 1. Current Implementation State
 
-Branch tips at inspection
+- **Completed:** Frontend workspace (React + Vite + TypeScript + TipTap + Radix + TanStack Query), FastAPI backend (owner auth, CSRF, session hardening, PostgreSQL 18 persistence, Alembic revision `0006`, AES-256-GCM encrypted backup/restore CLI), and Phase 4 production Docker/Caddy/compose scaffolding (`phase4-production-deployment`).
+- **Pending:**
+  - Resolve 1 failing frontend test (`src/features/auth/__tests__/authFlows.test.tsx`, first-time setup flow; 60 passed / 1 failed on clean build).
+  - **Upload all 6 revision-`0006` encrypted backup sets + `backup-catalog.json` + object vault to approved off-device storage.**
+  - **Separate `backup.bkey` from backup storage on Google Drive!**
+  - Perform an isolated live PostgreSQL 18 restoration rehearsal (`app.cli.backup restore`) on a fresh target instance.
 
-- `main` at `d598952f3ef96109c63b29d426fb3045b22dfc6d`
-- `phase2-backend` at `bd882c315dd79219a8c635002f52268ec0f2c432`
-- `phase3-ui-redesign` at `d14bae465d477fa15559a160e44f0ed863f82db4`
-- `phase4-production-deployment` at `d1b84cada5b538cf29bcaf7db6dd3d4371dac9e5`
+## 2. Encrypted Backup Verification Results (2026-12-23)
 
-Observed checkout pins. To continue one of these snapshots, substitute its hash for the source below. Keep each working directory separate.
+All **6** local encrypted backups in `SiriusOS-Backups/backups/` were **cryptographically decrypted and integrity-verified read-only** using `SiriusOS-Keys/backup.bkey` (`keyId: eb862571b78ac7ce`, AES-256-GCM, HKDF-SHA256) via `app.domains.backup.engine.verify_backup_set`:
 
-- `phase3-ui-redesign` at `b0392e074302a7fac0673f94d80eeb58e3e76d52`
+| Backup ID | Type | Alembic Rev | Objects | Bytes | Manifest SHA-256 | Decryption Check |
+|---|---|---|---|---|---|---|
+| `bkp-20261214T084408Z-cd1dc7eb` | `pre_migration` | `0006` | 0 | 244,781 | Match | **OK (`ok: true`)** |
+| `bkp-20261214T091921Z-6fe4d2b0` | `pre_migration` | `0006` | 0 | 245,405 | Match | **OK (`ok: true`)** |
+| `bkp-20261214T103759Z-9202957f` | `pre_personal_migration` | `0006` | 0 | 245,721 | Match | **OK (`ok: true`)** |
+| `bkp-20261214T105154Z-41f3a03b` | `manual` | `0006` | 2 | 2,723,886 | Match | **OK (`ok: true`)** |
+| `bkp-20261214T111129Z-704b3ab7` | `manual` | `0006` | 2 | 2,725,644 | Match | **OK (`ok: true`)** |
+| **`bkp-20261214T112842Z-68b1e80c`** | **`manual` (LATEST COMPLETE)** | **`0006`** | **6** | **16,137,060** | **Match** | **OK (`ok: true`)** |
 
-A local checkout was inspected. Git cannot reconstruct private settings, ignored state or unsaved changes. Preserve the index, working files, local refs and any stashes in an encrypted snapshot before changing branch.
+**Latest complete backup coverage (`bkp-20261214T112842Z-68b1e80c`, captured `2026-12-14T11:28:42Z`):**
+- PostgreSQL 18.4 (`pg_dump 18.4`), **57 tables**, **114 rows**, **411 dump catalog entries**, exported snapshot consistency strategy.
+- DB dump plaintext SHA-256: `52ac1c6b22b21db1b7e574567d565b2fea7449eb7f7c4b8ea95c2355c3001f42`.
+- File vault: **6/6** objects in local `SiriusOS-Data/objects/` (all dated `2026-12-14 16:10–16:50` IST) are confirmed present inside `bkp-20261214T112842Z-68b1e80c`.
+- Metadata included: `application.json`, `recovery-inventory.json`, `roles.json`, `schema.json`.
+- Note: Local PostgreSQL clusters (`5435`, `5436`) were **stopped** during archival; live post-Dec-14 DB mutations (if any) were not queried.
 
-## Fresh Windows checkout
+> **CRITICAL GOOGLE DRIVE GAP & SECURITY WARNING:**
+> The existing Google Drive `SiriusOS Backups` folder (`1I7qDH00GIx0zwkBnovFvu2GZfDW49B5P`) currently contains **only** the older `hist0004-20261214T063844Z-4a5e21b5` historical backup (same as `Downloads\SiriusOS Backups (2).zip`). It is **MISSING all 6 revision-`0006` backups** (including `bkp-20261214T112842Z-68b1e80c`). Additionally, `SiriusOS-Keys/backup.bkey` is currently stored inside the **same** Drive folder as the encrypted backups — move `backup.bkey` to separate encrypted key escrow (e.g., password manager / offline encrypted USB) before relying on cloud storage.
 
-Install Git for Windows and PowerShell. Authenticate with an authorized account using Git Credential Manager. Install Python with the Windows launcher. Use 3.11 as a reconstruction baseline unless the project manifest specifies otherwise. Install Node.js and npm. Follow the package engine constraints and lockfile. Start in a new parent directory. Review storage and network requirements before fetching a full clone. Stop after any failed command.
+## 3. Required Configuration Key Names (`.local/siriusos.env` — Never Commit Values)
 
-```powershell
-$source = "d598952f3ef96109c63b29d426fb3045b22dfc6d"
-git clone --branch main https://github.com/Rohitk69992/siriusOS.git siriusOS
-if ($LASTEXITCODE) { throw "Clone failed" }
-Set-Location siriusOS
-git switch -c recovery-$($source.Substring(0,8)) $source
-if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $source) { throw "Source check failed" }
-git status --short
-```
+Supply privately in `<REPO_ROOT>\.local\siriusos.env`:
+`SIRIUSOS_DB_HOST`, `SIRIUSOS_DB_PORT`, `SIRIUSOS_DB_NAME`, `SIRIUSOS_DB_MIGRATION_USER`, `SIRIUSOS_DB_MIGRATION_PASSWORD`, `SIRIUSOS_DB_APP_USER`, `SIRIUSOS_DB_APP_PASSWORD`, `SIRIUSOS_TEST_DB_HOST`, `SIRIUSOS_TEST_DB_PORT`, `SIRIUSOS_TEST_DB_NAME`, `SIRIUSOS_TEST_DB_MIGRATION_USER`, `SIRIUSOS_TEST_DB_MIGRATION_PASSWORD`, `SIRIUSOS_TEST_DB_APP_USER`, `SIRIUSOS_TEST_DB_APP_PASSWORD`, `SIRIUSOS_STORAGE_ROOT`, `SIRIUSOS_BACKUP_ROOT`, `SIRIUSOS_BACKUP_KEY_FILE`, `SIRIUSOS_CSRF_SECRET_KEY`, `SIRIUSOS_ENVIRONMENT`, `SIRIUSOS_USE_TEST_DB`, `SIRIUSOS_WORKSPACE_MODE`, `SIRIUSOS_APPROVED_SNAPSHOT`.
 
-## Dependencies and private inputs
+## 4. Software Requirements
 
-GitHub language inventory includes Python, TypeScript, PowerShell, JavaScript, CSS, HTML, Mako. Inspect `backend/pyproject.toml`, `infrastructure/docker-compose.yml`, `package-lock.json`, `package.json` for versions and build requirements. Do not commit recovered settings or data. Use a separate encrypted store for irreplaceable inputs. No external backup ID or validated restore was established.
+Windows 10/11, PowerShell 5.1 or 7.2+, Git for Windows, Python 3.11 (`py -3.11`), Node.js LTS (24.x audited) + npm, PostgreSQL 18 (`psql`, `pg_restore`, `pg_dump`). Dev cluster port `5435` (`siriusos`); isolated test cluster port `5436` (`siriusos_test`).
 
-`package.json` declares `@dnd-kit/core ^6.3.1`, `@dnd-kit/sortable ^10.0.0`, `@dnd-kit/utilities ^3.2.2`, `@fontsource/inter ^5.2.6`, `@fontsource/jetbrains-mono ^5.2.6`, `@radix-ui/react-checkbox ^1.3.3`, `@radix-ui/react-dialog ^1.1.15`, `@radix-ui/react-dropdown-menu ^2.1.16`, `@radix-ui/react-popover ^1.1.15`, `@radix-ui/react-select ^2.2.6`, `@radix-ui/react-switch ^1.2.6`, `@radix-ui/react-tabs ^1.1.13`, `@radix-ui/react-tooltip ^1.2.8`, `@tanstack/react-query ^5.90.2`, `@tiptap/core ^3.35.1`, `@tiptap/extension-code-block-lowlight ^3.35.1`, `@tiptap/extension-image ^3.35.1`, `@tiptap/extension-link ^3.35.1`, `@tiptap/extension-mathematics ^3.35.1`, `@tiptap/extension-placeholder ^3.35.1`.
-
-Selected version constraints include `SQLAlchemy>=2.0.35,<3.0`, `psycopg[binary]>=3.2.0,<4.0`, `pydantic>=2.9.0,<3.0`, `fastapi>=0.115.0,<1.0`, `uvicorn[standard]>=0.32.0,<1.0`, `pytest>=9.0.3,<10.0`.
-
-Configuration names found in settings or examples include `SIRIUSOS_DB_APP_PASSWORD`, `SIRIUSOS_DB_APP_USER`, `SIRIUSOS_DB_ECHO`, `SIRIUSOS_DB_HOST`, `SIRIUSOS_DB_MAX_OVERFLOW`, `SIRIUSOS_DB_MIGRATION_PASSWORD`, `SIRIUSOS_DB_MIGRATION_USER`, `SIRIUSOS_DB_NAME`, `SIRIUSOS_DB_POOL_SIZE`, `SIRIUSOS_DB_POOL_TIMEOUT`, `SIRIUSOS_DB_PORT`, `SIRIUSOS_ENVIRONMENT`, `SIRIUSOS_TEST_DB_APP_PASSWORD`, `SIRIUSOS_TEST_DB_APP_USER`, `SIRIUSOS_TEST_DB_HOST`, `SIRIUSOS_TEST_DB_MIGRATION_PASSWORD`, `SIRIUSOS_TEST_DB_MIGRATION_USER`, `SIRIUSOS_TEST_DB_NAME`, `SIRIUSOS_TEST_DB_PORT`. Check defaults and required fields for your selected services.
-
-The local phase3-ui-redesign checkout predates its remote tip. Follow the source pins below for exact recovery. Review the phase4-production-deployment branch separately. The audited main README describes integration under review. Do not activate a personal migration based on a successful test.
-
-## Preserve the workspace first
-
-Keep the original browser profile and IndexedDB origin intact. Preserve a consistent encrypted application recovery set, catalogue, database dump, object store, migration evidence, owner settings and independent recovery key. Store the key separately. Recover .local/siriusos.env privately and inspect backend/app/core/config.py for the SIRIUSOS_ settings, role separation and path precedence. Use PostgreSQL 18 with the project-specific clusters. Development uses port 5435 and database siriusos. Only the isolated test cluster on 5436 may run backend tests. Keep the application role separate from the Alembic migrator.
-
-Read [the disaster recovery runbook](docs/backend/BACKUP_OPERATIONS_AND_DR_RUNBOOK.md) before provisioning roles, a fresh cluster, backup destination or keys. Confirm the original authority and revision before a schema change. On a separately authorized source backup, from backend with its environment active, run
-
-```powershell
-python -m app.cli storage verify-integrity
-python -m app.cli backup create --target dev --type pre_migration --pin
-$id = Read-Host "New backup ID"
-python -m app.cli backup verify $id
-```
-
-Only after independent approval for isolated restoration, with a verified recovery set and private paths outside Git, use a new database and empty storage target. Stop on any failed check.
+## 5. Fresh Windows Recovery & Restoration Sequence
 
 ```powershell
-$env:SIRIUSOS_USE_TEST_DB = "1"
-$id = Read-Host "Verified backup ID"
-$root = Read-Host "New private rehearsal directory"
-if (Test-Path $root) { throw "Target exists" }
-New-Item -ItemType Directory $root | Out-Null
-$db = "siriusos_rehearsal_" + [guid]::NewGuid().ToString("N")
-python -m app.cli backup restore $id --target-db-host 127.0.0.1 --target-db-port 5436 --target-db-name $db --create-target-db --target-storage-root (Join-Path $root "vault") --target-env test --verify-app-smoke --report-out (Join-Path $root "report.json")
-```
+$TargetDir = Read-Host "Parent directory"
+git clone --branch phase4-production-deployment https://github.com/Rohitk69992/siriusOS.git (Join-Path $TargetDir "siriusOS")
+Set-Location (Join-Path $TargetDir "siriusOS")
 
-Review the smoke report. Configure the test database and storage explicitly for the intended disposable target before any Alembic command. Never migrate the owner's database during verification. Provision a separate synthetic test cluster for normal tests following [the local integration guide](docs/backend/LOCAL_FULL_STACK_OPERATIONS.md). Node 24.16.0 and npm 12.0.1 match the audited frontend setup.
+# 1. Check prerequisites and backup envelope SHA-256 (read-only)
+.\scripts\recover_siriusos.ps1 -Mode Check -BackupRoot "<RESTORED_BACKUPS_DIR>" -KeyFile "<ESCROWED_BACKUP_BKEY>" -EnvFile "<PRIVATE_ENV_FILE>"
 
-## Rebuild the environment
+# 2. Bootstrap dependencies (explicitly opt-in)
+.\scripts\recover_siriusos.ps1 -Mode Bootstrap -ApproveInstall
 
-Work in a new checkout. Review package scripts before installation. Use the same PowerShell session for the checks below.
-
-```powershell
-npm ci
+# 3. Verify decryption of latest complete backup (from backend\)
 Set-Location backend
-py -3.11 -m venv .venv
-. .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m app.cli.backup verify bkp-20261214T112842Z-68b1e80c `
+    --backup-root "<RESTORED_BACKUPS_DIR>" --key-file "<ESCROWED_BACKUP_BKEY>" --environment development
+
+# 4. Non-destructive restore into a NEW EMPTY PostgreSQL 18 database & vault directory
+.\.venv\Scripts\python.exe -m app.cli.backup restore bkp-20261214T112842Z-68b1e80c `
+    --backup-root "<RESTORED_BACKUPS_DIR>" --key-file "<ESCROWED_BACKUP_BKEY>" `
+    --target-db-host 127.0.0.1 --target-db-port 5436 --target-db-name "siriusos_rehearsal_restore" `
+    --create-target-db --target-storage-root "<NEW_EMPTY_VAULT_DIR>" --target-env test `
+    --verify-app-smoke --report-out "<NEW_REPORT_JSON>"
 ```
 
-For the standalone frontend, run npm run dev at the repository root in another terminal. Use a disposable browser profile. The integrated rehearsal below uses its own ports.
-
-## Checks and startup
-
-Run schema changes and tests only after confirming a disposable target and a verified restore point. Run checks first.
+## 6. Testing, Startup & Next Development Task
 
 ```powershell
+# Frontend (repo root)
+npm test
+npm run build
+
+# Backend (disposable test DB only; never point at owner DB!)
+Set-Location backend
 $env:SIRIUSOS_USE_TEST_DB = "1"
-python -m alembic -x target=test current
-python -m alembic -x target=test upgrade head
-python -m alembic -x target=test check
-python -m pytest -q
-```
+.\.venv\Scripts\python.exe -m pytest -q
 
-Continue with the following commands after resolving the prerequisites above.
-
-```powershell
+# Integrated local startup
 Set-Location ..
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local_integration.ps1 -Action start
 Invoke-RestMethod http://127.0.0.1:8417/api/v1/health
 ```
 
-## Next development task
-
-Run npm test and npm run build at the root. Reproduce the first-time setup failure in src/features/auth/__tests__/authFlows.test.tsx with a disposable profile. Check login at 127.0.0.1:4175 and verify both storage and database readiness before a migration rehearsal.
-
-## Verification and troubleshooting
-
-PARTIALLY VERIFIED. The default branch, source object, tracked paths and available implementation were inspected. VERIFIED for npm run build and the repository security gate on main using existing frontend dependencies. FAILED for npm test with 60 passing and one first-time setup flow failure. No backend migration, owner login or database recovery was executed. All other installation, service, data recovery and test steps are DOCUMENTED BUT NOT EXECUTED. If a file is missing, compare git ls-tree -r --name-only HEAD with the expected path and check the private manifest. On version conflicts, compare the active runtime and dependency pins before changing any lockfile. Preserve the failing copy and diagnostic output privately.
+- **Next task:** Fix `authFlows.test.tsx` first-time setup test, perform isolated restore verification against a fresh PostgreSQL 18 instance, and finalize `phase4-production-deployment` deployment checklist.
+- **Verification status (2026-12-23):** **VERIFIED:** all 6 encrypted backup manifests + AES-256-GCM decryption (`ok: true`), 6/6 file vault coverage, `phase4-production-deployment` `RECOVERY.md` + `scripts/recover_siriusos.ps1` pushed. **NOT EXECUTED:** live PostgreSQL 18 isolated DB restore, off-device upload of the 6 rev-0006 sets, key escrow separation.
