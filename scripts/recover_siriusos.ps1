@@ -15,7 +15,7 @@ param(
     [string]$DataRoot = "",
     [string]$KeyFile = "",
     [string]$EnvFile = "",
-    [string]$BackupId = "bkp-20261214T112842Z-68b1e80c",
+    [string]$BackupId = "",
 
     [switch]$ApproveInstall
 )
@@ -60,15 +60,17 @@ Add-Check "psql" ($null -ne (Test-Tool "psql")) ($(if (Test-Tool "psql") { (& ps
 Add-Check "pg_restore" ($null -ne (Test-Tool "pg_restore")) ($(if (Test-Tool "pg_restore") { (& pg_restore --version 2>&1 | Out-String).Trim() } else { "Install PostgreSQL 18" }))
 
 if ($BackupRoot) {
+    if ($BackupId -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]+$') {throw 'Supply -BackupId from the trusted private catalog'}
     $bdir = Join-Path (Join-Path $BackupRoot "backups") $BackupId
     $envJsonPath = Join-Path $bdir "envelope.json"
     if (Test-Path -LiteralPath $envJsonPath -PathType Leaf) {
         $meta = Get-Content -LiteralPath $envJsonPath -Raw | ConvertFrom-Json
+        if ($meta.manifestEntry -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]+$') {throw 'Invalid manifest file name'}
         $mfPath = Join-Path $bdir $meta.manifestEntry
         if (Test-Path -LiteralPath $mfPath -PathType Leaf) {
             $actual = (Get-FileHash -LiteralPath $mfPath -Algorithm SHA256).Hash.ToLower()
             $ok = ($actual -eq $meta.manifestStoredSha256.ToLower())
-            Add-Check "Backup manifest ($BackupId)" $ok "rev=$($meta.alembicRevision) objs=$($meta.objectCount) keyId=$($meta.keyId) hashMatch=$ok"
+            Add-Check "Backup manifest ($BackupId)" $ok "rev=$($meta.alembicRevision) objs=$($meta.objectCount) hashMatch=$ok"
         } else {
             Add-Check "Backup manifest ($BackupId)" $false "manifestEntry missing"
         }
@@ -76,7 +78,7 @@ if ($BackupRoot) {
         Add-Check "Backup set ($BackupId)" $false "Not found at $bdir"
     }
 } else {
-    Write-Host "[INFO] Pass -BackupRoot <path> to check encrypted backup manifest SHA-256."
+    Write-Host "[INFO] Pass -BackupRoot <path> and -BackupId <id> to check encrypted backup manifest SHA-256."
 }
 
 if ($KeyFile) {
@@ -144,7 +146,7 @@ if ($Mode -eq "Verify") {
     Write-Host "Isolated backup verification command (run from backend\ after restoring external key/backup):"
     Write-Host "  .\.venv\Scripts\python.exe -m app.cli.backup verify $BackupId --backup-root <BACKUP_ROOT> --key-file <KEY_FILE> --environment development"
     Write-Host "Isolated non-destructive restore command:"
-    Write-Host "  .\.venv\Scripts\python.exe -m app.cli.backup restore $BackupId --backup-root <BACKUP_ROOT> --key-file <KEY_FILE> --target-db-host 127.0.0.1 --target-db-port 5436 --target-db-name <NEW_EMPTY_DB> --create-target-db --target-storage-root <NEW_EMPTY_DIR> --target-env test --verify-app-smoke --report-out <REPORT_JSON>"
+    Write-Host "  .\.venv\Scripts\python.exe -m app.cli.backup restore $BackupId --backup-root <BACKUP_ROOT> --key-file <KEY_FILE> --target-db-host 127.0.0.1 --target-db-port <ISOLATED_PORT> --target-db-name <NEW_EMPTY_DB> --create-target-db --target-storage-root <NEW_EMPTY_DIR> --target-env test --verify-app-smoke --report-out <REPORT_JSON>"
     if (Test-Path -LiteralPath (Join-Path $RepoRoot "node_modules")) {
         Push-Location $RepoRoot
         try {
