@@ -1,0 +1,55 @@
+name: Celestial production checks
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SIRIUSOS_USE_TEST_DB: '1'
+      SIRIUSOS_WORKSPACE_MODE: server
+      DOMAIN: localhost
+      STATE: /tmp/compose-validation
+      SNAPSHOT: synthetic-validation-only
+      MODE: server-review
+      OPS_IMAGE: sirius-ops:${{ github.sha }}
+      WEB_IMAGE: sirius-web:${{ github.sha }}
+      API_IMAGE: sirius-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: env -u SIRIUSOS_WORKSPACE_MODE npm test -- --maxWorkers=1
+      - run: npm run build
+      - run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.0
+          python scripts/scan_public_tree.py "$(go env GOPATH)/bin/gitleaks"
+          python scripts/generate_storage_types.py --check
+          python scripts/generate_workspace_fields.py --check
+      - run: |
+          npm audit --audit-level=high
+          # Temporary exception: CVE-2026-137940 (Pillow ImageMath INT32_MIN/-1) has no released
+          # Pillow fix on PyPI yet (latest is 13.0.0 as of 2026-12-23; fix targeted for 13.1.0).
+          # ImageMath is unused and storage.py restricts Image.open to JPEG/PNG only.
+          # Remove --ignore-vuln CVE-2026-137940 once pillow>=13.1.0 is published and locked.
+          pipx run pip-audit -r infrastructure/production/requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+      - run: |
+          cd infrastructure/production
+          docker compose --profile maintenance config -q
+          docker compose --profile maintenance build
+          docker run --rm --network none -e DOMAIN=workspace.example -e AUTHORITY=server "$WEB_IMAGE" caddy validate --config /etc/caddy/Caddyfile
+          sudo bash test-linux.sh "$OPS_IMAGE"

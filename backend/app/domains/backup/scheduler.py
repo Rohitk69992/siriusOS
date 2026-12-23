@@ -62,13 +62,14 @@ def inspect_schedule_health(
     *,
     expected_interval_hours: int = DEFAULT_INTERVAL_HOURS,
     now: datetime | None = None,
+    read_only: bool = False,
 ) -> dict[str, Any]:
     """Detect missed or interrupted scheduled runs from durable disk state without faking success."""
     ref_now = now or datetime.now(timezone.utc)
     state = load_scheduler_state(dest)
 
     interrupted_previous = False
-    if state.get("lastStatus") == "running":
+    if not read_only and state.get("lastStatus") == "running":
         lock = FileLock(dest.runtime_dir / "backup.lock", timeout=0, thread_local=False)
         try:
             lock.acquire()
@@ -270,6 +271,7 @@ def get_backup_diagnostics(
             "consecutiveFailures": 0,
         }
 
+    read_only = sec_cfg.environment == "production" and not sec_cfg.backup_key_file
     primary_dest: ValidatedDestination | None = None
     primary_err: str | None = None
     try:
@@ -278,6 +280,7 @@ def get_backup_diagnostics(
             expected_role="primary",
             expected_environment=sec_cfg.environment,
             cfg=sec_cfg,
+            read_only=read_only,
             min_free_bytes=0,
         )
     except BackupError as exc:
@@ -322,7 +325,7 @@ def get_backup_diagnostics(
             "consecutiveFailures": 0,
         }
 
-    catalog = load_catalog(primary_dest)
+    catalog = load_catalog(primary_dest, read_only=read_only)
     backups = catalog.get("backups", [])
     verified = [
         b for b in backups if b.get("completionState") == "completed" and b.get("verificationState") == "verified"
@@ -331,7 +334,7 @@ def get_backup_diagnostics(
     restore_verified = [b for b in backups if b.get("restoreVerified")]
     last_restore_at = restore_verified[0].get("lastRestoreVerifiedAt") if restore_verified else None
 
-    sched_health = inspect_schedule_health(primary_dest)
+    sched_health = inspect_schedule_health(primary_dest, read_only=read_only)
     age_seconds = sched_health["recoveryPointAgeSeconds"]
     if age_seconds is None and latest and latest.get("completedAt"):
         last_dt = datetime.fromisoformat(str(latest["completedAt"]))

@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily encrypted SiriusOS recovery point
+[Timer]
+Unit=sirius@daily.service
+OnCalendar=*-*-* 03:00:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

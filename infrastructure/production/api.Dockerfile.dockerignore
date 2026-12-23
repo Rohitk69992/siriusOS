@@ -1,0 +1,7 @@
+**
+!backend/app/**/*.py
+!backend/alembic/**/*.py
+!backend/alembic.ini
+!backend/pyproject.toml
+!infrastructure/production/requirements.lock
+!infrastructure/production/entry.py

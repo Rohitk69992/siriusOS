@@ -315,12 +315,14 @@ def _load_catalog_unlocked(dest: ValidatedDestination) -> dict[str, Any]:
     return _rebuild_catalog_unlocked(dest)
 
 
-def load_catalog(dest: ValidatedDestination) -> dict[str, Any]:
+def load_catalog(dest: ValidatedDestination, *, read_only: bool = False) -> dict[str, Any]:
     path = catalog_file_path(dest)
     if path.exists():
         doc = _read_json_safe(path)
         if doc is not None and doc.get("formatVersion") == CATALOG_FORMAT_VERSION and isinstance(doc.get("backups"), list):
             return doc
+    if read_only:
+        return {"backups": []}
     return rebuild_catalog(dest)
 
 

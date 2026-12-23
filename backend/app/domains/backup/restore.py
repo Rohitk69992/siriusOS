@@ -785,6 +785,9 @@ def _restore_file_objects(
 ) -> dict[str, Any]:
     target_sec = AppSecuritySettings(environment=target_env, storage_root=target_storage_root)
     target_store = Storage(target_sec)
+    if target_env == "production":
+        with (target_store.root / ".recovery-id").open("x", encoding="ascii") as handle:
+            handle.write(secrets.token_hex(32))
     restored_count = 0
     restored_bytes = 0
     encrypted = bool(manifest["encryption"]["enabled"])
